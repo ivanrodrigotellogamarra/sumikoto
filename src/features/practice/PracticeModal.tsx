@@ -75,6 +75,15 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
   const scrollBg = isPixel
     ? './assets/pixel/bg_kotobako.png'
     : './assets/sumie/bg_pizarron_sumie.png';
+  const deskBackdropBg = isPixel
+    ? './assets/pixel/bg_kotobako.png'
+    : options.visualTheme === 'indigo_night'
+      ? './assets/sumie/bg_menu_indigo.png'
+      : options.visualTheme === 'sumie_dark'
+        ? './assets/sumie/bg_menu_dark.png'
+        : options.visualTheme === 'sakura_warm'
+          ? './assets/sumie/bg_menu_sumie.png'
+          : './assets/sumie/bg_pizarron_sumie.png';
   const isSrsMode = Boolean(srsWordIds && srsWordIds.length > 0);
   const isAdaptiveMode = !isSrsMode && options.orderMode === 'adaptive';
   const isTabletMode = options.inputMode === 'tablet';
@@ -929,7 +938,7 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
       aria-modal="true"
       aria-label="Práctica Comenzar"
     >
-      <img src={scrollBg} alt="" className="scroll-desk-backdrop" draggable={false} />
+      <img src={deskBackdropBg} alt="" className="scroll-desk-backdrop" draggable={false} />
       <img src={scrollBg} alt="" className="kotobako-bg" draggable={false} />
 
       <div className="kotobako-scroll-safe">

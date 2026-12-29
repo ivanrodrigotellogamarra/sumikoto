@@ -220,9 +220,167 @@
   filter: invert(0.9) hue-rotate(205deg) saturate(1.45) brightness(0.76) contrast(1.08);
 }
 
-.viewport-shell.theme-dark .kotobako-screen.is-pizarron .kotobako-bg,
+/* ---- Pizarrón COMENZAR coherente con Tinta Negra, Noche Índigo y Sakura ---- */
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron {
+  background: var(--dk-bg);
+}
+
 .viewport-shell.theme-dark .kotobako-screen.is-pizarron .scroll-desk-backdrop {
-  filter: brightness(0.8) contrast(1.08);
+  filter: blur(2.5px) brightness(0.86);
+  transform: scale(1.04);
+}
+
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .kotobako-bg {
+  clip-path: inset(9.05% 8.55% 8.6% 8.55% round 4px);
+  filter: brightness(0.92) contrast(1.06);
+}
+
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .kotobako-scroll-safe {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .selector-deck-mode-bar,
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .kotobako-word-grid-scroll {
+  border-color: var(--dk-border);
+  background: rgba(12, 14, 18, 0.34);
+}
+
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .selector-block-group {
+  background: rgba(23, 27, 34, 0.56);
+  border-color: var(--dk-border);
+}
+
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .selector-block-group.is-partial,
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .selector-block-group.is-full {
+  background: rgba(201, 61, 48, 0.12);
+  border-color: rgba(201, 61, 48, 0.65);
+}
+
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .selector-block-group.is-full .selector-block-header {
+  background: rgba(201, 61, 48, 0.24);
+  border-bottom-color: rgba(235, 118, 105, 0.38);
+}
+
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .kotobako-word-tile {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--dk-border);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .kotobako-word-tile:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--dk-border-strong);
+}
+
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .kotobako-word-tile.is-selected {
+  background: rgba(201, 61, 48, 0.18);
+  border-color: rgba(235, 118, 105, 0.72);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .kotobako-ink-btn,
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .mode-pill-btn {
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .mode-pill-btn.is-active {
+  background: var(--dk-text);
+  border-color: var(--dk-text);
+  color: var(--dk-bg);
+}
+
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .kotobako-ink-btn.is-accent {
+  background: var(--dk-accent);
+  border-color: var(--dk-accent-hover);
+  color: #ffffff;
+}
+
+/* Noche Índigo: fondo nocturno azulado + pizarrón y bloques índigo */
+.viewport-shell.theme-indigo-night .kotobako-screen.is-pizarron .scroll-desk-backdrop {
+  filter: blur(2.5px) brightness(0.92);
+  transform: scale(1.04);
+}
+
+.viewport-shell.theme-indigo-night .kotobako-screen.is-pizarron .kotobako-bg {
+  clip-path: inset(9.05% 8.55% 8.6% 8.55% round 4px);
+  filter: brightness(0.88) contrast(1.08) sepia(0.24) hue-rotate(185deg) saturate(1.55);
+}
+
+.viewport-shell.theme-indigo-night .kotobako-screen.is-pizarron .kotobako-scroll-safe {
+  background: radial-gradient(
+    ellipse at 50% 30%,
+    rgba(21, 32, 53, 0.44) 0%,
+    rgba(11, 17, 30, 0.6) 100%
+  );
+  border-radius: 4px;
+}
+
+.viewport-shell.theme-indigo-night .kotobako-screen.is-pizarron .selector-block-group {
+  background: rgba(21, 32, 53, 0.62);
+  border-color: rgba(154, 184, 232, 0.22);
+}
+
+.viewport-shell.theme-indigo-night .kotobako-screen.is-pizarron .selector-block-group.is-full,
+.viewport-shell.theme-indigo-night .kotobako-screen.is-pizarron .selector-block-group.is-partial {
+  background: rgba(27, 41, 68, 0.74);
+  border-color: rgba(212, 74, 58, 0.65);
+}
+
+.viewport-shell.theme-indigo-night .kotobako-screen.is-pizarron .kotobako-word-tile {
+  background: rgba(16, 24, 41, 0.66);
+  border-color: rgba(154, 184, 232, 0.18);
+}
+
+.viewport-shell.theme-indigo-night .kotobako-screen.is-pizarron .kotobako-word-tile.is-selected {
+  background: rgba(212, 74, 58, 0.2);
+  border-color: rgba(235, 118, 105, 0.75);
+}
+
+.viewport-shell.theme-indigo-night .kotobako-screen.is-pizarron .kotobako-ink-tag.is-user {
+  border-color: rgba(154, 184, 232, 0.42);
+  background: rgba(21, 32, 53, 0.65);
+  color: #cde0ff;
+}
+
+/* Sakura: fondo rosado cálido + pizarrón y acentos cerezo */
+.viewport-shell.theme-sakura-warm .kotobako-screen.is-pizarron {
+  background: #f9eff0;
+}
+
+.viewport-shell.theme-sakura-warm .kotobako-screen.is-pizarron .scroll-desk-backdrop {
+  filter: blur(2px) sepia(0.14) hue-rotate(-24deg) saturate(1.18) brightness(1.02);
+  transform: scale(1.04);
+}
+
+.viewport-shell.theme-sakura-warm .kotobako-screen.is-pizarron .kotobako-bg {
+  clip-path: inset(9.05% 8.55% 8.6% 8.55% round 4px);
+  filter: sepia(0.22) hue-rotate(-22deg) saturate(1.16) brightness(0.96);
+}
+
+.viewport-shell.theme-sakura-warm .kotobako-screen.is-pizarron .kotobako-ink-btn.is-accent {
+  background: #b53855;
+  border-color: #d96380;
+  color: #fff8fa;
+}
+
+.viewport-shell.theme-sakura-warm .kotobako-screen.is-pizarron .selector-block-group.is-full .selector-block-header {
+  background: rgba(181, 56, 85, 0.3);
+}
+
+.viewport-shell.theme-sakura-warm .kotobako-screen.is-pizarron .selector-block-group.is-full .selector-block-check {
+  background: #b53855;
+  border-color: #f09cb4;
+}
+
+.viewport-shell.theme-sakura-warm .kotobako-screen.is-pizarron .kotobako-word-tile.is-selected {
+  background: rgba(229, 128, 156, 0.2);
+  border-color: #f09cb4;
+}
+
+.viewport-shell.theme-sakura-warm .kotobako-screen.is-pizarron .kotobako-word-tile.is-selected .kotobako-word-check {
+  background: #b53855;
+  border-color: #f09cb4;
 }
 
 .viewport-shell.theme-dark .book-bg,

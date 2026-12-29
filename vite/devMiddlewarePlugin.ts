@@ -231,6 +231,111 @@ export function sumikotoDevPlugin(): Plugin {
           });
       });
 
+      server.middlewares.use('/api/local-stream', (req, res) => {
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.end();
+          return;
+        }
+        void readJsonBody(req)
+          .then(async (body) => {
+            const rawUrl = String(body.url || '').trim();
+            let parsed: URL;
+            try {
+              parsed = new URL(rawUrl);
+            } catch {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ error: 'URL inválida' }));
+              return;
+            }
+            const host = parsed.hostname.toLowerCase();
+            if (
+              (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+              (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1' && host !== '[::1]')
+            ) {
+              res.statusCode = 403;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ error: 'Solo URLs locales permitidas' }));
+              return;
+            }
+            const headers = (
+              body.headers && typeof body.headers === 'object' ? body.headers : {}
+            ) as Record<string, string>;
+            const timeoutMs =
+              typeof body.timeoutMs === 'number' && body.timeoutMs > 0 ? body.timeoutMs : 0;
+            const ctrl = new AbortController();
+            const timer = timeoutMs > 0 ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+            const onReqClose = () => ctrl.abort();
+            req.on('close', onReqClose);
+            try {
+              const upstream = await fetch(rawUrl, {
+                method: 'POST',
+                headers,
+                body: typeof body.body === 'string' ? body.body : undefined,
+                signal: ctrl.signal,
+              });
+              if (!upstream.ok) {
+                const errText = await upstream.text().catch(() => '');
+                res.statusCode = upstream.status;
+                res.setHeader(
+                  'Content-Type',
+                  upstream.headers.get('content-type') || 'text/plain; charset=utf-8',
+                );
+                res.end(errText);
+                return;
+              }
+              res.statusCode = upstream.status;
+              res.setHeader(
+                'Content-Type',
+                upstream.headers.get('content-type') || 'text/event-stream; charset=utf-8',
+              );
+              res.setHeader('Cache-Control', 'no-cache');
+              res.flushHeaders?.();
+              if (!upstream.body) {
+                const text = await upstream.text();
+                res.end(text);
+                return;
+              }
+              const reader = upstream.body.getReader();
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (value && value.byteLength > 0 && !res.writableEnded) {
+                  res.write(value);
+                }
+              }
+              if (!res.writableEnded) res.end();
+            } catch (err) {
+              if (!res.headersSent) {
+                res.statusCode = 502;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(
+                  JSON.stringify({
+                    error: err instanceof Error ? err.message : 'Servidor local apagado.',
+                  }),
+                );
+              } else if (!res.writableEnded) {
+                res.end();
+              }
+            } finally {
+              if (timer !== null) clearTimeout(timer);
+              req.off('close', onReqClose);
+            }
+          })
+          .catch((err) => {
+            if (!res.headersSent) {
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(
+                JSON.stringify({
+                  error: err instanceof Error ? err.message : 'local_stream_error',
+                }),
+              );
+            }
+          });
+      });
+
       server.middlewares.use('/api/stt-config', (req, res) => {
         if (req.method !== 'POST') {
           res.statusCode = 405;

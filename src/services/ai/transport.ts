@@ -191,12 +191,25 @@ export async function runRawStream(
   if (signal) signal.addEventListener('abort', forwardAbort, { once: true });
 
   try {
-    const res = await fetch(req.url, {
-      method: 'POST',
-      headers: req.headers,
-      body: req.body,
-      signal: localCtrl.signal,
-    });
+    const isLocalUrl = extractLocalPortFromUrl(req.url) !== null;
+    const res = isLocalUrl
+      ? await fetch('/api/local-stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url: req.url,
+            headers: req.headers,
+            body: req.body,
+            timeoutMs: req.timeoutMs,
+          }),
+          signal: localCtrl.signal,
+        })
+      : await fetch(req.url, {
+          method: 'POST',
+          headers: req.headers,
+          body: req.body,
+          signal: localCtrl.signal,
+        });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
       return { ok: false, status: res.status, text };
