@@ -1,0 +1,1831 @@
+/* ============================================================
+   SUMIKOTO — COMENZAR Pizarrón Sumi-e (Kokuban 黒板) Chalk Theme
+   ============================================================ */
+.kotobako-screen.is-pizarron {
+  background: #dfd9cc;
+}
+
+.kotobako-screen.is-pizarron .kotobako-scroll-safe {
+  width: min(calc(64 * var(--ku)), 73cqw);
+  height: min(calc(36.5 * var(--ku)), 65cqh);
+  padding: calc(0.85 * var(--ku)) calc(0.55 * var(--ku)) calc(0.55 * var(--ku));
+  color: #f5efe0;
+}
+
+/* Cabecera y divisores en tiza */
+.kotobako-screen.is-pizarron .kotobako-ink-header::after {
+  background: rgba(245, 239, 224, 0.3);
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-title {
+  font-style: normal;
+  letter-spacing: 0.07em;
+  color: #f5efe0;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-meta {
+  font-style: normal;
+  color: rgba(245, 239, 224, 0.8);
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-meta .is-streak-broken {
+  color: #f59b8e;
+}
+
+/* Botones y etiquetas translúcidas de pizarra */
+.kotobako-screen.is-pizarron .kotobako-ink-btn,
+.kotobako-screen.is-pizarron .kotobako-ink-tag {
+  border-color: rgba(245, 239, 224, 0.44);
+  background: rgba(245, 239, 224, 0.06);
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-btn:hover:not(:disabled) {
+  background: rgba(245, 239, 224, 0.16);
+  border-color: #f5efe0;
+  color: #fffdf7;
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-tag.is-category {
+  border-color: rgba(245, 155, 142, 0.72);
+  background: rgba(245, 155, 142, 0.1);
+  color: #f59b8e;
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-tag.is-user {
+  border-color: rgba(183, 229, 168, 0.65);
+  background: rgba(183, 229, 168, 0.09);
+  color: #b7e5a8;
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-btn.is-header-action.is-mode-tablet {
+  border-color: #f59b8e;
+  background: rgba(245, 155, 142, 0.18);
+  color: #ffe2dc;
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-btn.is-accent {
+  background: #b5382c;
+  border-color: #df6a5c;
+  color: #fff8ee;
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-btn.is-accent:hover:not(:disabled) {
+  background: #9c2e24;
+  border-color: #f59b8e;
+  color: #ffffff;
+}
+
+/* Barra de modos en tiza */
+.kotobako-screen.is-pizarron .practice-mode-strip {
+  border-bottom-color: rgba(245, 239, 224, 0.24);
+}
+
+.kotobako-screen.is-pizarron .mode-pill-btn {
+  border-color: rgba(245, 239, 224, 0.36);
+  background: rgba(245, 239, 224, 0.06);
+  color: rgba(245, 239, 224, 0.88);
+}
+
+.kotobako-screen.is-pizarron .mode-pill-btn:hover {
+  border-color: #f5efe0;
+  color: #fffdf7;
+  background: rgba(245, 239, 224, 0.14);
+}
+
+.kotobako-screen.is-pizarron .mode-pill-btn.is-active {
+  background: #f5efe0;
+  border-color: #f5efe0;
+  color: #171a1e;
+}
+
+/* Tarjeta washi clavada sobre el pizarrón para las ilustraciones Sumi-e */
+.kotobako-screen.is-pizarron .kotobako-scene-frame {
+  background: #f6eedb;
+  color: #4d311b;
+  border-radius: 3px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+}
+
+.kotobako-screen.is-pizarron .kotobako-scene-meaning {
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-scene-nuance {
+  color: #e2d2ae;
+}
+
+/* Tarjeta de frase / oración completa sobre pizarra */
+.kotobako-screen.is-pizarron .kotobako-context-card {
+  background: rgba(18, 20, 23, 0.34);
+  color: rgba(245, 239, 224, 0.62);
+}
+
+.kotobako-screen.is-pizarron .kotobako-context-ja {
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-ja-ruby.is-furi-hover {
+  text-decoration-color: rgba(226, 210, 174, 0.55);
+}
+
+.kotobako-screen.is-pizarron .kotobako-ja-ruby.is-furi-hover:hover,
+.kotobako-screen.is-pizarron .kotobako-ja-ruby.is-furi-hover:focus-visible {
+  color: #f59b8e;
+  text-decoration-color: #f59b8e;
+}
+
+.kotobako-screen.is-pizarron .kotobako-ja-rt {
+  color: #e2d2ae;
+}
+
+.kotobako-screen.is-pizarron .kotobako-ja-ruby.is-furi-hover .kotobako-ja-rt {
+  color: #f59b8e;
+}
+
+.kotobako-screen.is-pizarron .kotobako-context-slot {
+  border-bottom-color: rgba(245, 239, 224, 0.72);
+  color: #f2c6a0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-context-slot.is-transformed {
+  border-bottom-color: #b7e5a8;
+  color: #b7e5a8;
+}
+
+.kotobako-screen.is-pizarron .kotobako-context-slot.is-reveal {
+  border-bottom-color: #f59b8e;
+  color: #f59b8e;
+}
+
+.kotobako-screen.is-pizarron .kotobako-context-es {
+  color: rgba(245, 239, 224, 0.9);
+}
+
+.kotobako-screen.is-pizarron .kotobako-context-hl {
+  color: #f59b8e;
+  text-decoration-color: rgba(245, 155, 142, 0.55);
+}
+
+.kotobako-screen.is-pizarron .sentence-prompt-kicker {
+  color: #f2b3a6;
+}
+
+.kotobako-screen.is-pizarron .sentence-prompt-es {
+  color: #f5efe0;
+}
+
+/* Badges y estado */
+.kotobako-screen.is-pizarron .kotobako-kana-note {
+  border-color: rgba(245, 239, 224, 0.34);
+  background: rgba(245, 239, 224, 0.08);
+  color: #e2d2ae;
+}
+
+.kotobako-screen.is-pizarron .kotobako-first-seen-card {
+  border-color: rgba(245, 212, 168, 0.38);
+  background: rgba(245, 239, 224, 0.09);
+  color: #f8f3e6;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+}
+
+.kotobako-screen.is-pizarron .kotobako-first-seen-badge {
+  background: rgba(196, 67, 54, 0.34);
+  border: 1px solid #f59b8e;
+  color: #ffdad4;
+}
+
+.kotobako-screen.is-pizarron .kotobako-first-seen-ja {
+  color: #f8f3e6;
+}
+
+.kotobako-screen.is-pizarron .kotobako-first-seen-ja rt {
+  color: #f3c998;
+}
+
+.kotobako-screen.is-pizarron .kotobako-first-seen-romaji {
+  color: rgba(245, 239, 224, 0.78);
+}
+
+.kotobako-screen.is-pizarron .kotobako-first-seen-audio-btn {
+  border-color: rgba(245, 239, 224, 0.38);
+  background: rgba(245, 239, 224, 0.12);
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-first-seen-audio-btn:hover {
+  background: rgba(245, 239, 224, 0.24);
+  border-color: #f5d4a8;
+  color: #ffffff;
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-prompt {
+  color: rgba(245, 239, 224, 0.88);
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-prompt.is-wrong {
+  color: #f59b8e;
+}
+
+/* Caja de escritura en tiza */
+.kotobako-screen.is-pizarron .kotobako-magic-box {
+  color: rgba(245, 239, 224, 0.62);
+  background: rgba(18, 20, 23, 0.26);
+}
+
+.kotobako-screen.is-pizarron .kotobako-magic-box:focus-within,
+.kotobako-screen.is-pizarron .kotobako-magic-box.is-focused {
+  color: #f5efe0;
+  background: rgba(245, 239, 224, 0.08);
+  animation: none;
+  box-shadow: inset 0 0 0 1px rgba(245, 239, 224, 0.22);
+}
+
+.kotobako-screen.is-pizarron .kotobako-magic-box.is-transformed {
+  color: #b7e5a8;
+  background: rgba(183, 229, 168, 0.14);
+}
+
+.kotobako-screen.is-pizarron .kotobako-magic-box.is-assisted,
+.kotobako-screen.is-pizarron .kotobako-magic-box.is-skipped,
+.kotobako-screen.is-pizarron .kotobako-magic-box.is-failed,
+.kotobako-screen.is-pizarron .kotobako-magic-box.is-wrong-shake {
+  color: #f59b8e;
+  background: rgba(245, 155, 142, 0.14);
+}
+
+.kotobako-screen.is-pizarron .kotobako-live-kana {
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-placeholder {
+  color: rgba(245, 239, 224, 0.54);
+}
+
+.kotobako-screen.is-pizarron .kotobako-caret {
+  background: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-kanji-big,
+.kotobako-screen.is-pizarron .kotobako-magic-box.is-transformed .sentence-kanji-big {
+  color: #b7e5a8;
+}
+
+.kotobako-screen.is-pizarron .kotobako-kanji-big rt,
+.kotobako-screen.is-pizarron .kotobako-magic-box.is-transformed .sentence-reveal-ruby rt {
+  color: #d7eec9;
+}
+
+.kotobako-screen.is-pizarron .kotobako-reveal.is-skip-reveal .kotobako-kanji-big,
+.kotobako-screen.is-pizarron .kotobako-reveal.is-skip-reveal .sentence-kanji-big {
+  color: #f59b8e;
+}
+
+.kotobako-screen.is-pizarron .kotobako-reveal.is-skip-reveal .kotobako-kanji-big rt,
+.kotobako-screen.is-pizarron .kotobako-reveal.is-skip-reveal .sentence-reveal-ruby rt {
+  color: #f8c1b8;
+}
+
+.kotobako-screen.is-pizarron .kotobako-box-backspace {
+  border-color: rgba(245, 239, 224, 0.4);
+  background: rgba(245, 239, 224, 0.1);
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-box-backspace:hover {
+  border-color: #f59b8e;
+  background: rgba(245, 155, 142, 0.22);
+  color: #ffe2dc;
+}
+
+/* Lienzo de tableta gráfica en modo tiza */
+.kotobako-screen.is-pizarron .kotobako-pad-wrap {
+  background: rgba(18, 20, 23, 0.44);
+  color: rgba(245, 239, 224, 0.56);
+}
+
+.kotobako-screen.is-pizarron .kotobako-pad-hint {
+  color: rgba(245, 239, 224, 0.55);
+}
+
+/* Selector de tarjetas (Lista) sobre pizarra */
+.kotobako-screen.is-pizarron .selector-deck-mode-bar {
+  border-color: rgba(245, 239, 224, 0.28);
+  background: rgba(18, 20, 23, 0.36);
+}
+
+.kotobako-screen.is-pizarron .selector-bar-label {
+  color: #e2d2ae;
+}
+
+.kotobako-screen.is-pizarron .selector-warning-note {
+  border-color: rgba(245, 155, 142, 0.55);
+  background: rgba(245, 155, 142, 0.14);
+  color: #ffd6ce;
+}
+
+.kotobako-screen.is-pizarron .kotobako-selector-input,
+.kotobako-screen.is-pizarron .kotobako-selector-select {
+  border-color: rgba(245, 239, 224, 0.38);
+  background: rgba(22, 25, 29, 0.72);
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-selector-input::placeholder {
+  color: rgba(245, 239, 224, 0.48);
+}
+
+.kotobako-screen.is-pizarron .kotobako-selector-select option {
+  background: #1c1f24;
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-selector-input:focus,
+.kotobako-screen.is-pizarron .kotobako-selector-select:focus {
+  border-color: #f59b8e;
+  background: rgba(22, 25, 29, 0.92);
+}
+
+.kotobako-screen.is-pizarron .kotobako-range-field,
+.kotobako-screen.is-pizarron .kotobako-selector-count,
+.kotobako-screen.is-pizarron .kotobako-selector-prefs-note {
+  color: rgba(245, 239, 224, 0.84);
+}
+
+.kotobako-screen.is-pizarron .kotobako-selector-count strong {
+  color: #f59b8e;
+}
+
+.kotobako-screen.is-pizarron .kotobako-word-grid-scroll {
+  border-color: rgba(245, 239, 224, 0.25);
+  background: rgba(16, 18, 21, 0.32);
+}
+
+.kotobako-screen.is-pizarron .kotobako-word-grid-scroll::-webkit-scrollbar-thumb {
+  background: rgba(245, 239, 224, 0.3);
+}
+
+.kotobako-screen.is-pizarron .kotobako-word-tile {
+  border-color: rgba(245, 239, 224, 0.26);
+  background: rgba(245, 239, 224, 0.06);
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-word-tile:hover {
+  border-color: rgba(245, 239, 224, 0.65);
+  background: rgba(245, 239, 224, 0.14);
+}
+
+.kotobako-screen.is-pizarron .kotobako-word-tile.is-selected {
+  border-color: #f59b8e;
+  background: rgba(245, 155, 142, 0.18);
+}
+
+.kotobako-screen.is-pizarron .kotobako-word-check {
+  border-color: rgba(245, 239, 224, 0.55);
+  background: rgba(18, 20, 23, 0.5);
+  color: #fff8ee;
+}
+
+.kotobako-screen.is-pizarron .kotobako-word-tile.is-selected .kotobako-word-check {
+  background: #b5382c;
+  border-color: #f59b8e;
+}
+
+.kotobako-screen.is-pizarron .kotobako-word-rank {
+  color: #e2d2ae;
+}
+
+.kotobako-screen.is-pizarron .kotobako-word-kanji {
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-word-kana {
+  color: rgba(245, 239, 224, 0.78);
+}
+
+.kotobako-screen.is-pizarron .kotobako-word-learned {
+  color: #b7e5a8;
+}
+
+.kotobako-screen.is-pizarron .kotobako-word-meaning {
+  color: rgba(245, 239, 224, 0.88);
+}
+
+.kotobako-screen.is-pizarron .kotobako-selector-empty {
+  color: rgba(245, 239, 224, 0.82);
+}
+
+.kotobako-screen.is-pizarron .kotobako-selector-footer {
+  border-top-color: rgba(245, 239, 224, 0.26);
+}
+
+/* Resumen de sesión y estado vacío en tiza */
+.kotobako-screen.is-pizarron .kotobako-summary-head h3 {
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-summary-head p,
+.kotobako-screen.is-pizarron .summary-stat-card span {
+  color: rgba(245, 239, 224, 0.82);
+}
+
+.kotobako-screen.is-pizarron .summary-stat-card {
+  border-color: rgba(245, 239, 224, 0.42);
+  background: rgba(18, 20, 23, 0.34);
+}
+
+.kotobako-screen.is-pizarron .summary-stat-card strong {
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .kotobako-skipped-list h4 {
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .skipped-item {
+  border-color: rgba(245, 239, 224, 0.34);
+  background: rgba(18, 20, 23, 0.36);
+}
+
+.kotobako-screen.is-pizarron .skipped-thumb {
+  background: #f6eedb;
+  border-color: rgba(245, 239, 224, 0.4);
+}
+
+.kotobako-screen.is-pizarron .skipped-item strong {
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .skipped-item span {
+  color: rgba(245, 239, 224, 0.78);
+}
+
+.kotobako-screen.is-pizarron .kotobako-perfect-msg {
+  border-color: rgba(183, 229, 168, 0.55);
+  background: rgba(183, 229, 168, 0.14);
+  color: #b7e5a8;
+}
+
+.sentence-kanji-big {
+  font-size: clamp(16px, calc(1.48 * var(--ku)), 24px);
+  line-height: 1.75;
+}
+
+/* Zero-scrollbar compact tablet layout inside Charcoal Pizarrón (1280×720) */
+.kotobako-screen.is-pizarron .kotobako-scroll-body {
+  padding-top: calc(0.35 * var(--ku));
+}
+
+.kotobako-screen.is-pizarron .kotobako-board.is-tablet-mode {
+  gap: calc(0.28 * var(--ku));
+}
+
+.kotobako-screen.is-pizarron .kotobako-board.is-tablet-mode .kotobako-scene-frame {
+  width: calc(10.4 * var(--ku));
+  height: calc(6.35 * var(--ku));
+  padding: calc(0.32 * var(--ku));
+}
+
+.kotobako-screen.is-pizarron .kotobako-board.is-tablet-mode .kotobako-magic-box {
+  min-height: calc(3.0 * var(--ku));
+  height: calc(3.0 * var(--ku));
+  padding: calc(0.2 * var(--ku)) 14px;
+}
+
+.kotobako-screen.is-pizarron .kotobako-board.is-tablet-mode .kotobako-pad-wrap {
+  height: calc(9.6 * var(--ku));
+}
+
+/* ============================================================
+   SUMIKOTO — Cohesión Sumi-e (Tinta Carbón, Tipografía Recta y Transiciones)
+   Estrictamente acotado a .viewport-shell.theme-sumie (Pixel Art intacto)
+   ============================================================ */
+
+/* ---- Menú principal en tinta sumi carbón + bermellón ---- */
+.viewport-shell.theme-sumie .sumikoto-logo-word {
+  color: #1a1e22;
+}
+
+.viewport-shell.theme-sumie .sumikoto-logo-sub {
+  color: rgba(26, 30, 34, 0.72);
+}
+
+.viewport-shell.theme-sumie .sumikoto-brush-rule {
+  background: linear-gradient(90deg, #a6261d 0%, #1e2328 38%, rgba(30, 35, 40, 0.05) 100%);
+}
+
+.viewport-shell.theme-sumie .sumie-menu-btn {
+  border-color: rgba(28, 33, 38, 0.24);
+  border-left-color: rgba(28, 33, 38, 0.50);
+  background: rgba(250, 246, 238, 0.86);
+  color: #1c2024;
+  box-shadow: 0 3px 10px rgba(20, 24, 28, 0.07);
+}
+
+.viewport-shell.theme-sumie .sumie-btn-kanji {
+  border-color: rgba(28, 33, 38, 0.28);
+  color: #a6261d;
+}
+
+.viewport-shell.theme-sumie .sumie-menu-btn.is-primary {
+  background: rgba(27, 31, 36, 0.94);
+  border-color: #16191d;
+  border-left-color: #b83226;
+  color: #f8f3e8;
+}
+
+.viewport-shell.theme-sumie .sumie-menu-btn.is-primary .sumie-btn-kanji {
+  color: #f0b6ac;
+  border-color: rgba(240, 182, 172, 0.42);
+}
+
+.viewport-shell.theme-sumie .sumie-menu-btn:hover,
+.viewport-shell.theme-sumie .sumie-menu-btn.is-selected {
+  border-color: rgba(166, 38, 29, 0.6);
+  border-left-color: #a6261d;
+  background: rgba(255, 252, 245, 0.97);
+  color: #161a1e;
+  box-shadow: 0 6px 18px rgba(20, 24, 28, 0.14);
+}
+
+.viewport-shell.theme-sumie .sumie-menu-btn.is-primary:hover,
+.viewport-shell.theme-sumie .sumie-menu-btn.is-primary.is-selected {
+  background: #9e2a20;
+  border-color: #751d16;
+  border-left-color: #f8f3e8;
+  color: #fffaf2;
+}
+
+.viewport-shell.theme-sumie .profile-corner-btn,
+.viewport-shell.theme-sumie .keyboard-hints-pill,
+.viewport-shell.theme-sumie .version-pill,
+.viewport-shell.theme-sumie .custom-win-btn {
+  border-color: rgba(28, 33, 38, 0.24);
+  color: #1e2328;
+}
+
+.viewport-shell.theme-sumie .custom-win-btn:hover {
+  border-color: #1a1e22;
+}
+
+.viewport-shell.theme-sumie .custom-win-btn.is-close:hover {
+  background: #a6261d;
+  border-color: #751d16;
+  color: #fff8ee;
+}
+
+/* ---- Libro Wahon (OPCIONES): tinta índigo-carbón y títulos rectos ---- */
+.viewport-shell.theme-sumie .book-screen {
+  background: #dfd9cc;
+}
+
+.viewport-shell.theme-sumie .book-paper-stage {
+  color: #1d2226;
+}
+
+.viewport-shell.theme-sumie .book-chapter-title,
+.viewport-shell.theme-sumie .book-subhead {
+  font-style: normal;
+  letter-spacing: 0.04em;
+  color: #191d22;
+}
+
+.viewport-shell.theme-sumie .book-chapter-kicker,
+.viewport-shell.theme-sumie .book-slider-val {
+  color: #9e2a20;
+}
+
+.viewport-shell.theme-sumie .book-page-topbar,
+.viewport-shell.theme-sumie .book-chapter-head,
+.viewport-shell.theme-sumie .book-subhead,
+.viewport-shell.theme-sumie .book-subhead-row {
+  border-bottom-color: rgba(30, 35, 41, 0.38);
+}
+
+.viewport-shell.theme-sumie .book-subhead-row .book-subhead {
+  border-bottom-color: transparent;
+}
+
+.viewport-shell.theme-sumie .book-option-card,
+.viewport-shell.theme-sumie .book-toggle-row,
+.viewport-shell.theme-sumie .book-keybind-row {
+  border-bottom-color: rgba(30, 35, 41, 0.22);
+}
+
+.viewport-shell.theme-sumie .book-option-label,
+.viewport-shell.theme-sumie .book-keybind-row {
+  color: #1c2126;
+}
+
+.viewport-shell.theme-sumie .book-option-hint,
+.viewport-shell.theme-sumie .book-muted,
+.viewport-shell.theme-sumie .book-page-num {
+  color: #545a61;
+}
+
+.viewport-shell.theme-sumie .book-ink-btn,
+.viewport-shell.theme-sumie .book-tab,
+.viewport-shell.theme-sumie .book-seg-btn,
+.viewport-shell.theme-sumie .book-key-btn,
+.viewport-shell.theme-sumie .book-nav-btn,
+.viewport-shell.theme-sumie .book-ink-toggle,
+.viewport-shell.theme-sumie .book-shortcut-link-btn {
+  border-color: rgba(30, 35, 41, 0.52);
+  color: #1e2329;
+}
+
+.viewport-shell.theme-sumie .book-tab {
+  background: rgba(255, 252, 245, 0.44);
+}
+
+.viewport-shell.theme-sumie .book-ink-btn:hover,
+.viewport-shell.theme-sumie .book-tab:hover,
+.viewport-shell.theme-sumie .book-seg-btn:hover,
+.viewport-shell.theme-sumie .book-key-btn:hover,
+.viewport-shell.theme-sumie .book-nav-btn:hover:not(:disabled),
+.viewport-shell.theme-sumie .book-ink-toggle:hover,
+.viewport-shell.theme-sumie .book-shortcut-link-btn:hover {
+  background: rgba(30, 35, 41, 0.08);
+  border-color: #161a1e;
+}
+
+.viewport-shell.theme-sumie .book-tab.is-active,
+.viewport-shell.theme-sumie .book-seg-btn.is-active {
+  background: #1e242b;
+  border-color: #14181d;
+  color: #f7f2e7;
+}
+
+.viewport-shell.theme-sumie .book-range {
+  background: rgba(30, 35, 41, 0.28);
+}
+
+.viewport-shell.theme-sumie .book-range::-webkit-slider-thumb {
+  background: #232931;
+  border-color: #14181d;
+}
+
+.viewport-shell.theme-sumie .book-range::-webkit-slider-thumb:hover {
+  background: #9e2a20;
+}
+
+.viewport-shell.theme-sumie .book-ink-toggle.is-on {
+  border-color: #285437;
+  background: rgba(40, 84, 55, 0.12);
+  color: #1f462d;
+}
+
+.viewport-shell.theme-sumie .book-note-box {
+  border-color: rgba(30, 35, 41, 0.24);
+  background: rgba(255, 252, 245, 0.45);
+  color: #1d2226;
+}
+
+.viewport-shell.theme-sumie .book-note-box p {
+  color: #4a5058;
+}
+
+.viewport-shell.theme-sumie .book-page-content::-webkit-scrollbar-thumb {
+  background: rgba(30, 35, 41, 0.28);
+}
+
+/* ---- KANA, PROGRESO, PERFILES e IMPORTAR MAZO: tinta carbón y títulos rectos ---- */
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron),
+.viewport-shell.theme-sumie .kana-screen {
+  background: #dfd9cc;
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-scroll-safe,
+.viewport-shell.theme-sumie .kana-scroll-safe {
+  color: #1c2024;
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-title,
+.viewport-shell.theme-sumie .kana-screen .kotobako-ink-title {
+  font-style: normal;
+  letter-spacing: 0.06em;
+  color: #191d22;
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-meta,
+.viewport-shell.theme-sumie .kana-screen .kotobako-ink-meta {
+  font-style: normal;
+  color: #525860;
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-header::after,
+.viewport-shell.theme-sumie .kana-screen .kotobako-ink-header::after,
+.viewport-shell.theme-sumie .kana-setup-footer {
+  border-color: rgba(30, 35, 41, 0.30);
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-header::after,
+.viewport-shell.theme-sumie .kana-screen .kotobako-ink-header::after {
+  background: rgba(30, 35, 41, 0.30);
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn,
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-tag,
+.viewport-shell.theme-sumie .kana-screen .kotobako-ink-btn,
+.viewport-shell.theme-sumie .kana-screen .kotobako-ink-tag,
+.viewport-shell.theme-sumie .kana-mini-ink-btn,
+.viewport-shell.theme-sumie .kana-script-pill,
+.viewport-shell.theme-sumie .srs-filter-btn {
+  border-color: rgba(30, 35, 41, 0.48);
+  color: #1d2226;
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn:hover:not(:disabled),
+.viewport-shell.theme-sumie .kana-screen .kotobako-ink-btn:hover:not(:disabled),
+.viewport-shell.theme-sumie .kana-mini-ink-btn:hover,
+.viewport-shell.theme-sumie .srs-filter-btn:hover {
+  background: rgba(30, 35, 41, 0.08);
+  border-color: #161a1e;
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-accent,
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-primary-ink,
+.viewport-shell.theme-sumie .kana-screen .kotobako-ink-btn.is-primary-ink,
+.viewport-shell.theme-sumie .kana-screen .kotobako-ink-btn.is-accent {
+  background: #a6261d;
+  border-color: #751d16;
+  color: #fffaf2;
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-accent:hover:not(:disabled),
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-primary-ink:hover:not(:disabled),
+.viewport-shell.theme-sumie .kana-screen .kotobako-ink-btn.is-primary-ink:hover:not(:disabled),
+.viewport-shell.theme-sumie .kana-screen .kotobako-ink-btn.is-accent:hover:not(:disabled) {
+  background: #fffdf8;
+  border-color: #a6261d;
+  color: #1a1e22;
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-danger {
+  background: #9e2a20;
+  border-color: #6e1a13;
+  color: #fffaf2;
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-danger:hover:not(:disabled) {
+  background: #fffdf8;
+  border-color: #9e2a20;
+  color: #8c1f16;
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-danger-outline {
+  border-color: rgba(166, 38, 29, 0.55);
+  color: #9e2a20;
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-danger-outline:hover:not(:disabled) {
+  background: #a6261d;
+  border-color: #751d16;
+  color: #fffaf2;
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-mode-active,
+.viewport-shell.theme-sumie .kana-mini-ink-btn.is-active,
+.viewport-shell.theme-sumie .srs-filter-btn.is-active {
+  background: #1e242b;
+  border-color: #14181d;
+  color: #f7f2e7;
+}
+
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-mode-active:hover:not(:disabled),
+.viewport-shell.theme-sumie .kana-mini-ink-btn.is-active:hover,
+.viewport-shell.theme-sumie .srs-filter-btn.is-active:hover {
+  background: #151a20;
+  border-color: #0e1216;
+  color: #ffffff;
+}
+
+.viewport-shell.theme-sumie .kana-script-pill {
+  background: rgba(255, 252, 245, 0.45);
+}
+
+.viewport-shell.theme-sumie .kana-script-pill.is-hiragana.is-active {
+  background: #a6261d;
+  border-color: #751d16;
+  color: #fff8ee;
+}
+
+.viewport-shell.theme-sumie .kana-script-pill.is-katakana.is-active {
+  background: #235263;
+  border-color: #173a47;
+  color: #f4fbfd;
+}
+
+.viewport-shell.theme-sumie .kana-script-pill.is-both.is-active {
+  background: #a6261d;
+  border-color: #751d16;
+  color: #fff8ee;
+  box-shadow: 3px 2px 0 #235263;
+}
+
+.viewport-shell.theme-sumie .kana-toolbar-label,
+.viewport-shell.theme-sumie .kana-cat-title {
+  color: #1d2226;
+}
+
+.viewport-shell.theme-sumie .kana-cat-sub {
+  color: #545a61;
+}
+
+.viewport-shell.theme-sumie .kana-cat-head {
+  border-bottom-color: rgba(30, 35, 41, 0.24);
+}
+
+.viewport-shell.theme-sumie .kana-tile-blank {
+  background: rgba(30, 35, 41, 0.04);
+  border-color: rgba(30, 35, 41, 0.14);
+}
+
+.viewport-shell.theme-sumie .kana-tile {
+  border-color: rgba(30, 35, 41, 0.42);
+  background: rgba(255, 253, 248, 0.84);
+  color: #21262c;
+}
+
+.viewport-shell.theme-sumie .kana-tile:hover {
+  border-color: #14181c;
+  background: #ffffff;
+  color: #14181c;
+}
+
+.viewport-shell.theme-sumie .kana-active-char {
+  color: #161a1e;
+}
+
+.viewport-shell.theme-sumie .kana-tape-char {
+  color: #242a30;
+}
+
+.viewport-shell.theme-sumie .kana-tape-item.is-upcoming .kana-tape-char {
+  color: rgba(26, 30, 36, 0.86);
+}
+
+.viewport-shell.theme-sumie .kana-tile.is-mode-hiragana.is-selected {
+  background: #a6261d;
+  border-color: #751d16;
+  color: #fff8ee;
+}
+
+.viewport-shell.theme-sumie .kana-tile.is-mode-katakana.is-selected {
+  background: #235263;
+  border-color: #173a47;
+  color: #f4fbfd;
+}
+
+.viewport-shell.theme-sumie .kana-tile.is-mode-both.is-selected {
+  background: #a6261d;
+  border-color: #751d16;
+  color: #fff8ee;
+  box-shadow: 2.5px 2px 0 #235263;
+}
+
+.viewport-shell.theme-sumie .kana-progress-track {
+  background: rgba(30, 35, 41, 0.14);
+}
+
+.viewport-shell.theme-sumie .kana-scroll-body::-webkit-scrollbar-thumb {
+  background: rgba(30, 35, 41, 0.28);
+}
+
+/* PROGRESO (Shikishi) en tinta carbón */
+.viewport-shell.theme-sumie .srs-pie-card,
+.viewport-shell.theme-sumie .srs-word-row,
+.viewport-shell.theme-sumie .srs-empty-list,
+.viewport-shell.theme-sumie .srs-audio-btn {
+  border-color: rgba(30, 35, 41, 0.28);
+  color: #1c2024;
+}
+
+.viewport-shell.theme-sumie .progress-profile-pill {
+  border-color: rgba(30, 35, 41, 0.28);
+  background: rgba(247, 244, 238, 0.92);
+  color: #1c2024;
+}
+
+.viewport-shell.theme-sumie .progress-profile-pill:hover,
+.viewport-shell.theme-sumie .progress-profile-pill.is-open {
+  border-color: #9e2a20;
+  background: rgba(252, 249, 243, 0.98);
+}
+
+.viewport-shell.theme-sumie .progress-profile-dropdown {
+  border-color: rgba(30, 35, 41, 0.34);
+  background: rgba(247, 244, 238, 0.97);
+}
+
+.viewport-shell.theme-sumie .progress-profile-option {
+  color: #1c2024;
+}
+
+.viewport-shell.theme-sumie .progress-profile-option:hover {
+  background: rgba(158, 42, 32, 0.09);
+  border-color: rgba(158, 42, 32, 0.28);
+}
+
+.viewport-shell.theme-sumie .progress-profile-option.is-active {
+  background: rgba(158, 42, 32, 0.13);
+  border-color: rgba(158, 42, 32, 0.4);
+}
+
+.viewport-shell.theme-sumie .progress-profile-option-check {
+  color: #9e2a20;
+}
+
+.viewport-shell.theme-sumie .progress-profile-dropdown-hint {
+  border-top-color: rgba(30, 35, 41, 0.16);
+  color: #4f555c;
+}
+
+.viewport-shell.theme-sumie .srs-pie-center,
+.viewport-shell.theme-sumie .srs-word-kanji,
+.viewport-shell.theme-sumie .srs-word-text strong,
+.viewport-shell.theme-sumie .srs-legend-item {
+  color: #1c2024;
+}
+
+.viewport-shell.theme-sumie .srs-pie-center span,
+.viewport-shell.theme-sumie .srs-legend-item small,
+.viewport-shell.theme-sumie .srs-word-text small,
+.viewport-shell.theme-sumie .srs-kana-summary,
+.viewport-shell.theme-sumie .srs-cap-note,
+.viewport-shell.theme-sumie .srs-empty-list {
+  color: #525860;
+}
+
+.viewport-shell.theme-sumie .srs-kana-summary {
+  border-top-color: rgba(30, 35, 41, 0.22);
+  border-bottom-color: rgba(30, 35, 41, 0.22);
+}
+
+/* PERFILES (Urushi) en tinta carbón */
+.viewport-shell.theme-sumie .profiles-welcome-card,
+.viewport-shell.theme-sumie .profile-list-item,
+.viewport-shell.theme-sumie .profiles-editor-card,
+.viewport-shell.theme-sumie .profiles-srs-card,
+.viewport-shell.theme-sumie .seal-glyph-btn {
+  border-color: rgba(30, 35, 41, 0.28);
+  color: #1c2024;
+}
+
+.viewport-shell.theme-sumie .profile-list-item.is-selected {
+  border-color: #1e242b;
+  box-shadow: 0 2px 8px rgba(20, 24, 28, 0.12);
+}
+
+.viewport-shell.theme-sumie .profiles-welcome-card h3,
+.viewport-shell.theme-sumie .profiles-editor-name-wrap h3,
+.viewport-shell.theme-sumie .profiles-srs-head h4,
+.viewport-shell.theme-sumie .profiles-field {
+  color: #1c2024;
+}
+
+.viewport-shell.theme-sumie .profiles-welcome-card p,
+.viewport-shell.theme-sumie .profile-list-meta,
+.viewport-shell.theme-sumie .profile-list-sub,
+.viewport-shell.theme-sumie .profiles-srs-head span,
+.viewport-shell.theme-sumie .srs-mini-stats {
+  color: #525860;
+}
+
+.viewport-shell.theme-sumie .srs-bar-track {
+  background: rgba(30, 35, 41, 0.14);
+}
+
+.viewport-shell.theme-sumie .profiles-danger-row {
+  border-top-color: rgba(30, 35, 41, 0.22);
+}
+
+.viewport-shell.theme-sumie .seal-glyph-btn.is-active {
+  background: #a6261d;
+  border-color: #751d16;
+  color: #fff8ee;
+}
+
+/* IMPORTAR MAZO (Chitsu) en tinta carbón */
+.viewport-shell.theme-sumie .deck-card-row,
+.viewport-shell.theme-sumie .import-dropzone,
+.viewport-shell.theme-sumie .import-preview-table-scroll,
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-selector-input,
+.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-selector-select {
+  border-color: rgba(30, 35, 41, 0.28);
+  color: #1c2024;
+}
+
+.viewport-shell.theme-sumie .import-dropzone h3,
+.viewport-shell.theme-sumie .import-preview-table th,
+.viewport-shell.theme-sumie .import-preview-head,
+.viewport-shell.theme-sumie .import-map-item {
+  color: #1c2024;
+}
+
+.viewport-shell.theme-sumie .import-dropzone p,
+.viewport-shell.theme-sumie .import-prev-ja,
+.viewport-shell.theme-sumie .deck-card-info span,
+.viewport-shell.theme-sumie .decks-empty-msg {
+  color: #525860;
+}
+
+.viewport-shell.theme-sumie .import-preview-table th {
+  background: rgba(30, 35, 41, 0.08);
+}
+
+.viewport-shell.theme-sumie .import-preview-table th,
+.viewport-shell.theme-sumie .import-preview-table td {
+  border-bottom-color: rgba(30, 35, 41, 0.14);
+}
+
+/* ============================================================
+   SUMIKOTO — Animaciones Orgánicas y Transiciones de Apartados
+   (Transform + Opacity acelerados por GPU, respeta accesibilidad)
+   ============================================================ */
+.stage-left-column,
+.profile-corner-btn,
+.stage-footer {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+}
+
+.menu-stage.is-modal-active .stage-left-column {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-18px) scale(0.985);
+}
+
+.menu-stage.is-modal-active .profile-corner-btn,
+.menu-stage.is-modal-active .menu-profile-switcher {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-8px);
+}
+
+.menu-stage.is-modal-active .stage-footer {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@keyframes sumiMenuItemEnter {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes sumiHankoPress {
+  0% { transform: scale(1); }
+  45% { transform: scale(0.86); }
+  75% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+.sumie-menu-btn {
+  animation: sumiMenuItemEnter 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--item-idx, 0) * 35ms);
+}
+
+.sumie-menu-btn:active {
+  transform: translateX(6px) scale(0.986);
+}
+
+.sumie-btn-kanji {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sumie-menu-btn:hover .sumie-btn-kanji,
+.sumie-menu-btn.is-selected .sumie-btn-kanji {
+  transform: scale(1.06);
+}
+
+.sumie-menu-btn.is-pressed .sumie-btn-kanji {
+  animation: sumiHankoPress 0.24s ease-out;
+}
+
+/* Host central de transición */
+.modal-transition-shell {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 30;
+  pointer-events: auto;
+}
+
+@keyframes sumiBackdropFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes sumiModalExit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(10px) scale(0.972);
+  }
+}
+
+@keyframes sumiBoardEnter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 20px)) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes sumiDeskEnter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 22px)) scale(0.958);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes sumiBookEnter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 16px)) scale(0.945);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes sumiBookSpreadUnfold {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes sumiPageFanLeft {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes sumiPageFanRight {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes sumiHeaderDrop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sumiContentRise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sumiKanaColRise {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sumiPieBloom {
+  from {
+    opacity: 0;
+    transform: scale(0.88) rotate(-18deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes sumiSlideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Fondo común: fundido limpio */
+.modal-transition-shell .scroll-desk-backdrop,
+.modal-transition-shell .book-desk-backdrop {
+  animation: sumiBackdropFade 0.22s ease-out backwards;
+}
+
+/* Salida suave */
+.modal-transition-shell.is-closing {
+  pointer-events: none;
+  animation: sumiModalExit 0.19s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+/* 1) COMENZAR (Pizarrón) */
+.modal-transition-shell.is-modal-practice .kotobako-bg {
+  animation: sumiBoardEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.modal-transition-shell.is-modal-practice .kotobako-ink-header {
+  animation: sumiHeaderDrop 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.06s backwards;
+}
+
+.modal-transition-shell.is-modal-practice .practice-mode-strip,
+.modal-transition-shell.is-modal-practice .kotobako-scroll-body {
+  animation: sumiContentRise 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.1s backwards;
+}
+
+/* 2) OPCIONES (Libro Wahon — nunca se altera transform de .book-paper-stage) */
+.modal-transition-shell.is-modal-options .book-bg {
+  animation: sumiBookEnter 0.38s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.modal-transition-shell.is-modal-options .book-spread-full {
+  animation: sumiBookSpreadUnfold 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.04s backwards;
+}
+
+.modal-transition-shell.is-modal-options .book-sheet-inner.is-left {
+  animation: sumiPageFanLeft 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.07s backwards;
+}
+
+.modal-transition-shell.is-modal-options .book-sheet-inner.is-right {
+  animation: sumiPageFanRight 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.07s backwards;
+}
+
+/* 3) KANA, PERFILES e IMPORTAR MAZO (Tapete Shodō + Hanshi + Bunchin) */
+.modal-transition-shell.is-modal-kana .kotobako-bg,
+.modal-transition-shell.is-modal-kanji .kotobako-bg,
+.modal-transition-shell.is-modal-grammar .kotobako-bg,
+.modal-transition-shell.is-modal-profiles .kotobako-bg,
+.modal-transition-shell.is-modal-import .kotobako-bg {
+  animation: sumiDeskEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.modal-transition-shell.is-modal-kana .kotobako-ink-header,
+.modal-transition-shell.is-modal-kanji .kotobako-ink-header,
+.modal-transition-shell.is-modal-grammar .kotobako-ink-header,
+.modal-transition-shell.is-modal-profiles .kotobako-ink-header,
+.modal-transition-shell.is-modal-import .kotobako-ink-header {
+  animation: sumiHeaderDrop 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.06s backwards;
+}
+
+.modal-transition-shell.is-modal-kana .kana-scroll-body,
+.modal-transition-shell.is-modal-kanji .kotobako-scroll-body,
+.modal-transition-shell.is-modal-grammar .kotobako-scroll-body,
+.modal-transition-shell.is-modal-profiles .kotobako-scroll-body,
+.modal-transition-shell.is-modal-import .kotobako-scroll-body {
+  animation: sumiContentRise 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.1s backwards;
+}
+
+.modal-transition-shell.is-modal-kana .kana-matrix-col:nth-child(1) {
+  animation: sumiKanaColRise 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.09s backwards;
+}
+
+.modal-transition-shell.is-modal-kana .kana-matrix-col:nth-child(2) {
+  animation: sumiKanaColRise 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.135s backwards;
+}
+
+.modal-transition-shell.is-modal-kana .kana-matrix-col:nth-child(3) {
+  animation: sumiKanaColRise 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.18s backwards;
+}
+
+/* 4) PROGRESO (Shikishi) */
+.modal-transition-shell.is-modal-progress .kotobako-bg {
+  animation: sumiBoardEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.modal-transition-shell.is-modal-progress .kotobako-ink-header {
+  animation: sumiHeaderDrop 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.06s backwards;
+}
+
+.modal-transition-shell.is-modal-progress .srs-pie-wrap {
+  animation: sumiPieBloom 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.09s backwards;
+}
+
+.modal-transition-shell.is-modal-progress .srs-list-panel {
+  animation: sumiSlideInRight 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.11s backwards;
+}
+
+/* Accesibilidad: respeta Desactivar animaciones de texto y prefers-reduced-motion */
+.viewport-shell.no-text-animation .stage-left-column,
+.viewport-shell.no-text-animation .profile-corner-btn,
+.viewport-shell.no-text-animation .stage-footer,
+.viewport-shell.no-text-animation .sumie-menu-btn,
+.viewport-shell.no-text-animation .sumie-btn-kanji,
+.viewport-shell.no-text-animation .modal-transition-shell,
+.viewport-shell.no-text-animation .modal-transition-shell * {
+  animation: none !important;
+  transition: none !important;
+}
+
+@keyframes liveKanjiPop {
+  0% { transform: scale(0.92); opacity: 0.72; }
+  60% { transform: scale(1.06); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.sentence-live-kanji {
+  display: inline-block;
+  font-weight: 800;
+  color: inherit;
+  animation: liveKanjiPop 0.18s ease-out;
+}
+
+.kotobako-screen.is-pizarron .sentence-live-kanji {
+  color: inherit;
+}
+
+.viewport-shell.no-text-animation .sentence-live-kanji {
+  animation: none !important;
+}
+
+/* ============================================================
+   Barra de candidatos IME (1 Palabra / Frase / Oración completa)
+   ============================================================ */
+.ime-candidate-bar-slot {
+  width: min(calc(33.7 * var(--ku)), 94%);
+  min-height: 28px;
+  margin-top: calc(-0.22 * var(--ku));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ime-candidate-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 2px 6px;
+  max-width: 100%;
+}
+
+.ime-candidate-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border: 1.2px solid rgba(77, 49, 27, 0.36);
+  border-radius: 3px;
+  background: rgba(255, 250, 236, 0.52);
+  color: #2b180c;
+  font-family: 'MPLUS2', sans-serif;
+  font-size: calc(0.84 * var(--ku));
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.ime-candidate-pill:hover {
+  border-color: #4d311b;
+  background: rgba(255, 250, 236, 0.85);
+}
+
+.ime-candidate-pill.is-active {
+  border-color: #a6261d;
+  background: #a6261d;
+  color: #fffdf8;
+  font-weight: 800;
+}
+
+.ime-candidate-num {
+  font-size: calc(0.68 * var(--ku));
+  font-weight: 800;
+  opacity: 0.7;
+}
+
+.ime-candidate-pill.is-active .ime-candidate-num {
+  opacity: 0.92;
+}
+
+.ime-candidate-text {
+  font-weight: 700;
+}
+
+.ime-candidate-hint {
+  margin-left: 4px;
+  font-size: calc(0.68 * var(--ku));
+  font-weight: 600;
+  color: rgba(77, 49, 27, 0.65);
+  white-space: nowrap;
+}
+
+/* Tema Pizarrón Sumi-e para barra IME */
+.kotobako-screen.is-pizarron .ime-candidate-pill {
+  border-color: rgba(245, 239, 224, 0.32);
+  background: rgba(245, 239, 224, 0.08);
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .ime-candidate-pill:hover {
+  border-color: rgba(245, 239, 224, 0.68);
+  background: rgba(245, 239, 224, 0.18);
+}
+
+.kotobako-screen.is-pizarron .ime-candidate-pill.is-active {
+  border-color: #f59b8e;
+  background: #b5382c;
+  color: #fffdf8;
+}
+
+.kotobako-screen.is-pizarron .ime-candidate-hint {
+  color: rgba(245, 239, 224, 0.6);
+}
+
+/* ============================================================
+   SUMIKOTO — Bloques 5 · SRS Adaptativo por Palabras
+   ============================================================ */
+.selector-order-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid rgba(92, 61, 38, 0.22);
+  border-radius: 4px;
+  background: rgba(235, 220, 190, 0.28);
+}
+
+.selector-adaptive-hint {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: #5c3d26;
+}
+
+.kotobako-screen.is-pizarron .selector-order-strip {
+  border-color: rgba(245, 239, 224, 0.22);
+  background: rgba(18, 20, 23, 0.28);
+}
+
+.kotobako-screen.is-pizarron .selector-adaptive-hint {
+  color: rgba(245, 239, 224, 0.7);
+}
+
+.kotobako-word-trouble {
+  margin-left: auto;
+  font-size: 10px;
+  color: #cf5640;
+}
+
+.kotobako-screen.is-pizarron .kotobako-word-trouble {
+  color: #f59b8e;
+}
+
+.kotobako-ink-tag.is-struggle-tag {
+  white-space: nowrap;
+  border-color: #a6261d;
+  color: #a6261d;
+}
+
+.kotobako-ink-tag.is-review-tag {
+  white-space: nowrap;
+  border-color: #b58d1e;
+  color: #7d5f0a;
+}
+
+.kotobako-ink-tag.is-block-tag {
+  white-space: nowrap;
+  border-color: rgba(77, 49, 27, 0.45);
+  color: #4d311b;
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-tag.is-struggle-tag {
+  white-space: nowrap;
+  border-color: rgba(245, 155, 142, 0.78);
+  background: rgba(245, 155, 142, 0.14);
+  color: #ffd6ce;
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-tag.is-review-tag {
+  white-space: nowrap;
+  border-color: rgba(226, 210, 142, 0.7);
+  background: rgba(226, 210, 142, 0.12);
+  color: #f0e1a8;
+}
+
+.kotobako-screen.is-pizarron .kotobako-ink-tag.is-block-tag {
+  white-space: nowrap;
+  border-color: rgba(245, 239, 224, 0.42);
+  background: rgba(245, 239, 224, 0.08);
+  color: #f5efe0;
+}
+
+/* Selector agrupado por bloques de 5 palabras (modo Bloques 5 · SRS) */
+.selector-blocks-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.48 * var(--ku));
+}
+
+.selector-block-group {
+  border: 1.2px solid rgba(77, 49, 27, 0.34);
+  border-radius: 3px;
+  background: rgba(255, 250, 236, 0.24);
+  overflow: hidden;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.selector-block-group.is-partial {
+  border-color: rgba(161, 37, 27, 0.52);
+  background: rgba(161, 37, 27, 0.045);
+}
+
+.selector-block-group.is-full {
+  border-color: #a1251b;
+  background: rgba(161, 37, 27, 0.085);
+}
+
+.selector-block-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: calc(0.48 * var(--ku));
+  padding: calc(0.28 * var(--ku)) calc(0.55 * var(--ku));
+  border: 0;
+  border-bottom: 1px solid rgba(77, 49, 27, 0.2);
+  background: rgba(235, 220, 190, 0.36);
+  color: #2b180c;
+  font-family: 'MPLUS2', sans-serif;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.selector-block-header:hover {
+  background: rgba(235, 220, 190, 0.68);
+}
+
+.selector-block-group.is-full .selector-block-header {
+  background: rgba(161, 37, 27, 0.14);
+  border-bottom-color: rgba(161, 37, 27, 0.32);
+}
+
+.selector-block-check {
+  flex-shrink: 0;
+  width: calc(1.16 * var(--ku));
+  height: calc(1.16 * var(--ku));
+  border: 1.3px solid #4d311b;
+  border-radius: 2px;
+  display: grid;
+  place-items: center;
+  font-size: calc(0.76 * var(--ku));
+  font-weight: 900;
+  line-height: 1;
+  color: #fdf6e4;
+  background: rgba(255, 250, 236, 0.65);
+}
+
+.selector-block-group.is-full .selector-block-check {
+  background: #a1251b;
+  border-color: #70160f;
+}
+
+.selector-block-group.is-partial .selector-block-check {
+  background: rgba(161, 37, 27, 0.18);
+  border-color: #a1251b;
+  color: #70160f;
+}
+
+.selector-block-title {
+  font-size: calc(0.84 * var(--ku));
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.selector-block-range {
+  font-size: calc(0.74 * var(--ku));
+  font-weight: 700;
+  color: #7d471f;
+  white-space: nowrap;
+}
+
+.selector-block-count {
+  margin-left: auto;
+  font-size: calc(0.74 * var(--ku));
+  font-weight: 800;
+  color: #4d311b;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: rgba(255, 250, 236, 0.58);
+  border: 1px solid rgba(77, 49, 27, 0.22);
+}
+
+.selector-block-group.is-full .selector-block-count {
+  color: #70160f;
+  border-color: rgba(161, 37, 27, 0.42);
+}
+
+.selector-block-cards {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: calc(0.32 * var(--ku));
+  padding: calc(0.32 * var(--ku));
+}
+
+.selector-block-cards .kotobako-word-tile.is-block-tile {
+  min-width: 0;
+  gap: calc(0.3 * var(--ku));
+  padding: calc(0.28 * var(--ku)) calc(0.36 * var(--ku));
+  align-items: flex-start;
+}
+
+.selector-block-cards .kotobako-word-check {
+  width: calc(0.98 * var(--ku));
+  height: calc(0.98 * var(--ku));
+  margin-top: 2px;
+  font-size: calc(0.66 * var(--ku));
+}
+
+.selector-block-cards .kotobako-word-tile-top {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.selector-block-cards .kotobako-word-rank {
+  font-size: calc(0.66 * var(--ku));
+  flex-shrink: 0;
+}
+
+.selector-block-cards .kotobako-word-kanji {
+  font-size: calc(0.9 * var(--ku));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.selector-block-cards .kotobako-word-kana {
+  font-size: calc(0.68 * var(--ku));
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.selector-block-cards .kotobako-word-meaning {
+  font-size: calc(0.72 * var(--ku));
+  line-height: 1.2;
+}
+
+.selector-block-cards .kotobako-word-learned,
+.selector-block-cards .kotobako-word-trouble {
+  flex-shrink: 0;
+  font-size: calc(0.66 * var(--ku));
+}
+
+/* Tema Pizarrón Sumi-e para bloques de 5 palabras */
+.kotobako-screen.is-pizarron .selector-block-group {
+  border-color: rgba(245, 239, 224, 0.24);
+  background: rgba(18, 20, 23, 0.24);
+}
+
+.kotobako-screen.is-pizarron .selector-block-group.is-partial {
+  border-color: rgba(245, 155, 142, 0.56);
+  background: rgba(245, 155, 142, 0.06);
+}
+
+.kotobako-screen.is-pizarron .selector-block-group.is-full {
+  border-color: rgba(245, 155, 142, 0.85);
+  background: rgba(245, 155, 142, 0.11);
+}
+
+.kotobako-screen.is-pizarron .selector-block-header {
+  border-bottom-color: rgba(245, 239, 224, 0.18);
+  background: rgba(245, 239, 224, 0.07);
+  color: #f5efe0;
+}
+
+.kotobako-screen.is-pizarron .selector-block-header:hover {
+  background: rgba(245, 239, 224, 0.14);
+}
+
+.kotobako-screen.is-pizarron .selector-block-group.is-full .selector-block-header {
+  background: rgba(181, 56, 44, 0.28);
+  border-bottom-color: rgba(245, 155, 142, 0.36);
+}
+
+.kotobako-screen.is-pizarron .selector-block-check {
+  border-color: rgba(245, 239, 224, 0.55);
+  background: rgba(18, 20, 23, 0.52);
+  color: #fff8ee;
+}
+
+.kotobako-screen.is-pizarron .selector-block-group.is-full .selector-block-check {
+  background: #b5382c;
+  border-color: #f59b8e;
+}
+
+.kotobako-screen.is-pizarron .selector-block-group.is-partial .selector-block-check {
+  background: rgba(245, 155, 142, 0.2);
+  border-color: #f59b8e;
+  color: #ffd6ce;
+}
+
+.kotobako-screen.is-pizarron .selector-block-range {
+  color: #e2d2ae;
+}
+
+.kotobako-screen.is-pizarron .selector-block-count {
+  color: #f5efe0;
+  background: rgba(18, 20, 23, 0.45);
+  border-color: rgba(245, 239, 224, 0.24);
+}
+
+.kotobako-screen.is-pizarron .selector-block-group.is-full .selector-block-count {
+  color: #ffd6ce;
+  border-color: rgba(245, 155, 142, 0.52);
+  background: rgba(181, 56, 44, 0.35);
+}
+
+.adaptive-interval-note {
+  margin: 0;
+  font-size: calc(0.92 * var(--ku));
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+
+.adaptive-interval-note.is-ok {
+  color: #2f5518;
+}
+
+.adaptive-interval-note.is-reinforce {
+  color: #a1261b;
+}
+
+.kotobako-screen.is-pizarron .adaptive-interval-note.is-ok {
+  color: #b7e5a8;
+}
+
+.kotobako-screen.is-pizarron .adaptive-interval-note.is-reinforce {
+  color: #f59b8e;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-left-column,
+  .profile-corner-btn,
+  .stage-footer,
+  .sumie-menu-btn,
+  .sumie-btn-kanji,
+  .modal-transition-shell,
+  .modal-transition-shell * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+

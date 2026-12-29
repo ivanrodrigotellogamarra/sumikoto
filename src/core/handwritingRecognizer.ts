@@ -1509,7 +1509,7 @@ export async function recognizeSingleKanjiAsync(
     return { detected: '', candidates: [], matched: false };
   }
 
-  let kanjiCandidates: string[] = [];
+  const kanjiCandidates: string[] = [];
   const pushUniqueKanji = (raw: string) => {
     const cleaned = raw.replace(/[、。.,・\s!?！？]/g, '');
     if (!SINGLE_KANJI_ONLY_RE.test(cleaned)) return;

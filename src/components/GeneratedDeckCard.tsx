@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { soundEngine } from '../core/audio';
-import { parseFuriganaTokens } from '../core/japaneseInput';
+import { renderFuriganaNodes } from '../shared/japaneseMarkup';
 import {
   buildCustomDeckFromParsed,
   type ParsedSubtitleDeckResult,
@@ -12,20 +12,6 @@ interface GeneratedDeckCardProps {
   onSaveDeck?: (deck: CustomDeck) => Promise<void>;
   onPracticeDeck?: (deckId: string) => Promise<void>;
   compact?: boolean;
-}
-
-function renderAnnotatedJa(raw: string): React.ReactNode {
-  const tokens = parseFuriganaTokens(raw);
-  return tokens.map((tok, idx) =>
-    tok.reading ? (
-      <ruby key={idx} className="subdeck-ruby">
-        {tok.text}
-        <rt>{tok.reading}</rt>
-      </ruby>
-    ) : (
-      <React.Fragment key={idx}>{tok.text}</React.Fragment>
-    ),
-  );
 }
 
 export const GeneratedDeckCard: React.FC<GeneratedDeckCardProps> = ({
@@ -164,7 +150,9 @@ export const GeneratedDeckCard: React.FC<GeneratedDeckCardProps> = ({
                 {card.fullSentenceJa ? (
                   <div className="subdeck-sentence">
                     <span className="subdeck-sent-ja" lang="ja">
-                      {renderAnnotatedJa(card.fullSentenceJa)}
+                      {renderFuriganaNodes(card.fullSentenceJa, {
+                        rubyClassName: 'subdeck-ruby',
+                      })}
                     </span>
                     {card.fullSentenceEs ? (
                       <span className="subdeck-sent-es">{card.fullSentenceEs}</span>

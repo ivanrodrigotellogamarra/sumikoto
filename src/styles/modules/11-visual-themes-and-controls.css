@@ -1,0 +1,1946 @@
+/* ============================================================
+   SUMIKOTO — Sistema Global de 5 Estilos Visuales
+   Tinta Clara (sumie) · Tinta Negra (sumie_dark) · Noche Índigo
+   Sakura (sakura_warm) · Pixel Art (pixel)
+   ============================================================ */
+
+/* Fix barra de ventana [×][—][⛶] sobre PRÁCTICA IA en modo ventana */
+.viewport-shell.has-custom-window-bar .ai-sidebar {
+  padding-top: 46px;
+}
+
+.viewport-shell.has-custom-window-bar .ai-topbar {
+  padding-top: 46px;
+}
+
+/* Footer clickable para acceso directo a estilos visuales */
+.version-pill.is-clickable-theme-pill {
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.12s ease;
+}
+
+.version-pill.is-clickable-theme-pill:hover {
+  border-color: #9e2a20;
+  transform: translateY(-1px);
+}
+
+/* Selector de 5 estilos visuales en OPCIONES */
+.book-theme-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(0.32 * var(--bu));
+}
+
+.book-theme-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(0.32 * var(--bu));
+  padding: calc(0.24 * var(--bu)) calc(0.55 * var(--bu));
+  border: 1px solid rgba(30, 35, 41, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 252, 246, 0.8);
+  color: #1c2126;
+  font-size: calc(0.72 * var(--bu));
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.book-theme-pill:hover {
+  border-color: #9e2a20;
+}
+
+.book-theme-pill.is-active {
+  background: #1c2024;
+  border-color: #1c2024;
+  color: #fffaf0;
+}
+
+.book-theme-swatch {
+  width: calc(0.78 * var(--bu));
+  height: calc(0.78 * var(--bu));
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.28);
+  flex-shrink: 0;
+}
+
+/* ============================================================
+   TEMA OSCURO GLOBAL: TINTA NEGRA (sumie_dark)
+   y base compartida para NOCHE ÍNDIGO (indigo_night)
+   ============================================================ */
+.viewport-shell.theme-dark {
+  --dk-bg: #0c0e12;
+  --dk-rail: #12151b;
+  --dk-surface: #171b22;
+  --dk-surface-2: #1e232c;
+  --dk-border: rgba(242, 238, 229, 0.14);
+  --dk-border-strong: rgba(242, 238, 229, 0.24);
+  --dk-text: #ece8df;
+  --dk-muted: #9fa6b0;
+  --dk-accent: #c93d30;
+  --dk-accent-hover: #df4d3f;
+  --dk-halo: radial-gradient(ellipse 56% 42% at 50% 45%, rgba(72, 96, 128, 0.15) 0%, rgba(28, 36, 48, 0.08) 44%, transparent 74%);
+  background: var(--dk-bg);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-indigo-night {
+  --dk-bg: #0b111e;
+  --dk-rail: #101829;
+  --dk-surface: #152035;
+  --dk-surface-2: #1b2944;
+  --dk-border: rgba(176, 202, 240, 0.16);
+  --dk-border-strong: rgba(176, 202, 240, 0.28);
+  --dk-text: #eaf0fa;
+  --dk-muted: #96a9c4;
+  --dk-accent: #d44a3a;
+  --dk-accent-hover: #e45e4e;
+  --dk-halo: radial-gradient(ellipse 56% 42% at 50% 45%, rgba(56, 102, 178, 0.22) 0%, rgba(22, 42, 82, 0.12) 48%, transparent 76%);
+}
+
+/* Barra de ventana personalizada en oscuro */
+.viewport-shell.theme-dark .custom-win-btn {
+  background: rgba(22, 26, 33, 0.88);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .custom-win-btn:hover {
+  background: var(--dk-surface-2);
+}
+
+.viewport-shell.theme-dark .custom-win-btn.is-close:hover {
+  background: var(--dk-accent);
+  border-color: var(--dk-accent);
+  color: #ffffff;
+}
+
+/* Menú principal en oscuro */
+.viewport-shell.theme-dark .menu-stage {
+  background: var(--dk-bg);
+}
+
+.viewport-shell.theme-dark .sumikoto-logo-word {
+  color: var(--dk-text);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+}
+
+.viewport-shell.theme-dark .sumikoto-logo-sub {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .sumikoto-logo-seal {
+  border-color: var(--dk-accent);
+  background: rgba(201, 61, 48, 0.14);
+  color: #f48c80;
+}
+
+.viewport-shell.theme-dark .sumikoto-brush-rule {
+  background: linear-gradient(90deg, var(--dk-accent) 0%, rgba(242, 238, 229, 0.25) 60%, transparent 100%);
+}
+
+.viewport-shell.theme-dark .sumie-menu-btn {
+  background: rgba(18, 21, 27, 0.82);
+  border-color: var(--dk-border);
+  border-left-color: var(--dk-border-strong);
+  color: var(--dk-text);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+}
+
+.viewport-shell.theme-dark .sumie-menu-btn .sumie-btn-kanji {
+  color: #eb8f85;
+  border-color: rgba(235, 143, 133, 0.34);
+  background: rgba(201, 61, 48, 0.1);
+}
+
+.viewport-shell.theme-dark .sumie-menu-btn.is-primary {
+  background: var(--dk-accent);
+  border-color: var(--dk-accent);
+  border-left-color: #ff9c90;
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .sumie-menu-btn.is-primary .sumie-btn-kanji {
+  color: #ffe3df;
+  border-color: rgba(255, 227, 223, 0.45);
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.viewport-shell.theme-dark .sumie-menu-btn:hover,
+.viewport-shell.theme-dark .sumie-menu-btn.is-selected {
+  background: var(--dk-surface-2);
+  border-color: rgba(201, 61, 48, 0.65);
+  border-left-color: var(--dk-accent);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .sumie-menu-btn.is-primary:hover,
+.viewport-shell.theme-dark .sumie-menu-btn.is-primary.is-selected {
+  background: var(--dk-accent-hover);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .profile-corner-btn,
+.viewport-shell.theme-dark .keyboard-hints-pill,
+.viewport-shell.theme-dark .version-pill {
+  background: rgba(18, 21, 27, 0.88);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .profile-corner-name {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .profile-corner-btn:hover,
+.viewport-shell.theme-dark .version-pill.is-clickable-theme-pill:hover {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-accent);
+}
+
+/* Fondos de pergamino y libro 3D invertidos con precisión para modo oscuro */
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron),
+.viewport-shell.theme-dark .kana-screen {
+  background: var(--dk-bg);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-bg,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .scroll-desk-backdrop,
+.viewport-shell.theme-dark .kana-screen .kotobako-bg,
+.viewport-shell.theme-dark .kana-screen .scroll-desk-backdrop {
+  filter: invert(0.915) hue-rotate(180deg) brightness(0.82) contrast(1.06);
+}
+
+.viewport-shell.theme-indigo-night .kotobako-screen:not(.is-pizarron) .kotobako-bg,
+.viewport-shell.theme-indigo-night .kotobako-screen:not(.is-pizarron) .scroll-desk-backdrop,
+.viewport-shell.theme-indigo-night .kana-screen .kotobako-bg,
+.viewport-shell.theme-indigo-night .kana-screen .scroll-desk-backdrop {
+  filter: invert(0.9) hue-rotate(205deg) saturate(1.45) brightness(0.76) contrast(1.08);
+}
+
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .kotobako-bg,
+.viewport-shell.theme-dark .kotobako-screen.is-pizarron .scroll-desk-backdrop {
+  filter: brightness(0.8) contrast(1.08);
+}
+
+.viewport-shell.theme-dark .book-bg,
+.viewport-shell.theme-dark .book-desk-backdrop,
+.viewport-shell.theme-dark .book-sheet-paper-img {
+  filter: invert(0.92) hue-rotate(180deg) brightness(0.82) contrast(1.06);
+}
+
+.viewport-shell.theme-indigo-night .book-bg,
+.viewport-shell.theme-indigo-night .book-desk-backdrop,
+.viewport-shell.theme-indigo-night .book-sheet-paper-img {
+  filter: invert(0.9) hue-rotate(205deg) saturate(1.4) brightness(0.78) contrast(1.08);
+}
+
+/* Cabeceras, títulos y botones en todas las pantallas interiores (KANA, KANJI, GRAMÁTICA, PERFILES, PROGRESO, IMPORTAR) */
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-scroll-safe,
+.viewport-shell.theme-dark .kana-scroll-safe {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-title,
+.viewport-shell.theme-dark .kana-screen .kotobako-ink-title,
+.viewport-shell.theme-dark .book-chapter-title,
+.viewport-shell.theme-dark .grammar-detail-title,
+.viewport-shell.theme-dark .grammar-section-title,
+.viewport-shell.theme-dark .grammar-example-ja,
+.viewport-shell.theme-dark .grammar-quiz-ja,
+.viewport-shell.theme-dark .srs-word-kanji,
+.viewport-shell.theme-dark .srs-word-text strong,
+.viewport-shell.theme-dark .srs-legend-item,
+.viewport-shell.theme-dark .import-dropzone h3,
+.viewport-shell.theme-dark .import-preview-table th,
+.viewport-shell.theme-dark .import-preview-head,
+.viewport-shell.theme-dark .import-map-item,
+.viewport-shell.theme-dark .deck-card-info strong,
+.viewport-shell.theme-dark .profiles-welcome-card h3,
+.viewport-shell.theme-dark .profile-row-name,
+.viewport-shell.theme-dark .profiles-srs-head h4,
+.viewport-shell.theme-dark .kanji-setup-title {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-meta,
+.viewport-shell.theme-dark .kana-screen .kotobako-ink-meta,
+.viewport-shell.theme-dark .book-option-hint,
+.viewport-shell.theme-dark .book-muted,
+.viewport-shell.theme-dark .book-page-num,
+.viewport-shell.theme-dark .grammar-detail-summary,
+.viewport-shell.theme-dark .grammar-example-es,
+.viewport-shell.theme-dark .grammar-explanation,
+.viewport-shell.theme-dark .srs-word-text small,
+.viewport-shell.theme-dark .srs-legend-item small,
+.viewport-shell.theme-dark .srs-kana-summary,
+.viewport-shell.theme-dark .srs-cap-note,
+.viewport-shell.theme-dark .import-dropzone p,
+.viewport-shell.theme-dark .deck-card-info span,
+.viewport-shell.theme-dark .decks-empty-msg,
+.viewport-shell.theme-dark .profiles-srs-head span,
+.viewport-shell.theme-dark .srs-mini-stats {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-header::after,
+.viewport-shell.theme-dark .kana-screen .kotobako-ink-header::after {
+  background: var(--dk-border);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-tag,
+.viewport-shell.theme-dark .kana-screen .kotobako-ink-btn,
+.viewport-shell.theme-dark .kana-screen .kotobako-ink-tag,
+.viewport-shell.theme-dark .kana-mini-ink-btn,
+.viewport-shell.theme-dark .kana-script-pill,
+.viewport-shell.theme-dark .srs-filter-btn,
+.viewport-shell.theme-dark .grammar-cat-pill,
+.viewport-shell.theme-dark .book-ink-btn,
+.viewport-shell.theme-dark .book-tab,
+.viewport-shell.theme-dark .book-seg-btn,
+.viewport-shell.theme-dark .book-key-btn,
+.viewport-shell.theme-dark .book-nav-btn,
+.viewport-shell.theme-dark .book-theme-pill {
+  background: var(--dk-surface);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-primary-ink,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-accent,
+.viewport-shell.theme-dark .kana-screen .kotobako-ink-btn.is-primary-ink,
+.viewport-shell.theme-dark .kana-screen .kotobako-ink-btn.is-accent,
+.viewport-shell.theme-dark .book-tab.is-active,
+.viewport-shell.theme-dark .book-seg-btn.is-active,
+.viewport-shell.theme-dark .book-theme-pill.is-active,
+.viewport-shell.theme-dark .grammar-cat-pill.is-active,
+.viewport-shell.theme-dark .srs-filter-btn.is-active,
+.viewport-shell.theme-dark .kana-script-pill.is-active,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-mode-active,
+.viewport-shell.theme-dark .is-grammar-screen .kotobako-ink-btn.is-active-toggle,
+.viewport-shell.theme-dark .is-grammar-screen .grammar-study-btn.is-studied {
+  background: var(--dk-accent);
+  border-color: var(--dk-accent);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-selector-input,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-selector-select,
+.viewport-shell.theme-dark .manual-builder-shell .kotobako-selector-input,
+.viewport-shell.theme-dark .manual-builder-shell .kotobako-selector-select {
+  background: var(--dk-rail);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+/* Superficies/tarjetas interiores en oscuro */
+.viewport-shell.theme-dark .srs-pie-card,
+.viewport-shell.theme-dark .srs-list-panel,
+.viewport-shell.theme-dark .srs-word-row,
+.viewport-shell.theme-dark .grammar-sidebar,
+.viewport-shell.theme-dark .grammar-detail,
+.viewport-shell.theme-dark .grammar-example-card,
+.viewport-shell.theme-dark .grammar-formula-bar,
+.viewport-shell.theme-dark .grammar-quiz-card,
+.viewport-shell.theme-dark .grammar-detail-footer,
+.viewport-shell.theme-dark .deck-card-row,
+.viewport-shell.theme-dark .import-dropzone,
+.viewport-shell.theme-dark .import-preview-table-scroll,
+.viewport-shell.theme-dark .profiles-list-col,
+.viewport-shell.theme-dark .profiles-detail-col,
+.viewport-shell.theme-dark .profiles-srs-card,
+.viewport-shell.theme-dark .profiles-welcome-card,
+.viewport-shell.theme-dark .manual-builder-topbar,
+.viewport-shell.theme-dark .manual-builder-footer,
+.viewport-shell.theme-dark .manual-card-item,
+.viewport-shell.theme-dark .manual-grammar-item,
+.viewport-shell.theme-dark .manual-row-band,
+.viewport-shell.theme-dark .manual-media-box,
+.viewport-shell.theme-dark .manual-card-summary,
+.viewport-shell.theme-dark .kana-cell-btn,
+.viewport-shell.theme-dark .progress-profile-pill,
+.viewport-shell.theme-dark .progress-profile-dropdown,
+.viewport-shell.theme-dark .draw-studio-card {
+  background: var(--dk-surface);
+  border-color: var(--dk-border);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .grammar-nav-item,
+.viewport-shell.theme-dark .progress-profile-option,
+.viewport-shell.theme-dark .manual-card-toggle,
+.viewport-shell.theme-dark .manual-field > span,
+.viewport-shell.theme-dark .manual-deck-name-field,
+.viewport-shell.theme-dark .manual-summary-stats,
+.viewport-shell.theme-dark .manual-band-title,
+.viewport-shell.theme-dark .manual-status-hint,
+.viewport-shell.theme-dark .srs-audio-btn,
+.viewport-shell.theme-dark .manual-mini-btn,
+.viewport-shell.theme-dark .manual-icon-btn,
+.viewport-shell.theme-dark .book-option-label,
+.viewport-shell.theme-dark .book-keybind-row,
+.viewport-shell.theme-dark .book-chapter-kicker {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .grammar-nav-item.is-selected,
+.viewport-shell.theme-dark .progress-profile-option.is-active,
+.viewport-shell.theme-dark .manual-card-item.is-expanded {
+  background: var(--dk-surface-2);
+  border-color: rgba(201, 61, 48, 0.55);
+}
+
+.viewport-shell.theme-dark .manual-mini-btn,
+.viewport-shell.theme-dark .manual-icon-btn,
+.viewport-shell.theme-dark .srs-audio-btn,
+.viewport-shell.theme-dark .grammar-quiz-opt {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .manual-subtab-btn {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .manual-subtab-btn.is-active {
+  background: var(--dk-accent);
+  border-color: var(--dk-accent);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .book-option-card,
+.viewport-shell.theme-dark .book-toggle-row,
+.viewport-shell.theme-dark .book-keybind-row {
+  border-bottom-color: var(--dk-border);
+}
+
+.viewport-shell.theme-dark .srs-pie-svg circle[fill="none"] {
+  stroke: rgba(242, 238, 229, 0.48);
+}
+
+.viewport-shell.theme-dark .grammar-tip-box {
+  background: rgba(201, 61, 48, 0.14);
+  border-color: rgba(201, 61, 48, 0.42);
+  color: var(--dk-text);
+}
+
+/* Mantener papel hanshi claro en los lienzos donde el usuario traza con tinta negra */
+.viewport-shell.theme-dark .kanji-canvas-frame,
+.viewport-shell.theme-dark .tablet-canvas-frame,
+.viewport-shell.theme-dark .draw-studio-canvas-wrap,
+.viewport-shell.theme-dark .kotobako-scene-frame {
+  background: #f4eedd;
+  color: #1c2024;
+}
+
+/* ============================================================
+   ESTUDIO 話 PRÁCTICA IA EN MODO OSCURO (Tinta Negra / Noche Índigo)
+   ============================================================ */
+.viewport-shell.theme-dark .ai-studio-shell {
+  background: var(--dk-bg);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-sidebar {
+  background: var(--dk-rail);
+  border-right-color: var(--dk-border);
+}
+
+.viewport-shell.theme-dark .ai-main-stage {
+  background: var(--dk-bg);
+}
+
+.viewport-shell.theme-dark .ai-ink-halo {
+  background: var(--dk-halo);
+}
+
+.viewport-shell.theme-dark .ai-sidebar-brand strong,
+.viewport-shell.theme-dark .ai-hero-title,
+.viewport-shell.theme-dark .ai-pill-input,
+.viewport-shell.theme-dark .ai-session-open,
+.viewport-shell.theme-dark .ai-popover-item,
+.viewport-shell.theme-dark .ai-model-option,
+.viewport-shell.theme-dark .ai-call-status,
+.viewport-shell.theme-dark .ai-reading-head h3,
+.viewport-shell.theme-dark .ai-empty-hero h3,
+.viewport-shell.theme-dark .ai-config-brand strong,
+.viewport-shell.theme-dark .ai-pron-head {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-sidebar-label,
+.viewport-shell.theme-dark .ai-sessions-empty,
+.viewport-shell.theme-dark .ai-hero-sub-ja,
+.viewport-shell.theme-dark .ai-bubble-es,
+.viewport-shell.theme-dark .ai-model-pop-head,
+.viewport-shell.theme-dark .ai-model-opt-text small,
+.viewport-shell.theme-dark .ai-side-action-btn small,
+.viewport-shell.theme-dark .ai-call-hint,
+.viewport-shell.theme-dark .ai-reading-toolbar,
+.viewport-shell.theme-dark .ai-empty-hero p,
+.viewport-shell.theme-dark .ai-config-brand > div > span,
+.viewport-shell.theme-dark .ai-config-note,
+.viewport-shell.theme-dark .ai-field > span,
+.viewport-shell.theme-dark .ai-slider-head,
+.viewport-shell.theme-dark .ai-pron-heard {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .ai-rail-icon-btn,
+.viewport-shell.theme-dark .ai-new-chat-btn,
+.viewport-shell.theme-dark .ai-side-action-btn,
+.viewport-shell.theme-dark .ai-top-back-btn,
+.viewport-shell.theme-dark .ai-top-config-btn,
+.viewport-shell.theme-dark .ai-top-profile-pill,
+.viewport-shell.theme-dark .ai-model-pill-btn,
+.viewport-shell.theme-dark .ai-modal-close-btn,
+.viewport-shell.theme-dark .ai-icon-refresh-btn,
+.viewport-shell.theme-dark .ai-btn-secondary,
+.viewport-shell.theme-dark .ai-btn-soft,
+.viewport-shell.theme-dark .ai-toggle-pill {
+  background: var(--dk-surface);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-side-select {
+  background-color: var(--dk-surface);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-side-script-seg {
+  background: var(--dk-surface);
+  border-color: var(--dk-border-strong);
+}
+
+.viewport-shell.theme-dark .ai-side-script-seg .ai-seg-btn {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .ai-side-script-seg .ai-seg-btn.is-active {
+  background: var(--dk-text);
+  color: var(--dk-bg);
+}
+
+.viewport-shell.theme-dark .ai-top-deck-pill {
+  background: var(--dk-surface);
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .ai-pill-composer {
+  background: var(--dk-surface);
+  border-color: var(--dk-border-strong);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.44);
+}
+
+.viewport-shell.theme-dark .ai-pill-composer:focus-within,
+.viewport-shell.theme-dark .ai-pill-composer.is-dictating {
+  border-color: var(--dk-accent);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), 0 0 0 3px rgba(201, 61, 48, 0.22);
+}
+
+.viewport-shell.theme-dark .ai-pill-input::placeholder {
+  color: rgba(236, 232, 223, 0.42);
+}
+
+.viewport-shell.theme-dark .ai-pill-circle-btn {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-pill-circle-btn.is-mic.is-recording {
+  background: var(--dk-accent);
+  color: #ffffff;
+}
+
+/* ============================================================
+   SUMIKOTO — Pulido Moderno Global 2026 (Scrollbars, Focus,
+   Controles segmentados, Selects, Checkboxes, Switches y Sliders)
+   ============================================================ */
+
+/* A. Scrollbars modernos, delgados y translúcidos (adiós barra gris de Windows) */
+.viewport-shell {
+  color-scheme: light;
+}
+
+.viewport-shell.theme-dark {
+  color-scheme: dark;
+}
+
+.viewport-shell *::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.viewport-shell *::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.viewport-shell *::-webkit-scrollbar-track,
+.viewport-shell *::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.viewport-shell *::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(28, 32, 36, 0.22);
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
+
+.viewport-shell *::-webkit-scrollbar-thumb:hover {
+  background: rgba(158, 42, 32, 0.48);
+}
+
+.viewport-shell.theme-dark *::-webkit-scrollbar-thumb {
+  background: rgba(232, 236, 245, 0.18);
+}
+
+.viewport-shell.theme-dark *::-webkit-scrollbar-thumb:hover {
+  background: rgba(232, 236, 245, 0.36);
+}
+
+.viewport-shell.theme-sakura-warm *::-webkit-scrollbar-thumb {
+  background: rgba(132, 54, 76, 0.24);
+}
+
+.viewport-shell.theme-sakura-warm *::-webkit-scrollbar-thumb:hover {
+  background: rgba(181, 56, 85, 0.48);
+}
+
+.viewport-shell.theme-pixel *::-webkit-scrollbar-thumb {
+  background: rgba(77, 49, 27, 0.34);
+}
+
+.viewport-shell.theme-pixel *::-webkit-scrollbar-thumb:hover {
+  background: rgba(158, 42, 32, 0.56);
+}
+
+/* B. Anillos de foco refinados (adiós borde amarillo/blanco grueso de Chromium) */
+.viewport-shell button:focus:not(:focus-visible),
+.viewport-shell select:focus:not(:focus-visible),
+.viewport-shell input:focus:not(:focus-visible),
+.viewport-shell textarea:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.viewport-shell button:focus-visible,
+.viewport-shell select:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(158, 42, 32, 0.42);
+}
+
+.viewport-shell.theme-dark button:focus-visible,
+.viewport-shell.theme-dark select:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(201, 61, 48, 0.55);
+}
+
+.viewport-shell .ai-pill-input:focus,
+.viewport-shell .ai-pill-input:focus-visible,
+.viewport-shell .ai-call-input:focus,
+.viewport-shell .ai-call-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* C. Controles modernos de la barra lateral en PRÁCTICA IA */
+.ai-new-chat-btn {
+  border-radius: 10px;
+}
+
+.ai-side-script-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 3px;
+  gap: 3px;
+  border-radius: 10px;
+  border: 1px solid rgba(28, 32, 36, 0.14);
+  background: rgba(28, 32, 36, 0.06);
+  overflow: visible;
+}
+
+.ai-side-script-seg.ai-side-lang-seg {
+  grid-template-columns: 1fr 1.25fr 1fr;
+}
+
+.ai-side-script-seg .ai-seg-btn,
+.ai-side-script-seg.ai-side-lang-seg .ai-seg-btn {
+  padding: 6px 5px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #544d45;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ai-side-script-seg .ai-seg-btn:hover:not(.is-active) {
+  color: #1c2024;
+  background: rgba(28, 32, 36, 0.06);
+}
+
+.ai-side-script-seg .ai-seg-btn.is-active {
+  background: #fffdf8;
+  color: #191d22;
+  box-shadow: 0 1px 4px rgba(18, 20, 24, 0.14);
+}
+
+.viewport-shell.theme-dark .ai-side-script-seg {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.viewport-shell.theme-dark .ai-side-script-seg .ai-seg-btn {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .ai-side-script-seg .ai-seg-btn:hover:not(.is-active) {
+  color: var(--dk-text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.viewport-shell.theme-dark .ai-side-script-seg .ai-seg-btn.is-active {
+  background: rgba(201, 61, 48, 0.24);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(235, 110, 96, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+.viewport-shell.theme-sakura-warm .ai-side-script-seg .ai-seg-btn.is-active {
+  background: #ffffff;
+  color: #2f1a23;
+  box-shadow: inset 0 0 0 1px rgba(181, 56, 85, 0.28), 0 1px 4px rgba(132, 54, 76, 0.14);
+}
+
+.viewport-shell.theme-pixel .ai-side-script-seg .ai-seg-btn.is-active {
+  background: #3b2212;
+  color: #fff8e8;
+  box-shadow: none;
+}
+
+.ai-side-action-btn {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(28, 32, 36, 0.14);
+  background: rgba(255, 253, 248, 0.72);
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.ai-side-action-btn:hover {
+  background: rgba(255, 253, 248, 0.98);
+  border-color: rgba(158, 42, 32, 0.42);
+}
+
+.ai-side-btn-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ai-side-btn-label svg {
+  width: 14px;
+  height: 14px;
+  opacity: 0.84;
+  flex-shrink: 0;
+}
+
+.ai-ready-dot.is-inline {
+  margin-right: 0;
+  flex-shrink: 0;
+}
+
+.ai-mini-switch {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(28, 32, 36, 0.2);
+  flex-shrink: 0;
+  transition: background 0.16s ease;
+}
+
+.ai-mini-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+  transition: transform 0.16s ease;
+}
+
+.ai-mini-switch.is-on {
+  background: #9e2a20;
+}
+
+.ai-mini-switch.is-on::after {
+  transform: translateX(14px);
+}
+
+.viewport-shell.theme-dark .ai-mini-switch {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.viewport-shell.theme-dark .ai-mini-switch.is-on {
+  background: var(--dk-accent);
+}
+
+.viewport-shell.theme-sakura-warm .ai-mini-switch.is-on {
+  background: #b53855;
+}
+
+.ai-side-action-btn .ai-side-provider-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(28, 32, 36, 0.07);
+  color: #4f4840;
+  font-size: 10px;
+  font-weight: 700;
+  max-width: 106px;
+}
+
+.viewport-shell.theme-dark .ai-side-action-btn .ai-side-provider-badge {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--dk-muted);
+}
+
+.ai-session-row {
+  border-radius: 9px;
+  padding-left: 2px;
+  position: relative;
+}
+
+.ai-session-row.is-active {
+  box-shadow: inset 2.5px 0 0 #9e2a20;
+}
+
+.viewport-shell.theme-dark .ai-session-row.is-active {
+  background: rgba(201, 61, 48, 0.14);
+  box-shadow: inset 2.5px 0 0 var(--dk-accent);
+}
+
+.ai-session-del {
+  border-radius: 6px;
+  margin-right: 3px;
+}
+
+.ai-session-del:hover {
+  background: rgba(158, 42, 32, 0.14);
+}
+
+/* Selects modernos con chevron único y limpio en toda la app */
+.viewport-shell .ai-side-select,
+.viewport-shell .ai-field-select,
+.viewport-shell .kotobako-selector-select {
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  appearance: none !important;
+  border-radius: 10px;
+  padding-right: 32px !important;
+  background-repeat: no-repeat !important;
+  background-position: right 11px center !important;
+  background-size: 12px 12px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23363c42' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.viewport-shell .ai-side-select::-ms-expand,
+.viewport-shell .ai-field-select::-ms-expand,
+.viewport-shell .kotobako-selector-select::-ms-expand {
+  display: none;
+}
+
+.viewport-shell .ai-side-select::picker-icon,
+.viewport-shell .ai-field-select::picker-icon,
+.viewport-shell .kotobako-selector-select::picker-icon {
+  display: none;
+}
+
+.viewport-shell .ai-side-select {
+  padding: 7px 32px 7px 10px;
+  border-color: rgba(28, 32, 36, 0.16);
+}
+
+.viewport-shell .ai-side-select:hover,
+.viewport-shell .ai-field-select:hover {
+  border-color: rgba(158, 42, 32, 0.45);
+}
+
+.viewport-shell.theme-dark .ai-side-select,
+.viewport-shell.theme-dark .ai-field-select,
+.viewport-shell.theme-dark .kotobako-selector-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23ece8df' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat !important;
+  background-position: right 11px center !important;
+  background-size: 12px 12px !important;
+}
+
+.viewport-shell.theme-dark select option {
+  background: #141922;
+  color: #f2eee5;
+}
+
+.viewport-shell.theme-indigo-night select option {
+  background: #161e2e;
+  color: #eef2fa;
+}
+
+/* ============================================================
+   SumiSelect — Desplegable moderno reutilizable (5 temas)
+   ============================================================ */
+@keyframes sumiSelectPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sumiSelectPopInUp {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.viewport-shell .sumi-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  font-family: inherit;
+  background-image: none !important;
+  padding-right: 10px !important;
+  min-width: 0;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.viewport-shell .sumi-select-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.viewport-shell .sumi-select-trigger.is-open {
+  border-color: rgba(158, 42, 32, 0.55) !important;
+  box-shadow: 0 0 0 2px rgba(158, 42, 32, 0.14);
+}
+
+.sumi-select-value-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sumi-select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sumi-select-value-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(28, 32, 36, 0.08);
+  color: #5b5248;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.sumi-select-chevron {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: transform 0.16s ease, opacity 0.14s ease;
+}
+
+.sumi-select-trigger.is-open .sumi-select-chevron {
+  transform: rotate(180deg);
+  opacity: 1;
+}
+
+.sumi-select-menu {
+  position: absolute;
+  z-index: 12000;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  overflow-y: auto;
+  border-radius: 13px;
+  border: 1px solid rgba(28, 32, 36, 0.16);
+  background: rgba(253, 250, 244, 0.98);
+  box-shadow: 0 14px 36px rgba(18, 20, 24, 0.18), 0 2px 8px rgba(18, 20, 24, 0.08);
+  backdrop-filter: blur(10px);
+  animation: sumiSelectPopIn 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+  box-sizing: border-box;
+}
+
+.sumi-select-menu.is-up {
+  animation-name: sumiSelectPopInUp;
+}
+
+.sumi-select-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #1c2024;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.sumi-select-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sumi-select-option.is-highlighted {
+  background: rgba(28, 32, 36, 0.07);
+}
+
+.sumi-select-option.is-selected {
+  background: rgba(158, 42, 32, 0.1);
+  color: #8c2118;
+  font-weight: 700;
+}
+
+.sumi-select-option.is-selected.is-highlighted {
+  background: rgba(158, 42, 32, 0.15);
+}
+
+.sumi-select-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: #9e2a20;
+}
+
+.sumi-select-check svg {
+  width: 13px;
+  height: 13px;
+}
+
+.sumi-select-option-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sumi-select-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(28, 32, 36, 0.07);
+  color: #5b5248;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.sumi-select-option.is-selected .sumi-select-badge {
+  background: rgba(158, 42, 32, 0.14);
+  color: #8c2118;
+}
+
+/* Tinta Negra / oscuros */
+.viewport-shell.theme-dark .sumi-select-trigger.is-open {
+  border-color: rgba(217, 83, 79, 0.65) !important;
+  box-shadow: 0 0 0 2px rgba(217, 83, 79, 0.18);
+}
+
+.viewport-shell.theme-dark .sumi-select-value-badge {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .sumi-select-menu {
+  border-color: var(--dk-border-strong);
+  background: #141922;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52), 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.viewport-shell.theme-dark .sumi-select-option {
+  color: #f2eee5;
+}
+
+.viewport-shell.theme-dark .sumi-select-option.is-highlighted {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.viewport-shell.theme-dark .sumi-select-option.is-selected {
+  background: rgba(217, 83, 79, 0.18);
+  color: #f6b4ae;
+}
+
+.viewport-shell.theme-dark .sumi-select-option.is-selected.is-highlighted {
+  background: rgba(217, 83, 79, 0.25);
+}
+
+.viewport-shell.theme-dark .sumi-select-check {
+  color: #f08980;
+}
+
+.viewport-shell.theme-dark .sumi-select-badge {
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(242, 238, 229, 0.72);
+}
+
+.viewport-shell.theme-dark .sumi-select-option.is-selected .sumi-select-badge {
+  background: rgba(217, 83, 79, 0.22);
+  color: #f9cbc7;
+}
+
+/* Noche Índigo */
+.viewport-shell.theme-indigo-night .sumi-select-menu {
+  background: #161e2e;
+  border-color: rgba(130, 165, 224, 0.28);
+}
+
+.viewport-shell.theme-indigo-night .sumi-select-option.is-selected {
+  background: rgba(130, 165, 224, 0.2);
+  color: #9cc4ff;
+}
+
+.viewport-shell.theme-indigo-night .sumi-select-option.is-selected.is-highlighted {
+  background: rgba(130, 165, 224, 0.28);
+}
+
+.viewport-shell.theme-indigo-night .sumi-select-check {
+  color: #f4a69d;
+}
+
+.viewport-shell.theme-indigo-night .sumi-select-option.is-selected .sumi-select-badge {
+  background: rgba(130, 165, 224, 0.24);
+  color: #c8defe;
+}
+
+/* Papel Sakura */
+.viewport-shell.theme-sakura-warm .sumi-select-trigger.is-open {
+  border-color: rgba(166, 67, 99, 0.62) !important;
+  box-shadow: 0 0 0 2px rgba(181, 56, 85, 0.14);
+}
+
+.viewport-shell.theme-sakura-warm .sumi-select-value-badge {
+  background: rgba(166, 67, 99, 0.12);
+  color: #7d3f58;
+}
+
+.viewport-shell.theme-sakura-warm .sumi-select-menu {
+  border-color: rgba(132, 54, 76, 0.26);
+  background: rgba(255, 249, 250, 0.98);
+  box-shadow: 0 14px 34px rgba(84, 24, 44, 0.16);
+}
+
+.viewport-shell.theme-sakura-warm .sumi-select-option {
+  color: #2f1a23;
+}
+
+.viewport-shell.theme-sakura-warm .sumi-select-option.is-highlighted {
+  background: rgba(181, 56, 85, 0.08);
+}
+
+.viewport-shell.theme-sakura-warm .sumi-select-option.is-selected {
+  background: rgba(181, 56, 85, 0.12);
+  color: #8e2747;
+}
+
+.viewport-shell.theme-sakura-warm .sumi-select-option.is-selected.is-highlighted {
+  background: rgba(181, 56, 85, 0.18);
+}
+
+.viewport-shell.theme-sakura-warm .sumi-select-check {
+  color: #a12d4b;
+}
+
+.viewport-shell.theme-sakura-warm .sumi-select-badge {
+  background: rgba(132, 54, 76, 0.1);
+  color: #7d3f58;
+}
+
+.viewport-shell.theme-sakura-warm .sumi-select-option.is-selected .sumi-select-badge {
+  background: rgba(181, 56, 85, 0.16);
+  color: #8e2747;
+}
+
+/* Pixel Art */
+.viewport-shell.theme-pixel .sumi-select-trigger.is-open {
+  border-color: #8d4b23 !important;
+  box-shadow: 0 0 0 2px rgba(141, 75, 35, 0.2);
+}
+
+.viewport-shell.theme-pixel .sumi-select-value-badge {
+  border-radius: 3px;
+  background: rgba(77, 49, 27, 0.12);
+  color: #4d311b;
+}
+
+.viewport-shell.theme-pixel .sumi-select-menu {
+  border: 2px solid #4d311b;
+  border-radius: 5px;
+  background: #fbf2de;
+  box-shadow: 0 6px 0 rgba(77, 49, 27, 0.16), 0 12px 24px rgba(36, 19, 8, 0.22);
+  backdrop-filter: none;
+}
+
+.viewport-shell.theme-pixel .sumi-select-option {
+  border-radius: 4px;
+  color: #2b180c;
+}
+
+.viewport-shell.theme-pixel .sumi-select-option.is-highlighted {
+  background: rgba(141, 75, 35, 0.1);
+}
+
+.viewport-shell.theme-pixel .sumi-select-option.is-selected {
+  background: rgba(141, 75, 35, 0.18);
+  color: #7a3310;
+}
+
+.viewport-shell.theme-pixel .sumi-select-option.is-selected.is-highlighted {
+  background: rgba(141, 75, 35, 0.24);
+}
+
+.viewport-shell.theme-pixel .sumi-select-check {
+  color: #8d4b23;
+}
+
+.viewport-shell.theme-pixel .sumi-select-badge {
+  border-radius: 3px;
+  background: rgba(77, 49, 27, 0.1);
+  color: #5c3920;
+}
+
+.viewport-shell.theme-pixel .sumi-select-option.is-selected .sumi-select-badge {
+  background: rgba(141, 75, 35, 0.18);
+  color: #7a3310;
+}
+
+.ai-btn-soft.is-voice-test {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ai-btn-soft.is-voice-test svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.ai-pop-ico svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+/* D. Checkboxes modernos Sumi-e (KANA e IMPORTAR MAZO) */
+.viewport-shell input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 5px;
+  border: 1.5px solid rgba(28, 32, 36, 0.34);
+  background: rgba(255, 253, 248, 0.92);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.viewport-shell input[type="checkbox"]:hover {
+  border-color: #9e2a20;
+}
+
+.viewport-shell input[type="checkbox"]:checked {
+  background-color: #9e2a20;
+  border-color: #9e2a20;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 11px 11px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4 6.4 11.6 12.8 4.8'/%3E%3C/svg%3E");
+}
+
+.viewport-shell input[type="checkbox"]:indeterminate {
+  background-color: #9e2a20;
+  border-color: #9e2a20;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 10px 10px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.8' stroke-linecap='round'%3E%3Cpath d='M3.5 8h9'/%3E%3C/svg%3E");
+}
+
+.viewport-shell.theme-dark input[type="checkbox"] {
+  background-color: var(--dk-rail);
+  border-color: var(--dk-border-strong);
+}
+
+.viewport-shell.theme-dark input[type="checkbox"]:checked,
+.viewport-shell.theme-dark input[type="checkbox"]:indeterminate {
+  background-color: var(--dk-accent);
+  border-color: var(--dk-accent);
+}
+
+.viewport-shell.theme-sakura-warm input[type="checkbox"]:checked,
+.viewport-shell.theme-sakura-warm input[type="checkbox"]:indeterminate {
+  background-color: #b53855;
+  border-color: #b53855;
+}
+
+/* E. Sliders modernos redondeados en OPCIONES (excepto tema Pixel Art) */
+.viewport-shell:not(.theme-pixel) .book-range {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(28, 32, 36, 0.18);
+}
+
+.viewport-shell:not(.theme-pixel) .book-range::-webkit-slider-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #9e2a20;
+  border: 2px solid #fffdf8;
+  box-shadow: 0 2px 6px rgba(158, 42, 32, 0.32);
+  transition: transform 0.12s ease;
+}
+
+.viewport-shell:not(.theme-pixel) .book-range::-webkit-slider-thumb:hover {
+  background: #b63226;
+  transform: scale(1.12);
+}
+
+.viewport-shell.theme-dark .book-range {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.viewport-shell.theme-dark .book-range::-webkit-slider-thumb {
+  background: var(--dk-accent);
+  border-color: #1c212b;
+}
+
+.viewport-shell.theme-sakura-warm .book-range::-webkit-slider-thumb {
+  background: #b53855;
+}
+
+.viewport-shell.theme-dark .ai-pill-circle-btn:hover,
+.viewport-shell.theme-dark .ai-pill-circle-btn.is-call-btn:hover {
+  background: rgba(201, 61, 48, 0.22);
+  color: #ffb5ac;
+}
+
+.viewport-shell.theme-dark .ai-plus-popover,
+.viewport-shell.theme-dark .ai-plus-submenu,
+.viewport-shell.theme-dark .ai-model-popover,
+.viewport-shell.theme-dark .ai-model-submenu,
+.viewport-shell.theme-dark .ai-config-card {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-border-strong);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.56);
+}
+
+.viewport-shell.theme-dark .ai-thinking-current-tag {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .ai-model-option.is-active {
+  background: rgba(201, 61, 48, 0.16);
+}
+
+.viewport-shell.theme-dark .ai-popover-item:hover,
+.viewport-shell.theme-dark .ai-popover-item.is-sub-open,
+.viewport-shell.theme-dark .ai-model-option:hover,
+.viewport-shell.theme-dark .ai-session-row:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.viewport-shell.theme-dark .ai-popover-sep {
+  background: var(--dk-border);
+}
+
+.viewport-shell.theme-dark .ai-mode-pill {
+  background: var(--dk-surface);
+  border-color: var(--dk-border);
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .ai-mode-pill:hover {
+  background: var(--dk-surface-2);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-mode-pill.is-active {
+  background: var(--dk-text);
+  border-color: var(--dk-text);
+  color: var(--dk-bg);
+}
+
+.viewport-shell.theme-dark .ai-bubble.is-assistant,
+.viewport-shell.theme-dark .ai-reading-card,
+.viewport-shell.theme-dark .ai-pronunciation-card {
+  background: var(--dk-surface);
+  border-color: var(--dk-border);
+  border-left: 3px solid var(--dk-accent);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-bubble.is-user {
+  background: var(--dk-surface);
+  border-color: var(--dk-border);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-ruby rt {
+  color: #f39a8f;
+}
+
+.viewport-shell.theme-dark .ai-reading-head {
+  border-bottom-color: var(--dk-border);
+}
+
+.viewport-shell.theme-dark .ai-reading-sentence {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-reading-q {
+  background: rgba(94, 168, 194, 0.14);
+  border-left-color: #6cb8d2;
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-reading-q strong {
+  color: #a8dcf0;
+}
+
+.viewport-shell.theme-dark .ai-bubble-es {
+  border-top-color: var(--dk-border);
+}
+
+.viewport-shell.theme-dark .ai-bubble-feedback {
+  background: rgba(201, 61, 48, 0.16);
+  color: #f7c7c1;
+}
+
+.viewport-shell.theme-dark .ai-word-chip {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-border);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-word-chip small {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .ai-word-chip.is-new-learning {
+  background: rgba(217, 187, 74, 0.16);
+  border-color: rgba(227, 198, 86, 0.55);
+  color: #f7e6a1;
+}
+
+.viewport-shell.theme-dark .ai-word-chip.is-new-learning small {
+  color: #efd472;
+}
+
+.viewport-shell.theme-dark .ai-enso-orb {
+  background: radial-gradient(circle, var(--dk-surface-2) 0%, var(--dk-bg) 100%);
+  border-color: var(--dk-border-strong);
+  border-right-color: var(--dk-accent);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-field-input,
+.viewport-shell.theme-dark .ai-field-select {
+  background-color: var(--dk-rail);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-field-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23ece8df' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+.viewport-shell.theme-dark .ai-field-slider {
+  background: var(--dk-rail);
+  border-color: var(--dk-border);
+}
+
+.viewport-shell.theme-dark .ai-range-slider {
+  background: linear-gradient(
+    to right,
+    var(--dk-accent) 0%,
+    var(--dk-accent) var(--range-pct, 42%),
+    rgba(255, 255, 255, 0.16) var(--range-pct, 42%),
+    rgba(255, 255, 255, 0.16) 100%
+  );
+}
+
+.viewport-shell.theme-dark .ai-config-head {
+  border-bottom-color: var(--dk-border);
+}
+
+.viewport-shell.theme-dark .ai-config-footer {
+  border-top-color: var(--dk-border);
+}
+
+.viewport-shell.theme-dark .ai-detected-badge {
+  color: #79d282;
+}
+
+.viewport-shell.theme-dark .ai-btn-ink {
+  background: var(--dk-text);
+  border-color: var(--dk-text);
+  color: var(--dk-bg);
+}
+
+.viewport-shell.theme-dark .ai-toggle-pill.is-on {
+  background: rgba(201, 61, 48, 0.18);
+  border-color: rgba(201, 61, 48, 0.55);
+  color: #ffd0ca;
+}
+
+.viewport-shell.theme-dark .ai-hero-kanji {
+  background: var(--dk-surface);
+  border-color: rgba(201, 61, 48, 0.65);
+  color: #f39a8f;
+}
+
+/* ============================================================
+   TEMA CLARO CÁLIDO: SAKURA (sakura_warm)
+   ============================================================ */
+.viewport-shell.theme-sakura-warm {
+  background: #f9eff0;
+}
+
+.viewport-shell.theme-sakura-warm .menu-backdrop-img,
+.viewport-shell.theme-sakura-warm .kotobako-screen:not(.is-pizarron) .kotobako-bg,
+.viewport-shell.theme-sakura-warm .kana-screen .kotobako-bg,
+.viewport-shell.theme-sakura-warm .book-bg {
+  filter: sepia(0.14) hue-rotate(-24deg) saturate(1.18) brightness(1.02);
+}
+
+.viewport-shell.theme-sakura-warm .ai-studio-shell,
+.viewport-shell.theme-sakura-warm .ai-main-stage {
+  background: #fbf3f3;
+  color: #2f1a23;
+}
+
+.viewport-shell.theme-sakura-warm .ai-sidebar {
+  background: #f2e2e4;
+  border-right-color: rgba(132, 54, 76, 0.16);
+}
+
+.viewport-shell.theme-sakura-warm .ai-ink-halo {
+  background: radial-gradient(ellipse 56% 42% at 50% 45%, rgba(212, 108, 134, 0.15) 0%, rgba(212, 108, 134, 0.05) 45%, transparent 74%);
+}
+
+.viewport-shell.theme-sakura-warm .ai-brand-seal,
+.viewport-shell.theme-sakura-warm .ai-config-seal,
+.viewport-shell.theme-sakura-warm .ai-btn-primary,
+.viewport-shell.theme-sakura-warm .ai-pill-send-btn,
+.viewport-shell.theme-sakura-warm .sumie-menu-btn.is-primary {
+  background: #b53855;
+  border-color: #962943;
+  color: #fff8fa;
+}
+
+.viewport-shell.theme-sakura-warm .ai-mode-pill.is-active,
+.viewport-shell.theme-sakura-warm .ai-btn-ink,
+.viewport-shell.theme-sakura-warm .book-theme-pill.is-active {
+  background: #422130;
+  border-color: #422130;
+  color: #fff8fa;
+}
+
+.viewport-shell.theme-sakura-warm .ai-pill-composer,
+.viewport-shell.theme-sakura-warm .ai-config-card {
+  background: #fff9f9;
+  border-color: rgba(132, 54, 76, 0.22);
+}
+
+.viewport-shell.theme-sakura-warm .ai-thinking-current-tag {
+  background: rgba(181, 56, 85, 0.11);
+  color: #6f2c3f;
+}
+
+.viewport-shell.theme-sakura-warm .sumie-menu-btn {
+  background: rgba(255, 246, 247, 0.88);
+  border-color: rgba(132, 54, 76, 0.24);
+  border-left-color: #b53855;
+  color: #2f1a23;
+}
+
+/* ============================================================
+   SUMIKOTO — Fixes finales de interactividad y contraste oscuro
+   ============================================================ */
+
+/* 1. Footer clickable (.stage-footer tiene pointer-events: none) */
+.stage-footer .version-pill.is-clickable-theme-pill {
+  pointer-events: auto;
+}
+
+/* 2. Flecha única limpia y personalizada en selects del modal Motor de IA */
+
+/* 3. Placeholders legibles en modo oscuro (Crear mazo, Gramática, Kanji, Perfiles) */
+.viewport-shell.theme-dark input::placeholder,
+.viewport-shell.theme-dark textarea::placeholder,
+.viewport-shell.theme-dark .manual-builder-shell .kotobako-selector-input::placeholder {
+  color: rgba(236, 232, 223, 0.48) !important;
+}
+
+.viewport-shell.theme-dark .kotobako-ink-btn:disabled,
+.viewport-shell.theme-dark .book-action-btn:disabled,
+.viewport-shell.theme-dark .book-shortcut-link-btn:disabled {
+  opacity: 0.56;
+  color: var(--dk-muted);
+  border-color: var(--dk-border);
+}
+
+/* 4. PROGRESO: píldora de perfil abierta/hover en modo oscuro */
+.viewport-shell.theme-dark .progress-profile-pill:hover,
+.viewport-shell.theme-dark .progress-profile-pill.is-open {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-accent);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .progress-profile-dropdown-hint {
+  border-top-color: var(--dk-border);
+  color: var(--dk-muted);
+}
+
+/* 5. OPCIONES (Libro 3D) en modo oscuro: subtítulos, botones, temas y enlaces */
+.viewport-shell.theme-dark .book-subhead,
+.viewport-shell.theme-dark .book-shortcut-link-btn,
+.viewport-shell.theme-dark .book-action-btn,
+.viewport-shell.theme-dark .book-slider-val,
+.viewport-shell.theme-dark .book-tablet-test-head .book-option-label {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .book-shortcut-link-btn,
+.viewport-shell.theme-dark .book-action-btn {
+  background: var(--dk-surface);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .book-shortcut-link-btn:hover,
+.viewport-shell.theme-dark .book-action-btn:hover:not(:disabled) {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-accent);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .book-theme-pill {
+  background: var(--dk-surface);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .book-theme-pill:hover {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-accent);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .book-theme-pill.is-active {
+  background: var(--dk-accent);
+  border-color: var(--dk-accent);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .book-toggle-btn,
+.viewport-shell.theme-dark .book-checkbox-box {
+  background: var(--dk-surface);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .book-toggle-btn.is-on {
+  background: rgba(121, 210, 130, 0.16);
+  border-color: #79d282;
+  color: #d6f5d9;
+}
+
+/* 6. GRAMÁTICA en modo oscuro: barra de fórmula, chips, contador y hover */
+.viewport-shell.theme-dark .grammar-formula-bar {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-border-strong);
+}
+
+.viewport-shell.theme-dark .grammar-formula-label {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .grammar-formula-token {
+  background: var(--dk-rail);
+  border: 1px solid var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .grammar-formula-token.is-hl {
+  background: rgba(201, 61, 48, 0.24);
+  border-color: rgba(224, 92, 78, 0.65);
+  color: #ffd6d0;
+}
+
+.viewport-shell.theme-dark .grammar-word-chip {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .grammar-word-chip span {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .grammar-word-chip.is-mastered {
+  background: rgba(102, 171, 43, 0.22);
+  border-color: rgba(126, 204, 62, 0.6);
+  color: #dff5cb;
+}
+
+.viewport-shell.theme-dark .grammar-word-chip.is-learning {
+  background: rgba(217, 207, 83, 0.2);
+  border-color: rgba(217, 207, 83, 0.55);
+  color: #f6f1b8;
+}
+
+.viewport-shell.theme-dark .grammar-word-chip.is-trouble {
+  background: rgba(207, 116, 41, 0.22);
+  border-color: rgba(235, 146, 70, 0.6);
+  color: #ffdfc2;
+}
+
+.viewport-shell.theme-dark .grammar-footer-index,
+.viewport-shell.theme-dark .grammar-cat-tag,
+.viewport-shell.theme-dark .grammar-detail-kicker-row,
+.viewport-shell.theme-dark .grammar-nav-text small,
+.viewport-shell.theme-dark .grammar-example-es,
+.viewport-shell.theme-dark .grammar-quiz-es {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .grammar-nav-item {
+  background: rgba(20, 24, 31, 0.62);
+  border-color: var(--dk-border);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .grammar-nav-item:hover {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-border-strong);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .grammar-nav-item.is-selected {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-accent);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .grammar-nav-text strong,
+.viewport-shell.theme-dark .grammar-nav-badge,
+.viewport-shell.theme-dark .grammar-hero-badge,
+.viewport-shell.theme-dark .grammar-quiz-opt {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .grammar-nav-badge,
+.viewport-shell.theme-dark .grammar-hero-badge {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--dk-border-strong);
+}
+
+.viewport-shell.theme-dark .grammar-nav-item.is-selected .grammar-nav-badge {
+  background: var(--dk-accent);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .grammar-hl {
+  background: rgba(201, 61, 48, 0.28);
+  color: #ffe2dd;
+}
+
+/* 7. KANJI & Selector de Bloques de 5 en modo oscuro */
+.viewport-shell.theme-dark .selector-block-group {
+  background: var(--dk-surface);
+  border-color: var(--dk-border);
+}
+
+.viewport-shell.theme-dark .selector-block-group.is-full,
+.viewport-shell.theme-dark .selector-block-group.is-partial {
+  background: var(--dk-surface-2);
+  border-color: rgba(201, 61, 48, 0.55);
+}
+
+.viewport-shell.theme-dark .selector-block-header {
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom-color: var(--dk-border);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .selector-block-title {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .selector-block-count {
+  background: var(--dk-rail);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .selector-block-group.is-full .selector-block-count {
+  background: rgba(201, 61, 48, 0.28);
+  border-color: rgba(224, 92, 78, 0.65);
+  color: #ffe2dd;
+}
+
+.viewport-shell.theme-dark .selector-block-range,
+.viewport-shell.theme-dark .kotobako-range-field,
+.viewport-shell.theme-dark .kotobako-selector-footer,
+.viewport-shell.theme-dark .kotobako-selector-footer span {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .selector-block-check {
+  background: var(--dk-rail);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .selector-block-group.is-full .selector-block-check {
+  background: var(--dk-accent);
+  border-color: var(--dk-accent);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-word-tile {
+  background: var(--dk-rail);
+  border-color: var(--dk-border);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-word-tile.is-selected {
+  background: rgba(201, 61, 48, 0.2);
+  border-color: rgba(224, 92, 78, 0.72);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-word-tile strong,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-word-tile span {
+  color: inherit;
+}
+
+.viewport-shell.theme-dark .kanji-count-chip {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--dk-text);
+}
+
+/* ============================================================
+   SUMIKOTO — Proporciones consistentes del Menú Principal
+   Mantiene la escala exacta de 1280×720 en todas las resoluciones,
+   relaciones de aspecto (16:9, 4:3, 1920×1080) y los 5 estilos visuales.
+   ============================================================ */
+.stage-left-column {
+  left: clamp(28px, 7.5cqw, 160px);
+  width: clamp(240px, 28cqw, 560px);
+  gap: clamp(10px, 2.2cqh, 30px);
+}
+
+.sumikoto-title-seal-row {
+  gap: clamp(10px, 1.1cqw, 22px);
+}
+
+.sumikoto-logo-seal {
+  width: clamp(40px, min(5.2cqw, 7.9cqh), 88px);
+  height: clamp(40px, min(5.2cqw, 7.9cqh), 88px);
+  font-size: clamp(16px, min(2.08cqw, 3.15cqh), 36px);
+}
+
+.sumikoto-logo-word {
+  font-size: clamp(28px, min(4.2cqw, 7.45cqh), 82px);
+  line-height: 1;
+}
+
+.sumikoto-logo-sub {
+  font-size: clamp(10.5px, min(1.05cqw, 1.88cqh), 21px);
+}
+
+.menu-stack {
+  gap: clamp(2.5px, 0.58cqh, 9.5px);
+}
+
+.sumie-menu-btn {
+  grid-template-columns: clamp(24px, 4.4cqh, 50px) 1fr auto;
+  gap: clamp(9px, 0.95cqw, 18px);
+  padding: clamp(4px, 0.82cqh, 13px) clamp(12px, 1.2cqw, 22px);
+  font-size: clamp(13px, min(1.4cqw, 2.5cqh), 27px);
+  line-height: 1.15;
+}
+
+.sumie-btn-kanji {
+  width: clamp(20px, 3.9cqh, 44px);
+  height: clamp(20px, 3.9cqh, 44px);
+  font-size: clamp(12px, 2.2cqh, 25px);
+}
+
+.viewport-shell.theme-pixel .sumie-menu-btn {
+  border-width: 1.5px;
+  border-left-width: 3.5px;
+  line-height: 1.15;
+}
+

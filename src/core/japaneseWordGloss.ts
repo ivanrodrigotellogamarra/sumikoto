@@ -1,5 +1,6 @@
 import type { AiScriptDisplay, PracticeCard } from '../types/app';
 import { parseFuriganaTokens } from './japaneseInput';
+import { getJaWordSegmenter } from '../shared/japaneseText';
 
 export interface WordGlossEntry {
   surface: string;
@@ -1194,35 +1195,6 @@ export function buildWordGlossDictionary(
   return { bySurface, maxKeyLen: maxLenRef.val };
 }
 
-interface JaSegmentLike {
-  segment: string;
-  index: number;
-  isWordLike?: boolean;
-}
-
-interface JaSegmenterLike {
-  segment(input: string): Iterable<JaSegmentLike>;
-}
-
-let cachedJaSegmenter: JaSegmenterLike | null | undefined;
-
-function getJaWordSegmenter(): JaSegmenterLike | null {
-  if (cachedJaSegmenter !== undefined) return cachedJaSegmenter;
-  try {
-    const intlAny = Intl as unknown as {
-      Segmenter?: new (loc: string, opts: { granularity: 'word' }) => JaSegmenterLike;
-    };
-    if (typeof Intl !== 'undefined' && typeof intlAny.Segmenter === 'function') {
-      cachedJaSegmenter = new intlAny.Segmenter('ja', { granularity: 'word' });
-      return cachedJaSegmenter;
-    }
-  } catch {
-    // Fallback a escaneo por diccionario si el runtime no soporta Intl.Segmenter
-  }
-  cachedJaSegmenter = null;
-  return null;
-}
-
 const INFLECTION_ATTACH_SET = new Set([
   'した',
   'して',
@@ -1253,7 +1225,7 @@ function isBoundaryOk(chunk: string, start: number, len: number, needle: string)
   const next = start + len < chunk.length ? chunk[start + len] : undefined;
   const isKata = KATAKANA_RE.test(needle) && !HIRAGANA_RE.test(needle);
   if (isKata) {
-    return !Boolean(prev && KATAKANA_RE.test(prev)) && !Boolean(next && KATAKANA_RE.test(next));
+    return !(prev && KATAKANA_RE.test(prev)) && !(next && KATAKANA_RE.test(next));
   }
   if (needle.length >= 4) return true;
   if (prev && HIRAGANA_RE.test(prev)) {

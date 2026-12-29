@@ -1,0 +1,213 @@
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const require = createRequire(import.meta.url);
+const mainDir = path.resolve(process.cwd(), 'electron/main');
+
+const windowSpec = require(path.join(mainDir, 'windowSpec.cjs')) as {
+  sanitizeSaveKey: (key: string) => string;
+  parseResolution: (resStr: string) => { width: number; height: number };
+  computeAspectSize: (
+    baseW: number,
+    baseH: number,
+    smallInterface: string,
+    workArea: { width: number; height: number },
+  ) => { width: number; height: number };
+  resolveWindowSpec: (
+    cfg: Record<string, unknown>,
+    display: {
+      bounds: { x: number; y: number; width: number; height: number };
+      workArea: { x: number; y: number; width: number; height: number };
+    },
+  ) => {
+    mode: string;
+    frame: boolean;
+    fullscreen: boolean;
+    floating: boolean;
+    width: number;
+    height: number;
+    bounds: { x: number; y: number; width: number; height: number } | null;
+  };
+  sanitizeOverlayShapeRects: (
+    winW: number,
+    winH: number,
+    rawRects: unknown,
+  ) => Array<{ x: number; y: number; width: number; height: number }> | null;
+};
+
+const net = require(path.join(mainDir, 'net.cjs')) as {
+  isAllowedAiUrl: (rawUrl: string) => boolean;
+  isTrustedLocalUrl: (url: string) => boolean;
+  isChatModelId: (id: string) => boolean;
+  extractLocalPort: (rawUrl: string) => number | null;
+};
+
+const jaDict = require(path.join(mainDir, 'jaDict.cjs')) as {
+  hepburnRomajiToHiragana: (raw: string) => string;
+};
+
+const webSearch = require(path.join(mainDir, 'webSearch.cjs')) as {
+  decodeWebEntities: (raw: string) => string;
+  safeWebDomain: (urlStr: string, fallback?: string) => string;
+  formatShortPubDate: (raw: string) => string;
+  extractReadableTextFromHtml: (
+    html: string,
+    queryWords?: string[],
+  ) => { title: string; text: string } | null;
+};
+
+const sttWorker = require(path.join(mainDir, 'sttWorker.cjs')) as {
+  normalizeSttChannel: (channel: unknown) => string;
+};
+
+describe('electron/main/windowSpec.cjs', () => {
+  it('validates save keys and rejects traversal characters', () => {
+    expect(windowSpec.sanitizeSaveKey('profile_1-abc')).toBe('profile_1-abc.json');
+    expect(() => windowSpec.sanitizeSaveKey('../secret')).toThrow('Invalid save key');
+    expect(() => windowSpec.sanitizeSaveKey('foo/bar')).toThrow('Invalid save key');
+    expect(() => windowSpec.sanitizeSaveKey('')).toThrow('Invalid save key');
+  });
+
+  it('parses resolutions and clamps minimum size', () => {
+    expect(windowSpec.parseResolution('1920x1080')).toEqual({ width: 1920, height: 1080 });
+    expect(windowSpec.parseResolution('640x360')).toEqual({ width: 960, height: 540 });
+    expect(windowSpec.parseResolution('bad')).toEqual({ width: 1280, height: 720 });
+  });
+
+  it('resolves fullscreen, borderless, borderless_fit floating, and switch_windowed specs', () => {
+    const display = {
+      bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+      workArea: { x: 0, y: 0, width: 1920, height: 1040 },
+    };
+
+    const fs = windowSpec.resolveWindowSpec({ displayMode: 'fullscreen' }, display);
+    expect(fs).toMatchObject({
+      mode: 'fullscreen',
+      fullscreen: true,
+      floating: false,
+      frame: false,
+    });
+
+    const bl = windowSpec.resolveWindowSpec({ displayMode: 'borderless' }, display);
+    expect(bl).toMatchObject({
+      mode: 'borderless',
+      fullscreen: false,
+      floating: false,
+      bounds: display.bounds,
+    });
+
+    const fit = windowSpec.resolveWindowSpec(
+      {
+        displayMode: 'fullscreen',
+        width: 1280,
+        height: 720,
+        smallInterface: '4:3',
+        smallInterfaceBehavior: 'borderless_fit',
+      },
+      display,
+    );
+    expect(fit.mode).toBe('borderless');
+    expect(fit.floating).toBe(true);
+    expect(fit.width).toBe(960);
+    expect(fit.height).toBe(720);
+
+    const win = windowSpec.resolveWindowSpec(
+      {
+        displayMode: 'fullscreen',
+        width: 1280,
+        height: 720,
+        smallInterface: '16:9',
+        smallInterfaceBehavior: 'switch_windowed',
+      },
+      display,
+    );
+    expect(win.mode).toBe('windowed');
+    expect(win.floating).toBe(false);
+    expect(win.bounds).toBeNull();
+  });
+
+  it('clips overlay shape rects below y=48 and within window bounds', () => {
+    expect(windowSpec.sanitizeOverlayShapeRects(800, 300, [])).toBeNull();
+    expect(
+      windowSpec.sanitizeOverlayShapeRects(800, 300, [
+        { x: -10, y: 20, width: 120, height: 100 },
+        { x: 750, y: 250, width: 100, height: 100 },
+      ]),
+    ).toEqual([
+      { x: 0, y: 48, width: 110, height: 72 },
+      { x: 750, y: 250, width: 50, height: 50 },
+    ]);
+  });
+});
+
+describe('electron/main/net.cjs', () => {
+  it('checks allowed AI URLs, trusted local URLs, chat models, and local ports', () => {
+    expect(net.isAllowedAiUrl('https://api.openai.com/v1')).toBe(true);
+    expect(net.isAllowedAiUrl('http://127.0.0.1:11434')).toBe(true);
+    expect(net.isAllowedAiUrl('http://localhost:1234/v1')).toBe(true);
+    expect(net.isAllowedAiUrl('http://example.com')).toBe(false);
+
+    expect(net.isTrustedLocalUrl('file:///app/index.html')).toBe(true);
+    expect(net.isTrustedLocalUrl('http://localhost:5173')).toBe(true);
+    expect(net.isTrustedLocalUrl('https://evil.test')).toBe(false);
+
+    expect(net.isChatModelId('qwen2.5:7b')).toBe(true);
+    expect(net.isChatModelId('whisper-large-v3')).toBe(false);
+    expect(net.isChatModelId('text-embedding-3-small')).toBe(false);
+
+    expect(net.extractLocalPort('http://127.0.0.1:1234/v1')).toBe(1234);
+    expect(net.extractLocalPort('http://localhost:11434')).toBe(11434);
+    expect(net.extractLocalPort('https://example.com:443')).toBeNull();
+  });
+});
+
+describe('electron/main/jaDict.cjs', () => {
+  it('converts Hepburn romaji to hiragana including macrons, tch, geminates, and n/m', () => {
+    expect(jaDict.hepburnRomajiToHiragana('Tōkyō')).toBe('とうきょう');
+    expect(jaDict.hepburnRomajiToHiragana('matcha')).toBe('まっちゃ');
+    expect(jaDict.hepburnRomajiToHiragana('gakkō')).toBe('がっこう');
+    expect(jaDict.hepburnRomajiToHiragana('shimbun')).toBe('しんぶん');
+    expect(jaDict.hepburnRomajiToHiragana('konnichiwa')).toBe('こんにちわ');
+    expect(jaDict.hepburnRomajiToHiragana('123')).toBe('');
+  });
+});
+
+describe('electron/main/webSearch.cjs', () => {
+  it('decodes entities, extracts safe domains, and formats publication dates', () => {
+    expect(webSearch.decodeWebEntities('<![CDATA[<b>A &amp; B</b> &#39;C&#39;]]>')).toBe(
+      "A & B 'C'",
+    );
+    expect(webSearch.safeWebDomain('https://www.example.com/path')).toBe('example.com');
+    expect(webSearch.safeWebDomain('not-a-url', 'fallback')).toBe('fallback');
+    expect(webSearch.formatShortPubDate('2026-03-15T12:00:00Z')).toBe('15 mar 2026');
+    expect(webSearch.formatShortPubDate('invalid')).toBe('');
+  });
+
+  it('extracts readable paragraphs ranked by query words and rejects anti-bot challenges', () => {
+    const html = `
+      <html><head><title>Guía de Japón</title></head><body><article>
+        <p>Este párrafo introductorio cuenta información general sobre viajes por tren en el país.</p>
+        <p>No olvides revisar la política de privacidad y aceptar cookies antes de navegar.</p>
+        <p>El shinkansen conecta Tokio y Kioto rápidamente con excelente puntualidad japonesa.</p>
+      </article></body></html>
+    `;
+    const extracted = webSearch.extractReadableTextFromHtml(html, ['shinkansen', 'tokio']);
+    expect(extracted?.title).toBe('Guía de Japón');
+    expect(extracted?.text).toContain('shinkansen');
+    expect(extracted?.text).not.toContain('cookies');
+
+    const challengeHtml =
+      '<html><head><title>Just a moment...</title></head><body>Checking your browser before accessing</body></html>';
+    expect(webSearch.extractReadableTextFromHtml(challengeHtml, [])).toBeNull();
+  });
+});
+
+describe('electron/main/sttWorker.cjs', () => {
+  it('normalizes STT channels safely to known values', () => {
+    expect(sttWorker.normalizeSttChannel('screen_sub')).toBe('screen_sub');
+    expect(sttWorker.normalizeSttChannel('sys_ref')).toBe('sys_ref');
+    expect(sttWorker.normalizeSttChannel('practice')).toBe('practice');
+    expect(sttWorker.normalizeSttChannel('unknown')).toBe('mic');
+  });
+});

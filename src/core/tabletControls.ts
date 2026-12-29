@@ -1,3 +1,4 @@
+import { clamp } from '../shared/math';
 import type { TabletActionBindings, TabletActionId } from '../types/app';
 
 export interface TabletActionMeta {
@@ -38,10 +39,6 @@ export const TABLET_ACTION_META: TabletActionMeta[] = [
     hint: 'Pasa a la siguiente palabra u oración del mazo',
   },
 ];
-
-function clamp(val: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, val));
-}
 
 export function applyTabletPressure(
   rawPressure: number,

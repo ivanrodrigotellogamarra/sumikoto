@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pushSttStreamChunk, resetSttStream } from '../core/aiProviders';
+import { int16ToBase64 } from '../shared/audioEncoding';
 
 const VIRTUAL_LOOPBACK_MIC_RE =
   /(stereo mix|mezcla est[eé]reo|what u hear|loopback|blackhole|soundflower|vb-audio|cable output|voicemeeter|wave out)/i;
@@ -30,15 +31,6 @@ function downsampleTo16k(input: Float32Array, sampleRate: number): Int16Array {
     out[i] = s < 0 ? Math.round(s * 0x8000) : Math.round(s * 0x7fff);
   }
   return out;
-}
-
-function int16ToBase64(samples: Int16Array): string {
-  const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
-  let binary = '';
-  for (let i = 0; i < bytes.byteLength; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
 }
 
 interface SpeechRecLike {

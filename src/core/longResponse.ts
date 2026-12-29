@@ -1,26 +1,8 @@
 import type { AiLanguageMode, AiThinkingLevel } from '../types/app';
+import { getJaWordSegmenter } from '../shared/japaneseText';
 
 const JA_CHAR_RE = /[\u3040-\u30ff\u4e00-\u9faf]/;
 const LATIN_WORD_RE = /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+(?:['’-][A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+)*/g;
-
-let cachedJaWordSegmenter: Intl.Segmenter | null | undefined;
-function getJaWordSegmenter(): Intl.Segmenter | null {
-  if (cachedJaWordSegmenter !== undefined) return cachedJaWordSegmenter;
-  try {
-    const Seg = (
-      Intl as unknown as {
-        Segmenter?: new (
-          locale: string,
-          opts: { granularity: 'word' },
-        ) => Intl.Segmenter;
-      }
-    ).Segmenter;
-    cachedJaWordSegmenter = Seg ? new Seg('ja', { granularity: 'word' }) : null;
-  } catch {
-    cachedJaWordSegmenter = null;
-  }
-  return cachedJaWordSegmenter;
-}
 
 /**
  * Quita furigana `{漢字|かな}` dejando solo la forma visible (`漢字`) para contar o leer.
@@ -257,10 +239,10 @@ export function isAbruptEnding(rawText: string): boolean {
   if (fences && fences.length % 2 === 1) return true;
 
   // Signo colgante al final
-  if (/[,;:—–\-(\[「『、・]$/.test(text)) return true;
+  if (/[,;:—–\-([「『、・]$/.test(text)) return true;
 
   // Si termina con puntuación terminal válida (opcionalmente seguida de comilla/paréntesis de cierre)
-  if (/[.!?。！？…]["'»”)」』）\]\*_]*$/.test(text)) return false;
+  if (/[.!?。！？…]["'»”)」』）\]*_]*$/.test(text)) return false;
 
   // Permitir cierres cortos en etiquetas/viñetas de respuesta breve
   return true;

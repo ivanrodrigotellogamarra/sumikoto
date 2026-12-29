@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ADAPTIVE_BLOCK_SIZE } from '../core/adaptiveScheduler';
+import { foldText } from '../shared/text';
 import { soundEngine } from '../core/audio';
 import { SumiSelect } from './SumiSelect';
 import { hasSentenceContext } from '../core/japaneseInput';
@@ -39,13 +40,6 @@ type SelectorScope =
   | 'selected'
   | 'unlearned'
   | 'learned';
-
-function foldText(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-}
 
 function parseSearchQuery(raw: string):
   | { kind: 'empty' }

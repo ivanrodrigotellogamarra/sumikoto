@@ -1,0 +1,117 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createRef } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { soundEngine } from '../../core/audio';
+import { DEFAULT_AI_CONFIG } from '../../core/storage';
+import { AiModelSelector, AiPillComposer, type AiPillComposerProps } from './AiPillComposer';
+
+function makeProps(overrides: Partial<AiPillComposerProps> = {}): AiPillComposerProps {
+  return {
+    isDocked: false,
+    inputText: '',
+    busy: false,
+    aiReady: true,
+    aiConfig: { ...DEFAULT_AI_CONFIG, provider: 'gemini', model: 'gemini-2.5-flash' },
+    chatRecording: false,
+    chatTranscribing: false,
+    plusMenuOpen: false,
+    plusSubmenuOpen: false,
+    hasSubtitleLines: true,
+    plusWrapRef: createRef<HTMLDivElement>(),
+    chatInputRef: createRef<HTMLInputElement>(),
+    modelSelectorNode: <button type="button">gemini-2.5-flash</button>,
+    onInputChange: vi.fn(),
+    onSubmit: vi.fn(),
+    onTogglePlusMenu: vi.fn(),
+    onSetPlusSubmenuOpen: vi.fn(),
+    onQuickPrompt: vi.fn(),
+    onCreateDeckFromSubtitles: vi.fn(),
+    onDemoPreview: vi.fn(),
+    onOpenConnectModal: vi.fn(),
+    onSelectLanguageMode: vi.fn(),
+    onSelectSttQuality: vi.fn(),
+    onToggleWebSearch: vi.fn(),
+    onToggleAutoTeachUnknown: vi.fn(),
+    onToggleChatMic: vi.fn(),
+    onOpenLiveCall: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe('AiPillComposer & AiModelSelector', () => {
+  beforeEach(() => {
+    vi.spyOn(soundEngine, 'playHover').mockImplementation(() => {});
+  });
+
+  it('submits text when ready and disables submit when busy', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const { rerender } = render(<AiPillComposer {...makeProps({ inputText: 'hola', onSubmit })} />);
+
+    const sendBtn = screen.getByTitle('Enviar mensaje');
+    await user.click(sendBtn);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    rerender(<AiPillComposer {...makeProps({ inputText: 'hola', busy: true, onSubmit })} />);
+    expect(screen.getByTitle('Enviar mensaje')).toBeDisabled();
+  });
+
+  it('opens quick actions popover and invokes mic / live call controls', async () => {
+    const user = userEvent.setup();
+    const props = makeProps({ plusMenuOpen: true });
+    render(<AiPillComposer {...props} />);
+
+    await user.click(screen.getByRole('menuitem', { name: /Enseñar 5 palabras nuevas/ }));
+    expect(props.onQuickPrompt).toHaveBeenCalled();
+
+    await user.click(screen.getByRole('menuitem', { name: /Crear mazo desde subtítulos/ }));
+    expect(props.onCreateDeckFromSubtitles).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Dictar por micrófono' }));
+    expect(props.onToggleChatMic).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Iniciar llamada en vivo' }));
+    expect(props.onOpenLiveCall).toHaveBeenCalledTimes(1);
+  });
+
+  it('selects model and thinking level in AiModelSelector', async () => {
+    const user = userEvent.setup();
+    const onSelectModel = vi.fn();
+    const onSelectThinkingLevel = vi.fn();
+    render(
+      <AiModelSelector
+        direction="down"
+        aiConfig={{
+          ...DEFAULT_AI_CONFIG,
+          provider: 'gemini',
+          model: 'gemini-2.5-flash',
+          thinkingLevel: 'low',
+        }}
+        aiReady
+        modelChoices={[
+          { id: 'gemini-2.5-flash', label: '2.5-flash', desc: 'Equilibrado' },
+          { id: 'gemini-2.5-pro', label: '2.5-pro', desc: 'Profundo' },
+        ]}
+        modelMenuOpen
+        thinkingSubmenuOpen
+        thinkingFlipLeft={false}
+        modelWrapRef={createRef<HTMLDivElement>()}
+        thinkingAnchorRef={createRef<HTMLDivElement>()}
+        onToggleModelMenu={vi.fn()}
+        onSelectModel={onSelectModel}
+        onOpenThinkingSubmenu={vi.fn()}
+        onCloseThinkingSubmenu={vi.fn()}
+        onToggleThinkingSubmenu={vi.fn()}
+        onSelectThinkingLevel={onSelectThinkingLevel}
+        onOpenConnectModal={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('option', { name: /2.5-pro/ }));
+    expect(onSelectModel).toHaveBeenCalledWith('gemini-2.5-pro');
+
+    await user.click(screen.getByRole('menuitemradio', { name: /Ultra/ }));
+    expect(onSelectThinkingLevel).toHaveBeenCalledWith('ultra');
+  });
+});

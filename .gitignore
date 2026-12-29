@@ -5,6 +5,8 @@ node_modules/
 dist/
 dist-ssr/
 .vite/
+coverage/
+storybook-static/
 *.tsbuildinfo
 
 # Empaquetado Electron / instaladores de escritorio
@@ -23,6 +25,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.egg-info/
+.pytest_cache/
 .venv/
 venv/
 stt_venv/

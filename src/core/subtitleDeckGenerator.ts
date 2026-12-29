@@ -1,4 +1,5 @@
 import { katakanaToHiragana, normalizeAnnotatedJapanese, parseFuriganaTokens } from './japaneseInput';
+import { detectScript } from '../shared/japaneseText';
 import type {
   CustomDeck,
   GrammarCategoryId,
@@ -60,13 +61,6 @@ export function collectKnownVocabularyKeys(
     }
   }
   return { masteredKeys, masteredLabels };
-}
-
-function detectScript(kana: string): PracticeCard['script'] {
-  const hasKata = /[\u30a0-\u30ff]/.test(kana);
-  const hasHira = /[\u3040-\u309f]/.test(kana);
-  if (hasKata && !hasHira) return 'katakana';
-  return 'hiragana';
 }
 
 function cleanPlainJapanese(raw: string): string {
@@ -236,7 +230,7 @@ export function parseGeneratedDeckFromAiText(
     return first >= 0 && last > first ? text.slice(first, last + 1) : text;
   })();
 
-  let root = tryParseJsonLoose(jsonSlice);
+  const root = tryParseJsonLoose(jsonSlice);
   let rawCards: Record<string, unknown>[] = [];
   let rawGrammar: Record<string, unknown>[] = [];
 

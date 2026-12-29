@@ -1,5 +1,11 @@
 import type { CustomDeck, GrammarPoint, PracticeCard } from '../types/app';
-import { parseFuriganaTokens } from './japaneseInput';
+import {
+  detectScript,
+  stripAnnotationToKana,
+  stripAnnotationToKanji,
+} from '../shared/japaneseText';
+
+export { detectScript };
 
 export type DeckFieldKey =
   | 'kanji'
@@ -50,24 +56,6 @@ export function convertAnkiFurigana(raw: string): string {
     /([\u4e00-\u9faf\u3005\u30f6]+)\[([^\]]+)\]/g,
     (_m, kanji: string, reading: string) => `{${kanji}|${reading.trim()}}`,
   );
-}
-
-export function detectScript(text: string): 'hiragana' | 'katakana' {
-  const hasKata = /[\u30a1-\u30f6]/.test(text);
-  const hasHira = /[\u3041-\u3096]/.test(text);
-  return hasKata && !hasHira ? 'katakana' : 'hiragana';
-}
-
-function stripAnnotationToKanji(annotated: string): string {
-  return parseFuriganaTokens(annotated)
-    .map((t) => t.text)
-    .join('');
-}
-
-function stripAnnotationToKana(annotated: string): string {
-  return parseFuriganaTokens(annotated)
-    .map((t) => t.reading ?? t.text)
-    .join('');
 }
 
 function detectDelimiter(sampleLines: string[]): '\t' | ';' | ',' {

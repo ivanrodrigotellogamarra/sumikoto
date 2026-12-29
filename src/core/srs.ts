@@ -1,3 +1,4 @@
+import { clamp } from '../shared/math';
 import type {
   CardOutcomeTelemetry,
   SrsProgressMap,
@@ -62,10 +63,6 @@ export interface MasteryStats {
   dueNow: number;
   dueWordIds: string[];
   practiceWordIds: string[];
-}
-
-function clamp(val: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, val));
 }
 
 export function computeMaxInterval(poolSize?: number): number {

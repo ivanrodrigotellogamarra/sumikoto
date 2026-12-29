@@ -1,0 +1,440 @@
+@font-face {
+  font-family: 'BarlowSemiCondensed';
+  src: url('/fonts/BarlowSemiCondensed-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'BarlowSemiCondensed';
+  src: url('/fonts/BarlowSemiCondensed-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'MPLUS2';
+  src: url('/fonts/MPLUS2-wght.ttf') format('truetype');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Jersey15';
+  src: url('/fonts/Jersey15-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Jersey25';
+  src: url('/fonts/Jersey25-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DotGothic16';
+  src: url('/fonts/DotGothic16-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'PixelifySans';
+  src: url('/fonts/PixelifySans-wght.ttf') format('truetype');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Fredoka';
+  src: url('/fonts/Fredoka-wdth-wght.ttf') format('truetype');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'MPLUSRounded1c';
+  src: url('/fonts/MPLUSRounded1c-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: #1c120b;
+  overflow: hidden;
+  overscroll-behavior: none;
+  font-family: 'MPLUS2', 'MPLUSRounded1c', system-ui, sans-serif;
+}
+
+.viewport-shell {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #140c06;
+  container-type: size;
+}
+
+
+
+/* ============================================================
+   SUMIKOTO — Base Shell & Sumi-e Main Menu (default)
+   ============================================================ */
+:root {
+  color-scheme: light;
+  --ink: #2b180c;
+  --ink-soft: #5c3d26;
+  --washi: #f5ecda;
+  --washi-deep: #e8d9bd;
+  --vermilion: #9e2a20;
+  --indigo: #284f5c;
+  --matcha: #3d5a34;
+  --sumi-font-display: 'BarlowSemiCondensed', 'MPLUS2', system-ui, sans-serif;
+  --sumi-font-jp-serif: 'Yu Mincho', 'Hiragino Mincho ProN', 'Noto Serif JP', 'MS Mincho', serif;
+}
+
+.viewport-shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #23160d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'MPLUS2', 'MPLUSRounded1c', system-ui, sans-serif;
+}
+
+.viewport-shell.font-scale-small { font-size: 92%; }
+.viewport-shell.font-scale-large { font-size: 108%; }
+.viewport-shell.cursor-size-small { cursor: default; }
+.viewport-shell.cursor-size-large { cursor: default; }
+
+.viewport-shell.no-text-animation * {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+
+.viewport-shell.no-flashing-effects .is-click-pulse {
+  animation: none !important;
+}
+
+.borderless-drag-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 18px;
+  z-index: 999;
+  -webkit-app-region: drag;
+}
+
+.menu-stage {
+  --su: min(calc(100cqw / 100), calc(100cqh / 56.25));
+  container-type: size;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #f1e6cf;
+}
+
+.viewport-shell.ui-aspect-16-9 .menu-stage { max-width: calc(100vh * 16 / 9); max-height: calc(100vw * 9 / 16); }
+.viewport-shell.ui-aspect-4-3 .menu-stage { max-width: calc(100vh * 4 / 3); max-height: calc(100vw * 3 / 4); }
+.viewport-shell.ui-aspect-5-4 .menu-stage { max-width: calc(100vh * 5 / 4); max-height: calc(100vw * 4 / 5); }
+.viewport-shell.ui-aspect-16-10 .menu-stage { max-width: calc(100vh * 16 / 10); max-height: calc(100vw * 10 / 16); }
+
+.menu-backdrop-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.menu-backdrop-img.is-sumie-bg {
+  image-rendering: auto;
+}
+
+.menu-backdrop-img.is-pixel-bg {
+  image-rendering: pixelated;
+  filter: brightness(0.92) saturate(0.95);
+}
+
+.sakura-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.stage-left-column {
+  position: absolute;
+  left: clamp(28px, 7.5cqw, 120px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(18px, 3cqh, 30px);
+  width: clamp(260px, 28cqw, 400px);
+}
+
+.sumikoto-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sumikoto-title-seal-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.sumikoto-logo-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
+  writing-mode: vertical-rl;
+  border: 2.5px solid #9e2a20;
+  border-radius: 7px;
+  background: rgba(158, 42, 32, 0.08);
+  color: #9e2a20;
+  font-family: var(--sumi-font-jp-serif);
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  box-shadow: inset 0 0 0 1px rgba(158, 42, 32, 0.28);
+}
+
+.sumikoto-title-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sumikoto-logo-word {
+  margin: 0;
+  font-family: var(--sumi-font-display);
+  font-size: clamp(32px, 4.2cqw, 54px);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  color: #24140a;
+}
+
+.sumikoto-logo-sub {
+  margin: 0;
+  font-size: clamp(11px, 1.05cqw, 14px);
+  letter-spacing: 0.06em;
+  color: rgba(43, 24, 12, 0.72);
+  font-weight: 600;
+}
+
+.sumikoto-brush-rule {
+  height: 2px;
+  width: 82%;
+  background: linear-gradient(90deg, #9e2a20 0%, #3b2212 38%, rgba(59, 34, 18, 0.05) 100%);
+  border-radius: 2px;
+}
+
+.menu-stack {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, 0.68cqh, 7px);
+}
+
+.sumie-menu-btn {
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: clamp(6.5px, 0.98cqh, 10px) 16px;
+  border: 1.5px solid rgba(59, 34, 18, 0.28);
+  border-left: 3.5px solid rgba(59, 34, 18, 0.42);
+  border-radius: 3px;
+  background: rgba(248, 240, 224, 0.84);
+  backdrop-filter: blur(4px);
+  color: #2b180c;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--sumi-font-display);
+  font-size: clamp(14px, 1.4cqw, 18px);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  box-shadow: 0 3px 10px rgba(43, 24, 12, 0.08);
+  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sumie-menu-btn.is-primary {
+  background: rgba(43, 24, 12, 0.90);
+  border-color: rgba(43, 24, 12, 0.95);
+  border-left-color: #c23b2b;
+  color: #fbf2dc;
+}
+
+.sumie-menu-btn.is-primary .sumie-btn-kanji {
+  color: #f0b3a8;
+  border-color: rgba(240, 179, 168, 0.45);
+}
+
+.sumie-menu-btn:hover,
+.sumie-menu-btn.is-selected {
+  transform: translateX(8px);
+  border-color: rgba(158, 42, 32, 0.65);
+  border-left-color: #9e2a20;
+  background: rgba(255, 250, 238, 0.96);
+  color: #241308;
+  box-shadow: 0 6px 18px rgba(43, 24, 12, 0.16);
+}
+
+.sumie-menu-btn.is-primary:hover,
+.sumie-menu-btn.is-primary.is-selected {
+  background: #8f261d;
+  border-color: #6e1a13;
+  border-left-color: #f7dfd0;
+  color: #fff8ee;
+}
+
+.sumie-btn-kanji {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(92, 61, 38, 0.35);
+  border-radius: 4px;
+  font-family: var(--sumi-font-jp-serif);
+  font-size: 16px;
+  font-weight: 700;
+  color: #9e2a20;
+  letter-spacing: 0;
+}
+
+.sumie-btn-arrow {
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  font-weight: 600;
+}
+
+.sumie-menu-btn:hover .sumie-btn-arrow,
+.sumie-menu-btn.is-selected .sumie-btn-arrow {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* Sello Hanko para perfiles */
+.hanko-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2.2px solid #9e2a20;
+  border-radius: 7px;
+  background: rgba(255, 249, 237, 0.9);
+  font-family: var(--sumi-font-jp-serif);
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+.profile-corner-btn {
+  position: absolute;
+  top: clamp(14px, 2.4cqh, 24px);
+  right: clamp(16px, 2.4cqw, 28px);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px 7px 9px;
+  border: 1.5px solid rgba(59, 34, 18, 0.34);
+  border-radius: 6px;
+  background: rgba(248, 240, 224, 0.88);
+  backdrop-filter: blur(4px);
+  color: #2b180c;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(43, 24, 12, 0.1);
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.profile-corner-btn:hover {
+  transform: translateY(-2px);
+  border-color: #9e2a20;
+  background: rgba(255, 250, 238, 0.97);
+}
+
+.profile-corner-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.2;
+}
+
+.profile-corner-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #2b180c;
+}
+
+.profile-corner-stats {
+  font-size: 11px;
+  color: #6b472d;
+  font-weight: 600;
+}
+
+.stage-footer {
+  position: absolute;
+  left: clamp(16px, 2.4cqw, 28px);
+  right: clamp(16px, 2.4cqw, 28px);
+  bottom: clamp(12px, 2cqh, 20px);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.keyboard-hints-pill,
+.version-pill {
+  padding: 5px 11px;
+  border-radius: 4px;
+  background: rgba(248, 240, 224, 0.82);
+  border: 1px solid rgba(59, 34, 18, 0.22);
+  color: #3f2818;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+

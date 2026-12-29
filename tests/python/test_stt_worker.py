@@ -1,0 +1,699 @@
+"""Unit tests for pure helpers and orchestration logic in electron/stt_worker.py.
+
+Written with standard-library unittest so tests run with both:
+  - python3 -m unittest discover -s tests/python -v
+  - pytest
+"""
+
+import base64
+import io
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import wave
+
+import numpy as np
+
+ELECTRON_DIR = Path(__file__).resolve().parents[2] / "electron"
+if str(ELECTRON_DIR) not in sys.path:
+    sys.path.insert(0, str(ELECTRON_DIR))
+
+import stt_worker  # noqa: E402
+
+
+SR = stt_worker.SAMPLE_RATE
+
+
+def make_sine(freq_hz: float, duration_s: float, amp: float = 0.1, sr: int = SR) -> np.ndarray:
+    t = np.arange(int(round(duration_s * sr)), dtype=np.float32) / float(sr)
+    return (amp * np.sin(2.0 * np.pi * freq_hz * t)).astype(np.float32)
+
+
+def make_varied_speech_like_signal(
+    duration_s: float = 1.0,
+    freqs=(450.0, 950.0, 1550.0, 2300.0, 700.0, 1900.0, 1100.0, 2600.0, 520.0, 1400.0),
+    amps=(0.12, 0.04, 0.15, 0.06, 0.11, 0.02, 0.14, 0.08, 0.03, 0.13),
+    seg_s: float = 0.1,
+    sr: int = SR,
+) -> np.ndarray:
+    total = int(round(duration_s * sr))
+    seg_len = max(1, int(round(seg_s * sr)))
+    out = np.zeros((total,), dtype=np.float32)
+    idx = 0
+    step = 0
+    while idx < total:
+        end = min(total, idx + seg_len)
+        n = end - idx
+        t = np.arange(n, dtype=np.float32) / float(sr)
+        f1 = freqs[step % len(freqs)]
+        f2 = freqs[(step + 2) % len(freqs)] * 1.15
+        a = amps[step % len(amps)]
+        env = np.hanning(n).astype(np.float32)
+        out[idx:end] = a * env * (0.65 * np.sin(2.0 * np.pi * f1 * t) + 0.35 * np.sin(2.0 * np.pi * f2 * t))
+        idx = end
+        step += 1
+    return out
+
+
+def encode_wav_bytes(
+    samples: np.ndarray,
+    framerate: int = SR,
+    channels: int = 1,
+    sampwidth: int = 2,
+) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(channels)
+        wf.setsampwidth(sampwidth)
+        wf.setframerate(framerate)
+        if samples.size == 0:
+            wf.writeframes(b"")
+        elif sampwidth == 2:
+            pcm = np.clip(samples, -1.0, 1.0)
+            wf.writeframes((pcm * 32767.0).astype(np.int16).tobytes())
+        elif sampwidth == 4:
+            pcm = np.clip(samples, -1.0, 1.0)
+            wf.writeframes((pcm * 2147483647.0).astype(np.int32).tobytes())
+        elif sampwidth == 1:
+            pcm = np.clip(samples * 128.0 + 128.0, 0.0, 255.0).astype(np.uint8)
+            wf.writeframes(pcm.tobytes())
+        else:
+            wf.writeframes(b"\x00" * (samples.size * sampwidth))
+    return buf.getvalue()
+
+
+class FakeSegment:
+    def __init__(self, text: str, avg_logprob: float = -0.1, no_speech_prob: float = 0.05):
+        self.text = text
+        self.avg_logprob = avg_logprob
+        self.no_speech_prob = no_speech_prob
+
+
+class FakeWhisperModel:
+    def __init__(
+        self,
+        segments=None,
+        detect_result=("es", 0.9, [("es", 0.9), ("ja", 0.05)]),
+    ):
+        self.segments = segments if segments is not None else [FakeSegment("Hola mundo")]
+        self.detect_result = detect_result
+        self.detect_called = False
+        self.last_transcribe_kwargs = None
+
+    def detect_language(self, audio):
+        self.detect_called = True
+        return self.detect_result
+
+    def transcribe(self, audio, **kwargs):
+        self.last_transcribe_kwargs = kwargs
+        return iter(self.segments), {"language": kwargs.get("language")}
+
+
+class FakeFwVad:
+    class VadOptions:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+    def __init__(self, timestamps=None):
+        self._timestamps = timestamps
+
+    def get_speech_timestamps(self, audio, opts):
+        if self._timestamps is not None:
+            return self._timestamps
+        if audio.size < 1600:
+            return []
+        return [{"start": 0, "end": int(audio.size)}]
+
+    def collect_chunks(self, audio, ts):
+        return [audio[t["start"] : t["end"]] for t in ts]
+
+
+class FakeVadModel:
+    def __init__(self, probs, raise_err: bool = False):
+        self.probs = probs
+        self.raise_err = raise_err
+        self.calls = 0
+
+    def __call__(self, audio, num_samples=512):
+        self.calls += 1
+        if self.raise_err:
+            raise RuntimeError("vad boom")
+        if callable(self.probs):
+            return self.probs(self.calls, audio)
+        return self.probs
+
+
+class TestCleanTranscript(unittest.TestCase):
+    def test_empty_and_punctuation_only(self):
+        self.assertEqual(stt_worker.clean_transcript(""), "")
+        self.assertEqual(stt_worker.clean_transcript("   \t\n  "), "")
+        self.assertEqual(stt_worker.clean_transcript("..."), "")
+        self.assertEqual(stt_worker.clean_transcript("！？"), "")
+
+    def test_strips_brackets_and_music_tags(self):
+        self.assertEqual(stt_worker.clean_transcript("[música] Hola (risa) mundo"), "Hola mundo")
+        self.assertEqual(stt_worker.clean_transcript("[aplausos] ♪♪"), "")
+
+    def test_drops_always_exact_hallucinations(self):
+        for raw in ("Subtítulos.", "THANK YOU FOR WATCHING!", "チャンネル登録", "amara.org"):
+            with self.subTest(raw=raw):
+                self.assertEqual(stt_worker.clean_transcript(raw), "")
+
+    def test_low_confidence_hallucinations_depend_on_no_speech_prob(self):
+        self.assertEqual(stt_worker.clean_transcript("Gracias.", max_no_speech_prob=0.1), "Gracias.")
+        self.assertEqual(stt_worker.clean_transcript("Gracias.", max_no_speech_prob=0.45), "")
+        self.assertEqual(
+            stt_worker.clean_transcript("ありがとうございます", max_no_speech_prob=0.1),
+            "ありがとうございます",
+        )
+        self.assertEqual(
+            stt_worker.clean_transcript("ありがとうございます", max_no_speech_prob=0.45),
+            "",
+        )
+
+    def test_drops_hallucination_substrings_and_prompt_leaks(self):
+        self.assertEqual(stt_worker.clean_transcript("Subtítulos por la comunidad"), "")
+        self.assertEqual(
+            stt_worker.clean_transcript("Conversación en español sobre aprender japonés: hola"),
+            "",
+        )
+
+    def test_preserves_valid_mixed_text(self):
+        self.assertEqual(stt_worker.clean_transcript("Hoy estudié 五十音"), "Hoy estudié 五十音")
+
+
+class TestNormalizeAnimeSubtitleJa(unittest.TestCase):
+    def test_empty_and_music_symbols(self):
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja(""), "")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("   "), "")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("♪ ラララ"), "")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("♫ こんにちは"), "")
+
+    def test_maps_acoustic_tags_to_kana_expressions(self):
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("(音楽)"), "")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("(笑い)"), "あはは！")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("(くすくす)"), "ふふっ")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("(叫び声)"), "ああああ！")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("(ため息)"), "はぁ…")
+
+    def test_rejects_foreign_garbage_and_non_japanese(self):
+        for raw in ("привет", "안녕", "hello こんにちは", "12345"):
+            with self.subTest(raw=raw):
+                self.assertEqual(stt_worker.normalize_anime_subtitle_ja(raw), "")
+
+    def test_rejects_music_only_and_credit_substrings(self):
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("次回予告です"), "")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("オープニング"), "")
+
+    def test_normalizes_expressive_kana_and_punctuation(self):
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("ああああああ"), "ああああ！")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("ええええ"), "えええ！？")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("はっ"), "はっ！")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("えっ"), "えっ！？")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("あっ"), "あっ！")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("すごい！！！"), "すごい！")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("なに！？？？"), "なに！？")
+
+    def test_rejects_non_expressive_loops_but_keeps_laughs(self):
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("そうそうそう"), "")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("ててててて"), "")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("あはは！"), "あはは！")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("ふふふ"), "ふふふ")
+
+    def test_confidence_and_no_speech_filters(self):
+        self.assertEqual(
+            stt_worker.normalize_anime_subtitle_ja("東京大学", avg_logprob=-0.85),
+            "",
+        )
+        self.assertEqual(
+            stt_worker.normalize_anime_subtitle_ja("東京に行く", avg_logprob=-0.85),
+            "東京に行く",
+        )
+        self.assertEqual(
+            stt_worker.normalize_anime_subtitle_ja("国際連合教育科学文化機関です", avg_logprob=-0.70),
+            "",
+        )
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("木", avg_logprob=-0.60), "")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("木", avg_logprob=-0.20), "木")
+        self.assertEqual(
+            stt_worker.normalize_anime_subtitle_ja("こんにちは", no_speech_prob=0.55),
+            "",
+        )
+        self.assertEqual(
+            stt_worker.normalize_anime_subtitle_ja("(笑い)", no_speech_prob=0.55),
+            "あはは！",
+        )
+
+
+class TestAudioSignalHelpers(unittest.TestCase):
+    def test_is_likely_music_audio(self):
+        short_clip = make_sine(80.0, 0.2)
+        self.assertFalse(stt_worker.is_likely_music_audio(short_clip, SR))
+
+        sub_bass = make_sine(80.0, 1.0, amp=0.2)
+        self.assertTrue(stt_worker.is_likely_music_audio(sub_bass, SR))
+
+        high_freq = make_sine(6000.0, 1.0, amp=0.2)
+        self.assertTrue(stt_worker.is_likely_music_audio(high_freq, SR))
+
+        # Pulsed vocal-band signal (speech-like envelope variation)
+        parts = []
+        for _ in range(5):
+            parts.append(make_sine(1000.0, 0.15, amp=0.2))
+            parts.append(np.zeros((int(SR * 0.15),), dtype=np.float32))
+        pulsed_vocal = np.concatenate(parts)
+        self.assertFalse(stt_worker.is_likely_music_audio(pulsed_vocal, SR))
+
+    def test_prepare_clean_speech_audio(self):
+        tiny = np.zeros((16,), dtype=np.float32)
+        self.assertIs(stt_worker.prepare_clean_speech_audio(tiny), tiny)
+
+        # DC offset + 30 Hz hum should be attenuated strongly
+        hum_with_dc = make_sine(30.0, 1.0, amp=0.2) + np.float32(0.35)
+        cleaned_hum = stt_worker.prepare_clean_speech_audio(hum_with_dc, SR)
+        self.assertEqual(cleaned_hum.dtype, np.float32)
+        self.assertLess(abs(float(np.mean(cleaned_hum))), 0.01)
+        self.assertLess(float(np.sqrt(np.mean(cleaned_hum**2))), 0.03)
+
+        # Quiet 1000 Hz vocal tone boosted by AGC and clipped to [-1, 1]
+        quiet = make_sine(1000.0, 0.5, amp=0.01)
+        quiet_rms = float(np.sqrt(np.mean(quiet**2)))
+        boosted = stt_worker.prepare_clean_speech_audio(quiet, SR)
+        boosted_rms = float(np.sqrt(np.mean(boosted**2)))
+        self.assertEqual(boosted.dtype, np.float32)
+        self.assertGreater(boosted_rms, quiet_rms * 3.0)
+        self.assertLessEqual(float(np.max(np.abs(boosted))), 1.0)
+
+        # Sharp impulse with low RMS triggers soft tanh limiter
+        spiky = np.full((SR // 2,), 0.005, dtype=np.float32)
+        spiky += make_sine(1000.0, 0.5, amp=0.01)
+        spiky[500] = 0.25
+        limited = stt_worker.prepare_clean_speech_audio(spiky, SR)
+        self.assertLessEqual(float(np.max(np.abs(limited))), 0.92 + 1e-5)
+
+    def test_compute_chunk_vad_prob(self):
+        vad = FakeVadModel(np.array([0.3, 1.4], dtype=np.float32))
+        self.assertEqual(stt_worker.compute_chunk_vad_prob(vad, np.zeros((256,), dtype=np.float32)), 0.0)
+        self.assertEqual(stt_worker.compute_chunk_vad_prob(vad, np.full((1024,), 0.0005, dtype=np.float32)), 0.0)
+        self.assertEqual(vad.calls, 0)
+
+        loud = make_sine(440.0, 0.1, amp=0.1)
+        self.assertEqual(stt_worker.compute_chunk_vad_prob(vad, loud), 1.0)
+        self.assertEqual(vad.calls, 1)
+
+        err_vad = FakeVadModel(np.array([0.5]), raise_err=True)
+        self.assertEqual(stt_worker.compute_chunk_vad_prob(err_vad, loud), 0.0)
+
+
+class TestPrompts(unittest.TestCase):
+    def test_build_initial_prompt(self):
+        es_prompt = stt_worker.build_initial_prompt("es", ["猫"])
+        self.assertIn("Conversación en español", es_prompt)
+
+        ja_empty = stt_worker.build_initial_prompt("ja", [])
+        self.assertNotIn("単語：", ja_empty)
+
+        words = ["", "   ", "あ" * 17] + [f"語{i}" for i in range(45)]
+        ja_prompt = stt_worker.build_initial_prompt("ja", words)
+        self.assertIn("単語：", ja_prompt)
+        listed = ja_prompt.split("単語：", 1)[1].split("、")
+        self.assertEqual(len(listed), 35)
+        self.assertNotIn("あ" * 17, listed)
+
+    def test_build_subtitle_prompt(self):
+        prompt = stt_worker.build_subtitle_prompt(
+            deck_words_ja=["東京", "食べる", "走る"],
+            context_words=["東京", "東京", "アニメ"],
+            recent_lines=["最初の行", "二番目の行", "三番目の行！"],
+        )
+        self.assertTrue(prompt.startswith("日本語の動画字幕。"))
+        self.assertLessEqual(len(prompt), 190)
+        self.assertEqual(prompt.count("東京"), 1)
+        self.assertNotIn("最初の行", prompt)
+        self.assertIn("二番目の行。", prompt)
+        self.assertIn("三番目の行！", prompt)
+        self.assertNotIn("三番目の行！。", prompt)
+        self.assertIn("単語：食べる、走る", prompt)
+
+        huge = stt_worker.build_subtitle_prompt(
+            deck_words_ja=[f"単語{i:02d}テスト" for i in range(30)],
+            context_words=[f"文脈{i:02d}ワード" for i in range(30)],
+            recent_lines=["これは非常に長いテスト用の字幕ラインです" * 2] * 4,
+        )
+        self.assertLessEqual(len(huge), 190)
+
+
+class TestAudioDecoding(unittest.TestCase):
+    def test_decode_wav_16bit_mono_16k_round_trip(self):
+        src = make_sine(440.0, 0.1, amp=0.4)
+        wav_bytes = encode_wav_bytes(src, framerate=SR, channels=1, sampwidth=2)
+        out = stt_worker.decode_wav_to_16k_float32(wav_bytes)
+        self.assertEqual(out.dtype, np.float32)
+        self.assertTrue(np.allclose(out, src, atol=1e-3))
+
+    def test_decode_wav_stereo_32k_downmix_and_resample(self):
+        n_frames = 3200
+        mono = make_sine(440.0, n_frames / 32000.0, amp=0.3, sr=32000)
+        stereo = np.stack([mono, mono], axis=1).reshape(-1)
+        wav_bytes = encode_wav_bytes(stereo, framerate=32000, channels=2, sampwidth=2)
+        out = stt_worker.decode_wav_to_16k_float32(wav_bytes)
+        self.assertEqual(out.size, n_frames // 2)
+        self.assertEqual(out.dtype, np.float32)
+
+    def test_decode_wav_8bit_and_32bit(self):
+        src = np.array([-0.5, 0.0, 0.5], dtype=np.float32)
+        wav8 = encode_wav_bytes(src, framerate=SR, channels=1, sampwidth=1)
+        out8 = stt_worker.decode_wav_to_16k_float32(wav8)
+        self.assertTrue(np.allclose(out8, src, atol=0.02))
+
+        wav32 = encode_wav_bytes(src, framerate=SR, channels=1, sampwidth=4)
+        out32 = stt_worker.decode_wav_to_16k_float32(wav32)
+        self.assertTrue(np.allclose(out32, src, atol=1e-4))
+
+    def test_decode_wav_empty_and_unsupported_width(self):
+        empty_wav = encode_wav_bytes(np.zeros((0,), dtype=np.float32), framerate=SR, sampwidth=2)
+        out = stt_worker.decode_wav_to_16k_float32(empty_wav)
+        self.assertEqual(out.size, 0)
+        self.assertEqual(out.dtype, np.float32)
+
+        bad_wav = encode_wav_bytes(np.zeros((4,), dtype=np.float32), framerate=SR, sampwidth=3)
+        with self.assertRaises(ValueError):
+            stt_worker.decode_wav_to_16k_float32(bad_wav)
+
+    def test_decode_any_audio_uses_wav_fast_path(self):
+        src = make_sine(500.0, 0.05, amp=0.25)
+        wav_bytes = encode_wav_bytes(src, framerate=SR, channels=1, sampwidth=2)
+        out = stt_worker.decode_any_audio_to_16k_float32(wav_bytes, "audio/wav")
+        self.assertTrue(np.allclose(out, src, atol=1e-3))
+
+    def test_decode_pcm16_b64_to_float32(self):
+        self.assertEqual(stt_worker.decode_pcm16_b64_to_float32("").size, 0)
+        one_byte = base64.b64encode(b"\x01").decode("ascii")
+        self.assertEqual(stt_worker.decode_pcm16_b64_to_float32(one_byte).size, 0)
+
+        samples = np.array([0, 16384, -32768], dtype=np.int16)
+        b64 = base64.b64encode(samples.tobytes()).decode("ascii")
+        out = stt_worker.decode_pcm16_b64_to_float32(b64)
+        self.assertTrue(np.allclose(out, np.array([0.0, 0.5, -1.0], dtype=np.float32), atol=1e-5))
+
+        odd_b64 = base64.b64encode(samples.tobytes() + b"\x7f").decode("ascii")
+        out_odd = stt_worker.decode_pcm16_b64_to_float32(odd_b64)
+        self.assertEqual(out_odd.size, 3)
+
+
+class TestEchoCancellationAndRefBuffer(unittest.TestCase):
+    def test_normalize_echo_text_and_overlap(self):
+        self.assertEqual(stt_worker.normalize_echo_text("カタカナ、テスト！"), "かたかなてすと")
+        self.assertEqual(stt_worker.normalize_echo_text("¡Hola, Niño!"), "holaniño")
+
+        self.assertEqual(stt_worker.compute_text_overlap_ratio("あ", "あいうえお"), 0.0)
+        self.assertEqual(stt_worker.compute_text_overlap_ratio("ラーメン", "おいしいらーめん"), 1.0)
+        partial = stt_worker.compute_text_overlap_ratio("こんにちは世界", "こんにちは日本")
+        self.assertGreater(partial, 0.0)
+        self.assertLess(partial, 1.0)
+        self.assertEqual(stt_worker.compute_text_overlap_ratio("りんご", "みかん"), 0.0)
+
+    def test_system_audio_ref_buffer_lifecycle(self):
+        buf = stt_worker.SystemAudioRefBuffer(max_seconds=1.0, sr=SR)
+        quiet = np.full((SR // 2,), 0.001, dtype=np.float32)
+        buf.push_audio(quiet, now_ts=10.0)
+        self.assertEqual(buf.last_loud_ts, 0.0)
+        self.assertFalse(buf.is_active(now_ts=10.1))
+
+        loud = make_sine(440.0, 0.6, amp=0.1)
+        buf.push_audio(loud, now_ts=20.0)
+        self.assertEqual(buf.last_loud_ts, 20.0)
+        self.assertTrue(buf.is_active(max_age=1.0, now_ts=20.5))
+        self.assertFalse(buf.is_active(max_age=1.0, now_ts=22.0))
+
+        # Circular truncation to max_samples (1.0s)
+        buf.push_audio(loud, now_ts=21.0)
+        self.assertEqual(buf.samples.size, SR)
+        self.assertEqual(buf.get_tail(500).size, 500)
+        self.assertEqual(buf.get_tail(SR * 2).size, SR)
+
+        buf.add_sub_text("あ", now_ts=21.0)
+        self.assertEqual(len(buf.recent_sub_texts), 0)
+        buf.add_sub_text("こんにちは", now_ts=21.0)
+        buf.add_sub_text("こんにちは", now_ts=21.5)
+        self.assertEqual(len(buf.recent_sub_texts), 1)
+
+        buf.reset(clear_subs=False)
+        self.assertEqual(buf.samples.size, 0)
+        self.assertEqual(len(buf.recent_sub_texts), 1)
+        buf.reset(clear_subs=True)
+        self.assertEqual(len(buf.recent_sub_texts), 0)
+
+    def test_matches_recent_sub_text(self):
+        buf = stt_worker.SystemAudioRefBuffer()
+        buf.add_sub_text("今日はいい", now_ts=100.0)
+        buf.add_sub_text("天気ですね", now_ts=101.0)
+
+        self.assertTrue(stt_worker.matches_recent_sub_text("今日はいい", buf, now_ts=102.0))
+        self.assertTrue(stt_worker.matches_recent_sub_text("いい天気", buf, now_ts=102.0))
+        self.assertFalse(stt_worker.matches_recent_sub_text("今日はいい", buf, max_age=5.0, now_ts=120.0))
+
+    def test_multiband_echo_score_and_is_pc_audio_echo(self):
+        # Too short
+        self.assertEqual(
+            stt_worker.compute_multiband_echo_score(np.zeros((100,), dtype=np.float32), np.zeros((200,), dtype=np.float32)),
+            (0.0, 0.0, 0.0),
+        )
+
+        # Time- and frequency-varying signal embedded in 2.0s reference buffer
+        clip = make_varied_speech_like_signal(duration_s=1.0)
+        ref = np.zeros((SR * 2,), dtype=np.float32)
+        offset = int(0.3 * SR)
+        ref[offset : offset + clip.size] = clip
+        mic_echo = 0.25 * clip
+
+        corr, _mic_rms, _ref_rms = stt_worker.compute_multiband_echo_score(mic_echo, ref, sr=SR)
+        self.assertGreater(corr, 0.85)
+
+        sys_buf = stt_worker.SystemAudioRefBuffer(max_seconds=4.5, sr=SR)
+        sys_buf.push_audio(ref, now_ts=50.0)
+        is_echo, echo_corr = stt_worker.is_pc_audio_echo(mic_echo, sys_buf, is_full_utterance=True, now_ts=50.2)
+        self.assertTrue(is_echo)
+        self.assertGreater(echo_corr, 0.85)
+
+        # Uncorrelated signal with different frequencies/timing
+        unrelated = make_varied_speech_like_signal(
+            duration_s=1.0,
+            freqs=(320.0, 2800.0, 620.0, 3400.0, 880.0, 2150.0, 1250.0, 410.0, 3050.0, 1750.0),
+            amps=(0.03, 0.14, 0.05, 0.12, 0.02, 0.15, 0.04, 0.13, 0.06, 0.09),
+        )
+        is_echo_unrel, _unrel_corr = stt_worker.is_pc_audio_echo(
+            unrelated, sys_buf, is_full_utterance=True, now_ts=50.2
+        )
+        self.assertFalse(is_echo_unrel)
+
+        # Pause/double-talk guard: ref active in first half, silent in second half; mic loud in second half
+        ref_half = np.zeros((SR * 2,), dtype=np.float32)
+        ref_half[: SR // 2] = make_varied_speech_like_signal(duration_s=0.5)
+        mic_after_pause = np.zeros((SR,), dtype=np.float32)
+        mic_after_pause[: SR // 2] = 0.2 * ref_half[: SR // 2]
+        mic_after_pause[SR // 2 :] = make_sine(900.0, 0.5, amp=0.15)
+        guard_corr, _g_mic, _g_ref = stt_worker.compute_multiband_echo_score(mic_after_pause, ref_half, sr=SR)
+        self.assertEqual(guard_corr, 0.0)
+
+
+class TestTranscriptionAndStreaming(unittest.TestCase):
+    def test_transcribe_es_ja_early_exits(self):
+        wm = FakeWhisperModel()
+        vad = FakeFwVad()
+
+        empty = stt_worker.transcribe_es_ja(wm, vad, np.zeros((0,), dtype=np.float32))
+        self.assertTrue(empty["ignored"])
+        self.assertEqual(empty["reason"], "empty_audio")
+
+        quiet = stt_worker.transcribe_es_ja(wm, vad, np.full((SR,), 0.0002, dtype=np.float32))
+        self.assertTrue(quiet["ignored"])
+        self.assertEqual(quiet["reason"], "too_quiet")
+
+        no_vad = stt_worker.transcribe_es_ja(wm, FakeFwVad(timestamps=[]), make_sine(440.0, 0.5, amp=0.1))
+        self.assertTrue(no_vad["ignored"])
+        self.assertEqual(no_vad["reason"], "no_speech_vad")
+
+        foreign_wm = FakeWhisperModel(detect_result=("en", 0.92, [("en", 0.92), ("es", 0.03), ("ja", 0.02)]))
+        foreign = stt_worker.transcribe_es_ja(foreign_wm, vad, make_sine(440.0, 0.5, amp=0.1))
+        self.assertTrue(foreign["ignored"])
+        self.assertEqual(foreign["reason"], "no_es_ja_words")
+
+    def test_transcribe_es_ja_language_bias_and_force_ja(self):
+        audio = make_sine(440.0, 0.6, amp=0.1)
+        vad = FakeFwVad()
+
+        wm_es = FakeWhisperModel(detect_result=("ja", 0.40, [("es", 0.35), ("ja", 0.40)]))
+        stt_worker.transcribe_es_ja(wm_es, vad, audio, hint_lang="es_only")
+        self.assertEqual(wm_es.last_transcribe_kwargs["language"], "es")
+
+        wm_jp = FakeWhisperModel(detect_result=("es", 0.40, [("es", 0.40), ("ja", 0.35)]))
+        stt_worker.transcribe_es_ja(wm_jp, vad, audio, hint_lang="jp_only")
+        self.assertEqual(wm_jp.last_transcribe_kwargs["language"], "ja")
+
+        wm_mix = FakeWhisperModel(detect_result=("ja", 0.50, [("es", 0.48), ("ja", 0.50)]))
+        stt_worker.transcribe_es_ja(wm_mix, vad, audio, hint_lang="mixed")
+        self.assertEqual(wm_mix.last_transcribe_kwargs["language"], "es")
+
+        wm_force = FakeWhisperModel(segments=[FakeSegment("(笑い)", avg_logprob=-0.2, no_speech_prob=0.1)])
+        res_ja = stt_worker.transcribe_es_ja(
+            wm_force,
+            vad,
+            audio,
+            force_lang="ja",
+            screen_context_words=["勇者"],
+            screen_recent_lines=["始まるよ"],
+        )
+        self.assertFalse(wm_force.detect_called)
+        self.assertEqual(wm_force.last_transcribe_kwargs["language"], "ja")
+        self.assertIn("日本語の動画字幕。", wm_force.last_transcribe_kwargs["initial_prompt"])
+        self.assertEqual(res_ja["text"], "あはは！")
+        self.assertEqual(res_ja["engine"], "faster-whisper")
+
+    def test_transcribe_es_ja_hallucination_and_valid(self):
+        audio = make_sine(440.0, 0.5, amp=0.1)
+        vad = FakeFwVad()
+
+        hall = stt_worker.transcribe_es_ja(
+            FakeWhisperModel(segments=[FakeSegment("Subtítulos por Amara.org")]),
+            vad,
+            audio,
+        )
+        self.assertTrue(hall["ignored"])
+        self.assertEqual(hall["reason"], "no_words")
+
+        ok = stt_worker.transcribe_es_ja(
+            FakeWhisperModel(segments=[FakeSegment("Buenos días")]),
+            vad,
+            audio,
+        )
+        self.assertTrue(ok["ok"])
+        self.assertFalse(ok["ignored"])
+        self.assertEqual(ok["text"], "Buenos días")
+        self.assertEqual(ok["engine"], "faster-whisper")
+
+    def test_stream_session_presets_and_lifecycle(self):
+        sub_s = stt_worker.StreamSession(subtitle_mode=True)
+        self.assertEqual(sub_s.vad_onset, 0.42)
+        self.assertEqual(sub_s.max_samples, SR * 7)
+
+        prac_s = stt_worker.StreamSession(practice_mode=True)
+        self.assertEqual(prac_s.vad_onset, 0.30)
+        self.assertEqual(prac_s.end_silence_ms, 550)
+
+        mic_s = stt_worker.StreamSession()
+        self.assertEqual(mic_s.vad_onset, 0.28)
+        self.assertEqual(mic_s.end_silence_ms, 1250)
+
+        chunk = make_sine(440.0, 4096 / float(SR), amp=0.1)
+        quiet = np.zeros((4096,), dtype=np.float32)
+        wm = FakeWhisperModel(segments=[FakeSegment("Hola Sumikoto")])
+        fw_vad = FakeFwVad()
+
+        # Silence goes to preroll
+        r0 = mic_s.push_chunk(quiet, FakeVadModel(np.array([0.05])), wm, fw_vad, "mixed", [])
+        self.assertEqual(r0["state"], "idle")
+        self.assertFalse(mic_s.in_speech)
+        self.assertEqual(len(mic_s.preroll), 1)
+
+        # Onset switches to in_speech and returns idle
+        r1 = mic_s.push_chunk(chunk, FakeVadModel(np.array([0.85])), wm, fw_vad, "mixed", [])
+        self.assertEqual(r1["state"], "idle")
+        self.assertTrue(mic_s.in_speech)
+
+        # Accumulate past first_peek_samples (12500) -> hearing_words
+        r2 = mic_s.push_chunk(chunk, FakeVadModel(np.array([0.85])), wm, fw_vad, "mixed", [])
+        self.assertEqual(r2["state"], "idle")
+        r3 = mic_s.push_chunk(chunk, FakeVadModel(np.array([0.85])), wm, fw_vad, "mixed", [])
+        self.assertEqual(r3["state"], "hearing_words")
+        self.assertTrue(r3["word_detected"])
+        self.assertEqual(r3["partial_text"], "Hola Sumikoto")
+
+        # Finalize -> final and session reset
+        r4 = mic_s.push_chunk(
+            np.zeros((0,), dtype=np.float32),
+            FakeVadModel(np.array([0.05])),
+            wm,
+            fw_vad,
+            "mixed",
+            [],
+            finalize=True,
+        )
+        self.assertEqual(r4["state"], "final")
+        self.assertTrue(r4["word_detected"])
+        self.assertEqual(r4["text"], "Hola Sumikoto")
+        self.assertFalse(mic_s.in_speech)
+
+    def test_stream_session_blocks_subtitle_echo(self):
+        mic_s = stt_worker.StreamSession()
+        sys_buf = stt_worker.SystemAudioRefBuffer()
+        sys_buf.add_sub_text("こんにちは世界")
+
+        wm = FakeWhisperModel(
+            segments=[FakeSegment("こんにちは世界")],
+            detect_result=("ja", 0.95, [("ja", 0.95), ("es", 0.02)]),
+        )
+        chunk = make_sine(440.0, 0.4, amp=0.1)
+        mic_s.push_chunk(
+            chunk, FakeVadModel(np.array([0.9])), wm, FakeFwVad(), "mixed", [], sys_ref_buf=sys_buf
+        )
+        res = mic_s.push_chunk(
+            np.zeros((0,), dtype=np.float32),
+            FakeVadModel(np.array([0.0])),
+            wm,
+            FakeFwVad(),
+            "mixed",
+            [],
+            finalize=True,
+            sys_ref_buf=sys_buf,
+        )
+        self.assertTrue(res.get("echo_blocked"))
+        self.assertEqual(res["reason"], "video_subtitle_echo")
+        self.assertEqual(res["state"], "idle")
+
+    def test_resolve_bundled_model_dir(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            model_dir = Path(tmpdir) / "small"
+            model_dir.mkdir()
+            with patch.dict(os.environ, {"SUMIKOTO_WHISPER_MODELS_DIR": tmpdir}):
+                self.assertIsNone(stt_worker.resolve_bundled_model_dir("small"))
+                (model_dir / "model.bin").write_bytes(b"ok")
+                self.assertEqual(stt_worker.resolve_bundled_model_dir("small"), str(model_dir))
+                self.assertIsNone(stt_worker.resolve_bundled_model_dir("tiny"))
+
+    def test_handle_direct_request(self):
+        wm = FakeWhisperModel(segments=[FakeSegment("Prueba directa")])
+        vad = FakeFwVad()
+
+        empty = stt_worker.handle_direct_request(wm, vad, {"id": "r1", "audio_b64": ""}, "mixed", [])
+        self.assertEqual(empty["id"], "r1")
+        self.assertEqual(empty["reason"], "empty_audio")
+
+        short = stt_worker.handle_direct_request(
+            wm, vad, {"id": "r2", "audio_b64": base64.b64encode(b"x" * 20).decode("ascii")}, "mixed", []
+        )
+        self.assertEqual(short["id"], "r2")
+        self.assertEqual(short["reason"], "too_short")
+
+        wav_bytes = encode_wav_bytes(make_sine(440.0, 0.5, amp=0.1), framerate=SR, channels=1, sampwidth=2)
+        ok = stt_worker.handle_direct_request(
+            wm,
+            vad,
+            {
+                "id": "r3",
+                "audio_b64": base64.b64encode(wav_bytes).decode("ascii"),
+                "mime_type": "audio/wav",
+            },
+            "mixed",
+            [],
+        )
+        self.assertEqual(ok["id"], "r3")
+        self.assertTrue(ok["ok"])
+        self.assertEqual(ok["text"], "Prueba directa")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,719 @@
+/* ============================================================
+   ESTILO OPCIONAL: PIXEL ART (solo cuando Preferencias -> Pixel Art)
+   ============================================================ */
+.viewport-shell.theme-pixel .kotobako-bg,
+.viewport-shell.theme-pixel .scroll-desk-backdrop,
+.viewport-shell.theme-pixel .book-bg,
+.viewport-shell.theme-pixel .book-desk-backdrop,
+.viewport-shell.theme-pixel .book-sheet-paper-img,
+.viewport-shell.theme-pixel .menu-backdrop-img {
+  image-rendering: pixelated;
+}
+
+.viewport-shell.theme-pixel .sumikoto-logo-word,
+.viewport-shell.theme-pixel .sumie-menu-btn,
+.viewport-shell.theme-pixel .kotobako-ink-title,
+.viewport-shell.theme-pixel .book-chapter-title {
+  font-family: 'Jersey15', 'PixelifySans', 'BarlowSemiCondensed', sans-serif;
+  letter-spacing: 0.08em;
+}
+
+.viewport-shell.theme-pixel .sumie-menu-btn {
+  border-radius: 0;
+  border-width: 2px;
+  border-color: #4d2e17;
+  background: rgba(235, 214, 174, 0.92);
+  box-shadow: 0 3px 0 #3b2212;
+}
+
+.viewport-shell.theme-pixel .sumie-menu-btn.is-primary {
+  background: #8f261d;
+  border-color: #4d140e;
+  color: #fff6e6;
+}
+
+/* ============================================================
+   SUMIKOTO — Polish Overrides (Profile pill, tabs, Preferencias fit, code wrap)
+   ============================================================ */
+.viewport-shell .profile-corner-btn {
+  position: absolute;
+  top: clamp(14px, 2.4cqh, 24px);
+  right: clamp(16px, 2.4cqw, 28px);
+  z-index: 6;
+  width: auto;
+  min-width: 158px;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 11px;
+  padding: 8px 16px 8px 10px;
+  border: 1.5px solid rgba(59, 34, 18, 0.34);
+  border-radius: 7px;
+  background: rgba(248, 240, 224, 0.90);
+  backdrop-filter: blur(4px);
+  color: #2b180c;
+  cursor: pointer;
+  box-shadow: 0 3px 12px rgba(43, 24, 12, 0.12);
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.viewport-shell .profile-corner-btn:hover {
+  transform: translateY(-2px);
+  border-color: #9e2a20;
+  background: rgba(255, 250, 238, 0.98);
+  box-shadow: 0 6px 18px rgba(43, 24, 12, 0.16);
+}
+
+.viewport-shell .profile-corner-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  line-height: 1.2;
+}
+
+.viewport-shell .profile-corner-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #2b180c;
+  white-space: nowrap;
+}
+
+.viewport-shell .profile-corner-stats {
+  font-size: 11.5px;
+  color: #6b472d;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.kotobako-ink-btn.is-header-action.is-mode-active,
+.kotobako-ink-btn.is-header-action.is-mode-active:hover {
+  background: #2b180c;
+  border-color: #2b180c;
+  color: #fbf2dc;
+}
+
+.import-dropzone code {
+  white-space: nowrap;
+}
+
+.book-page-content .book-controls-col {
+  gap: calc(0.42 * var(--bu));
+}
+
+.book-page-content .book-option-card {
+  padding: calc(0.38 * var(--bu)) calc(0.55 * var(--bu));
+  gap: calc(0.28 * var(--bu));
+}
+
+.book-page-content .book-seg-btn {
+  padding: calc(0.26 * var(--bu)) calc(0.42 * var(--bu));
+  font-size: calc(0.84 * var(--bu));
+}
+
+/* Tighten Page 11 (VI Preferencias) slightly more so zero clipping occurs at 1280x720 */
+.book-page-content .book-controls-col {
+  gap: calc(0.28 * var(--bu));
+}
+
+.book-page-content .book-option-card {
+  padding: calc(0.26 * var(--bu)) calc(0.48 * var(--bu));
+  gap: calc(0.2 * var(--bu));
+}
+
+.book-page-content .book-shortcut-link-btn {
+  padding: calc(0.22 * var(--bu)) calc(0.4 * var(--bu));
+  font-size: calc(0.8 * var(--bu));
+}
+
+.book-page-content .book-seg-btn {
+  padding: calc(0.2 * var(--bu)) calc(0.38 * var(--bu));
+  font-size: calc(0.8 * var(--bu));
+}
+
+/* ============================================================
+   SUMIKOTO — Book Safe Padding (Sumi-e), Frameless Window Bar,
+   Clean Profile Badge & Progress Pie Chart
+   ============================================================ */
+
+/* Balanced margins for the clean Japanese Wahon (和本) book keisen borders */
+.viewport-shell.theme-sumie .book-sheet-inner.is-left {
+  padding: calc(3.4 * var(--bu)) calc(2.1 * var(--bu)) calc(3.5 * var(--bu)) calc(3.6 * var(--bu));
+}
+
+.viewport-shell.theme-sumie .book-sheet-inner.is-right {
+  padding: calc(3.4 * var(--bu)) calc(3.6 * var(--bu)) calc(3.5 * var(--bu)) calc(2.1 * var(--bu));
+}
+
+.viewport-shell.theme-sumie .book-page-topbar {
+  gap: calc(0.32 * var(--bu));
+  padding-bottom: calc(0.34 * var(--bu));
+  margin-bottom: calc(0.34 * var(--bu));
+}
+
+.viewport-shell.theme-sumie .book-ink-btn,
+.viewport-shell.theme-sumie .book-tab {
+  height: calc(1.7 * var(--bu));
+  font-size: calc(0.68 * var(--bu));
+  padding: 0 calc(0.4 * var(--bu));
+}
+
+.viewport-shell.theme-sumie .book-page-topbar.is-right .book-tab {
+  font-size: calc(0.64 * var(--bu));
+  padding: 0 calc(0.32 * var(--bu));
+}
+
+.viewport-shell.theme-sumie .book-chapter-head {
+  margin-bottom: calc(0.26 * var(--bu));
+}
+
+.viewport-shell.theme-sumie .book-page-content .book-controls-col {
+  gap: calc(0.24 * var(--bu));
+}
+
+.viewport-shell.theme-sumie .book-page-content .book-option-card {
+  padding: calc(0.22 * var(--bu)) calc(0.42 * var(--bu));
+  gap: calc(0.18 * var(--bu));
+}
+
+.viewport-shell.theme-sumie .book-page-content .book-option-label {
+  font-size: calc(0.76 * var(--bu));
+}
+
+.viewport-shell.theme-sumie .book-page-content .book-seg-btn {
+  padding: calc(0.18 * var(--bu)) calc(0.3 * var(--bu));
+  font-size: calc(0.72 * var(--bu));
+}
+
+.viewport-shell.theme-sumie .book-page-content .book-shortcut-link-btn {
+  padding: calc(0.18 * var(--bu)) calc(0.36 * var(--bu));
+  font-size: calc(0.72 * var(--bu));
+}
+
+/* Frameless custom window bar (only rendered in windowed/floating desktop modes) */
+.custom-window-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.custom-window-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 0 0 8px;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.custom-win-btn {
+  width: 24px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(59, 34, 18, 0.28);
+  border-radius: 3px;
+  background: rgba(248, 240, 224, 0.72);
+  backdrop-filter: blur(4px);
+  color: #2b180c;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.custom-win-btn:hover {
+  background: rgba(255, 250, 238, 0.96);
+  border-color: #2b180c;
+}
+
+.custom-win-btn.is-close:hover {
+  background: #9e2a20;
+  border-color: #6e1a13;
+  color: #fff8ee;
+}
+
+.custom-window-drag-strip {
+  flex: 1;
+  height: 100%;
+  pointer-events: auto;
+  -webkit-app-region: drag;
+}
+
+/* Simplified top-right profile pill (seal + name ONLY) */
+.viewport-shell .profile-corner-btn {
+  min-width: 0;
+  padding: 6px 15px 6px 8px;
+  gap: 10px;
+}
+
+.kotobako-ink-header.is-progress-header {
+  z-index: 20;
+}
+
+.progress-profile-switcher {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.progress-profile-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 7px;
+  border: 1.5px solid rgba(59, 34, 18, 0.34);
+  border-radius: 6px;
+  background: rgba(248, 240, 224, 0.9);
+  color: #2b180c;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+  box-shadow: 0 2px 6px rgba(43, 24, 12, 0.08);
+}
+
+.progress-profile-pill:hover,
+.progress-profile-pill.is-open {
+  transform: translateY(-1px);
+  border-color: #9e2a20;
+  background: rgba(255, 250, 238, 0.98);
+  box-shadow: 0 4px 12px rgba(43, 24, 12, 0.14);
+}
+
+.progress-profile-pill-name {
+  font-size: calc(0.92 * var(--ku));
+  font-weight: 700;
+  color: inherit;
+  line-height: 1.1;
+  white-space: nowrap;
+  max-width: calc(10 * var(--ku));
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.progress-profile-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 196px;
+  max-width: 260px;
+  max-height: 240px;
+  overflow-y: auto;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px;
+  border: 1.5px solid rgba(59, 34, 18, 0.38);
+  border-radius: 8px;
+  background: rgba(251, 245, 232, 0.98);
+  box-shadow: 0 12px 28px rgba(20, 14, 10, 0.24);
+  backdrop-filter: blur(6px);
+}
+
+.progress-profile-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #2b180c;
+  font-size: calc(0.86 * var(--ku));
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.progress-profile-option:hover {
+  background: rgba(158, 42, 32, 0.09);
+  border-color: rgba(158, 42, 32, 0.25);
+}
+
+.progress-profile-option.is-active {
+  background: rgba(158, 42, 32, 0.13);
+  border-color: rgba(158, 42, 32, 0.36);
+  font-weight: 700;
+}
+
+.progress-profile-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progress-profile-option-check {
+  color: #9e2a20;
+  font-weight: 800;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.progress-profile-dropdown-hint {
+  padding: 5px 8px 3px;
+  border-top: 1px solid rgba(59, 34, 18, 0.16);
+  margin-top: 2px;
+  font-size: 11px;
+  color: #6b4c35;
+  text-align: center;
+}
+
+/* ============================================================
+   PROGRESO — Gráfico de Pastel Sólido & Lista SRS
+   ============================================================ */
+.progress-srs-layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: calc(22.2 * var(--ku)) 1fr;
+  gap: calc(1.1 * var(--ku));
+  padding: calc(0.65 * var(--ku)) calc(0.35 * var(--ku)) calc(0.25 * var(--ku));
+  overflow: hidden;
+}
+
+.srs-pie-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(0.4 * var(--ku));
+  padding: calc(0.6 * var(--ku));
+  border: 1.5px solid rgba(77, 49, 27, 0.3);
+  border-radius: 6px;
+  background: rgba(255, 250, 236, 0.56);
+  overflow-y: auto;
+}
+
+.srs-pie-wrap {
+  position: relative;
+  width: calc(11.4 * var(--ku));
+  height: calc(11.4 * var(--ku));
+  flex-shrink: 0;
+}
+
+.srs-pie-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.srs-pie-wedge {
+  transition: opacity 0.14s ease;
+}
+
+.srs-pie-wedge.is-clickable {
+  cursor: pointer;
+}
+
+.srs-pie-wedge.is-clickable:hover {
+  opacity: 0.9;
+}
+
+.srs-pie-value {
+  font-family: 'MPLUS2', system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.srs-legend-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: calc(0.24 * var(--ku));
+}
+
+.srs-legend-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  font-family: 'MPLUS2', system-ui, sans-serif;
+  font-size: calc(0.75 * var(--ku));
+  color: #1c2024;
+  text-align: left;
+}
+
+.srs-legend-item.is-clickable {
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.srs-legend-item.is-clickable:hover {
+  background: rgba(30, 35, 41, 0.06);
+  border-color: rgba(30, 35, 41, 0.16);
+}
+
+.srs-legend-item.is-active {
+  background: rgba(30, 35, 41, 0.1);
+  border-color: rgba(30, 35, 41, 0.28);
+}
+
+.srs-legend-swatch {
+  width: 15px;
+  height: 15px;
+  border: 1.6px solid #16191d;
+  border-radius: 1px;
+  flex-shrink: 0;
+}
+
+.srs-legend-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.srs-legend-item small {
+  color: #525860;
+  font-size: calc(0.66 * var(--ku));
+}
+
+.srs-kana-summary {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(0.32 * var(--ku)) calc(0.55 * var(--ku));
+  border-top: 1px dashed rgba(77, 49, 27, 0.25);
+  border-bottom: 1px dashed rgba(77, 49, 27, 0.25);
+  font-size: calc(0.74 * var(--ku));
+  color: #3f2818;
+}
+
+.srs-launch-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.srs-cap-note {
+  font-size: calc(0.68 * var(--ku));
+  color: #6b492e;
+  text-align: center;
+}
+
+.srs-list-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: calc(0.5 * var(--ku));
+  overflow: hidden;
+}
+
+.srs-filter-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(0.35 * var(--ku));
+  flex-shrink: 0;
+}
+
+.srs-filter-btn {
+  padding: calc(0.28 * var(--ku)) calc(0.65 * var(--ku));
+  border: 1.5px solid #4d311b;
+  border-radius: 3px;
+  background: rgba(255, 250, 236, 0.42);
+  color: #2b180c;
+  font-family: 'MPLUS2', system-ui, sans-serif;
+  font-size: calc(0.74 * var(--ku));
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.srs-filter-btn.is-active {
+  background: #4d311b;
+  color: #f8ecd2;
+}
+
+.srs-word-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.38 * var(--ku));
+  padding-right: 4px;
+}
+
+.srs-word-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: calc(0.42 * var(--ku)) calc(0.62 * var(--ku));
+  border: 1px solid rgba(77, 49, 27, 0.26);
+  border-radius: 4px;
+  background: rgba(255, 251, 240, 0.6);
+}
+
+.srs-word-main {
+  display: flex;
+  align-items: center;
+  gap: calc(0.7 * var(--ku));
+  min-width: 0;
+}
+
+.srs-word-kanji {
+  font-size: calc(1.4 * var(--ku));
+  font-weight: 800;
+  color: #241308;
+  min-width: calc(3.2 * var(--ku));
+}
+
+.srs-word-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.srs-word-text strong {
+  font-size: calc(0.82 * var(--ku));
+  color: #2b180c;
+}
+
+.srs-word-text small {
+  font-size: calc(0.69 * var(--ku));
+  color: #6b492e;
+}
+
+.srs-word-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.srs-status-badge {
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: calc(0.67 * var(--ku));
+  font-weight: 800;
+  color: #fffaf0;
+}
+
+.srs-status-badge.is-mastered { background: #599924; }
+.srs-status-badge.is-learning { background: #b59d22; }
+.srs-status-badge.is-trouble { background: #cf7429; }
+
+.srs-audio-btn {
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(77, 49, 27, 0.3);
+  border-radius: 4px;
+  background: rgba(255, 250, 236, 0.72);
+  color: #2b180c;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+
+.srs-audio-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.srs-audio-btn:hover {
+  border-color: #9e2a20;
+  background: rgba(255, 250, 238, 0.98);
+}
+
+.srs-empty-list {
+  padding: calc(1.4 * var(--ku));
+  border: 1px dashed rgba(77, 49, 27, 0.35);
+  border-radius: 6px;
+  text-align: center;
+  color: #5a3c24;
+  font-size: calc(0.86 * var(--ku));
+  line-height: 1.5;
+}
+
+/* Smooth Sumi-e safe space inside scroll borders */
+.viewport-shell.theme-sumie .kotobako-scroll-safe {
+  width: min(calc(55.5 * var(--ku)), 78cqw);
+  height: min(calc(34.5 * var(--ku)), 71cqh);
+}
+
+.viewport-shell.theme-sumie .kana-scroll-safe {
+  width: min(calc(56.4 * var(--ku)), 80cqw);
+  height: min(calc(36.2 * var(--ku)), 75cqh);
+  padding: calc(0.85 * var(--ku)) calc(0.45 * var(--ku)) calc(0.5 * var(--ku));
+}
+
+/* ============================================================
+   SUMIKOTO — Seamless Edge-to-Edge Backdrops & Synchronized Boxes
+   ============================================================ */
+
+/* Zero blurred darkened vertical seam on any window aspect ratio */
+.book-desk-backdrop,
+.scroll-desk-backdrop {
+  filter: none;
+  transform: none;
+  object-fit: cover;
+}
+
+.kotobako-bg {
+  min-width: 100%;
+  min-height: 100%;
+  object-fit: cover;
+}
+
+/* Exact same prompt card dimensions in Frase (cloze) and Oración completa */
+.kotobako-stage.is-context-only .kotobako-context-card,
+.kotobako-stage.is-sentence-mode .kotobako-context-card,
+.kotobako-context-card.is-full-sentence-prompt {
+  flex: 0 1 auto;
+  width: min(calc(37.5 * var(--ku)), 94%);
+  min-height: calc(8.8 * var(--ku));
+  padding: calc(1.25 * var(--ku)) calc(1.8 * var(--ku));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(0.5 * var(--ku));
+  text-align: center;
+}
+
+.sentence-prompt-kicker {
+  font-size: calc(0.84 * var(--ku));
+}
+
+.sentence-prompt-es {
+  font-size: clamp(15px, calc(1.38 * var(--ku)), 23px);
+  line-height: 1.45;
+}
+
+/* Exact same input box proportions in 1 Palabra, Frase, and Oración completa */
+.kotobako-magic-box,
+.kotobako-magic-box.is-sentence-mode {
+  width: min(calc(33.7 * var(--ku)), 94%);
+  min-height: calc(4.55 * var(--ku));
+  height: auto;
+  padding: calc(0.42 * var(--ku)) 18px;
+}
+
+.kotobako-live-kana.is-sentence-live {
+  font-size: clamp(15px, calc(1.32 * var(--ku)), 22px);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  text-align: center;
+  padding: 2px 6px;
+}
+

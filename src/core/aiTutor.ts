@@ -5,7 +5,8 @@ import type {
   PracticeCard,
   SrsProgressMap,
 } from '../types/app';
-import { normalizeAnnotatedJapanese, parseFuriganaTokens } from './japaneseInput';
+import { normalizeAnnotatedJapanese } from './japaneseInput';
+import { stripAnnotationToKana, stripAnnotationToKanji } from '../shared/japaneseText';
 
 export interface DeckLearningContext {
   mastered: PracticeCard[];
@@ -559,7 +560,7 @@ export function parseAiTutorReply(raw: string): AiTutorStructuredReply {
     .replace(/\*\*\s*(JA|RESP|ES|NOTA|OIDO|PUNTOS|VOZ)\s*\*\*\s*:/gi, '$1:')
     .trim();
   const normalizedLines = cleanText.replace(
-    /(?:\s+|(?<=[。！？!?\.）)」』]))(?=(?:JA|RESP|ES|NOTA|OIDO|PUNTOS|VOZ)\s*:)/gi,
+    /(?:\s+|(?<=[。！？!?.）)」』]))(?=(?:JA|RESP|ES|NOTA|OIDO|PUNTOS|VOZ)\s*:)/gi,
     '\n',
   );
   const fieldRe = /^(JA|RESP|ES|NOTA|OIDO|PUNTOS|VOZ)\s*:\s*(.*)$/i;
@@ -610,15 +611,11 @@ export function parseAiTutorReply(raw: string): AiTutorStructuredReply {
 }
 
 export function annotatedToPlainKanji(annotatedJa: string): string {
-  return parseFuriganaTokens(annotatedJa)
-    .map((t) => t.text)
-    .join('');
+  return stripAnnotationToKanji(annotatedJa);
 }
 
 export function annotatedToPlainKana(annotatedJa: string): string {
-  return parseFuriganaTokens(annotatedJa)
-    .map((t) => t.reading ?? t.text)
-    .join('');
+  return stripAnnotationToKana(annotatedJa);
 }
 
 export function getAnnotatedDisplayText(

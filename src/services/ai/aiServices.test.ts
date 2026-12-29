@@ -1,0 +1,282 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AiConfig, AiProviderId } from '../../types/app';
+import {
+  AI_PROVIDER_PRESETS,
+  computeAiTurnCostUsd,
+  detectProviderFromApiKey,
+  estimateJapaneseMixTokens,
+  formatDurationSec,
+  formatTokenCount,
+  formatUsdCost,
+  formatWebSearchContextBlock,
+  getAiProviderAdapter,
+  getCatalogModelQuota,
+  isAiConfigReady,
+  loadCachedDynamicGlosses,
+  parseSubtitleContextWords,
+  parseSubtitleRefinerOutput,
+  registerAiProviderAdapter,
+  resetAiProviderRegistry,
+  saveCachedDynamicGlosses,
+  shouldRunWebSearchForTurn,
+  testAiConnection,
+  callAiTutorModel,
+  callAiTutorModelStream,
+  wrapPcm16ToWavDataUrl,
+  type AiProviderAdapter,
+} from './index';
+
+function makeConfig(overrides: Partial<AiConfig> = {}): AiConfig {
+  return {
+    provider: 'gemini',
+    baseUrl: AI_PROVIDER_PRESETS.gemini.baseUrl,
+    apiKey: '',
+    model: 'gemini-2.5-flash',
+    scriptDisplay: 'furigana',
+    languageMode: 'mixed',
+    sttQuality: 'fast',
+    voiceProvider: 'native',
+    voiceName: 'Kore',
+    speechRate: 1,
+    kokoroUrl: 'http://127.0.0.1:8880',
+    thinkingLevel: 'low',
+    autoTeachUnknown: true,
+    callHandsFree: false,
+    noiseSuppression: true,
+    autoSpeakChat: false,
+    webSearchEnabled: false,
+    targetResponseWords: 80,
+    ...overrides,
+  };
+}
+
+describe('presets', () => {
+  it('detects provider from known API key prefixes', () => {
+    expect(detectProviderFromApiKey('sk-or-v1-abc')).toBe('openrouter');
+    expect(detectProviderFromApiKey('AIzaSyTest')).toBe('gemini');
+    expect(detectProviderFromApiKey('sk-ant-api03')).toBe('anthropic');
+    expect(detectProviderFromApiKey('gsk_12345')).toBe('groq');
+    expect(detectProviderFromApiKey('xai-123')).toBe('xai');
+    expect(detectProviderFromApiKey('sk-proj-abc')).toBe('openai');
+    expect(detectProviderFromApiKey('   ')).toBeNull();
+    expect(detectProviderFromApiKey('unknown-prefix')).toBeNull();
+  });
+
+  it('validates readiness based on whether provider requires an API key', () => {
+    expect(isAiConfigReady(makeConfig({ provider: 'gemini', apiKey: '' }))).toBe(false);
+    expect(isAiConfigReady(makeConfig({ provider: 'gemini', apiKey: 'AIzaTest' }))).toBe(true);
+    expect(
+      isAiConfigReady(
+        makeConfig({
+          provider: 'ollama',
+          baseUrl: 'http://127.0.0.1:11434',
+          model: 'qwen2.5:7b',
+          apiKey: '',
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isAiConfigReady(
+        makeConfig({
+          provider: 'ollama',
+          baseUrl: 'http://127.0.0.1:11434',
+          model: '   ',
+          apiKey: '',
+        }),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('registry', () => {
+  afterEach(() => {
+    resetAiProviderRegistry();
+  });
+
+  it('maps all 11 providers to the expected default protocol adapter', () => {
+    const expected: Record<AiProviderId, string> = {
+      gemini: 'gemini',
+      anthropic: 'anthropic',
+      ollama: 'ollama',
+      openai: 'openai_compatible',
+      openrouter: 'openai_compatible',
+      groq: 'openai_compatible',
+      deepseek: 'openai_compatible',
+      xai: 'openai_compatible',
+      mistral: 'openai_compatible',
+      lmstudio: 'openai_compatible',
+      custom: 'openai_compatible',
+    };
+    for (const [provider, protocol] of Object.entries(expected)) {
+      expect(getAiProviderAdapter(provider as AiProviderId).protocol).toBe(protocol);
+    }
+  });
+
+  it('rejects calls and returns ok:false for testAiConnection when API key is missing', async () => {
+    const cfg = makeConfig({ provider: 'openai', apiKey: '  ' });
+    await expect(
+      callAiTutorModel(cfg, { systemPrompt: 'sys', messages: [{ role: 'user', text: 'hola' }] }),
+    ).rejects.toThrow(/API Key para OpenAI/);
+
+    await expect(
+      callAiTutorModelStream(
+        cfg,
+        { systemPrompt: 'sys', messages: [{ role: 'user', text: 'hola' }] },
+        { onToken: () => {} },
+      ),
+    ).rejects.toThrow(/API Key para OpenAI/);
+
+    const testRes = await testAiConnection(cfg);
+    expect(testRes.ok).toBe(false);
+    expect(testRes.message).toMatch(/OpenAI/);
+  });
+
+  it('supports registering a custom adapter and resetting the registry', async () => {
+    const fakeAdapter: AiProviderAdapter = {
+      protocol: 'openai_compatible',
+      callTutor: vi.fn().mockResolvedValue('mock-reply'),
+      streamTutor: vi.fn().mockImplementation(async (_cfg, _params, cbs) => {
+        cbs.onToken('hi', 'hi');
+        return 'hi';
+      }),
+      testConnection: vi.fn().mockResolvedValue({ ok: true, message: 'ok', models: ['m1'] }),
+    };
+    registerAiProviderAdapter('gemini', fakeAdapter);
+    const cfg = makeConfig({ provider: 'gemini', apiKey: 'AIza123' });
+
+    expect(
+      await callAiTutorModel(cfg, { systemPrompt: 's', messages: [{ role: 'user', text: 'u' }] }),
+    ).toBe('mock-reply');
+    expect(await testAiConnection(cfg)).toEqual({ ok: true, message: 'ok', models: ['m1'] });
+
+    resetAiProviderRegistry();
+    expect(getAiProviderAdapter('gemini').protocol).toBe('gemini');
+  });
+});
+
+describe('pricingQuota', () => {
+  it('estimates tokens and formats counts, durations, and USD costs', () => {
+    expect(estimateJapaneseMixTokens('')).toBe(0);
+    expect(estimateJapaneseMixTokens('こんにちは')).toBe(4);
+    expect(formatTokenCount(950)).toBe('950');
+    expect(formatTokenCount(2500)).toBe('2.5k');
+    expect(formatTokenCount(2_500_000)).toBe('2.50M');
+    expect(formatDurationSec(4200)).toBe('4.2 s');
+    expect(formatDurationSec(65000)).toBe('1m 5s');
+    expect(formatUsdCost(0)).toBe('$0.00');
+    expect(formatUsdCost(0.00001)).toBe('<$0.0001');
+    expect(formatUsdCost(0.0023)).toBe('$0.0023');
+    expect(formatUsdCost(0.123)).toBe('$0.123');
+    expect(formatUsdCost(1.5)).toBe('$1.50');
+  });
+
+  it('computes turn cost using catalog quotas or provider-reported cost', () => {
+    const localQuota = getCatalogModelQuota('ollama', 'qwen2.5:7b');
+    expect(localQuota.isLocal).toBe(true);
+    expect(computeAiTurnCostUsd(localQuota, 1000, 500)).toBe(0);
+
+    const openAiQuota = getCatalogModelQuota('openai', 'gpt-4o-mini');
+    expect(computeAiTurnCostUsd(openAiQuota, 1_000_000, 1_000_000)).toBeCloseTo(0.75);
+    expect(computeAiTurnCostUsd(openAiQuota, 100, 100, 0.042)).toBeCloseTo(0.042);
+  });
+});
+
+describe('subtitleVision', () => {
+  it('parses Japanese context words and strips thinking/code fences', () => {
+    const raw = '<think>hmm</think>\n```\nCTX: 時間, 繰り返し, 時間, englishOnly, アニメ\n```';
+    expect(parseSubtitleContextWords(raw)).toEqual(['時間', '繰り返し', 'アニメ']);
+  });
+
+  it('parses refined subtitles, discards silence, and strips repeated previous prefixes', () => {
+    const refined = parseSubtitleRefinerOutput(
+      'JA: 今日はいい天気だ\nCTX: 天気, 今日',
+      'きょうはいいてんきだ',
+    );
+    expect(refined).toEqual({
+      refinedJa: '今日はいい天気だ',
+      contextWords: ['天気', '今日'],
+      changed: true,
+    });
+
+    const silence = parseSubtitleRefinerOutput('JA: SILENCIO\nCTX: 音楽', 'あー');
+    expect(silence.discard).toBe(true);
+    expect(silence.refinedJa).toBe('');
+
+    const deduped = parseSubtitleRefinerOutput('JA: こんにちは、元気ですか？', '元気ですか？', [
+      'こんにちは',
+    ]);
+    expect(deduped.refinedJa).toBe('元気ですか？');
+  });
+});
+
+describe('webSearch', () => {
+  it('filters trivial greetings and detects queries needing web search', () => {
+    expect(shouldRunWebSearchForTurn('hola!')).toEqual({ shouldSearch: false, query: '' });
+    expect(shouldRunWebSearchForTurn('こんにちは')).toEqual({ shouldSearch: false, query: '' });
+    const q = shouldRunWebSearchForTurn('por favor busca qué es el kanji 時間');
+    expect(q.shouldSearch).toBe(true);
+    expect(q.query).toContain('kanji 時間');
+  });
+
+  it('formats web search context blocks cleanly', () => {
+    expect(formatWebSearchContextBlock('test', [])).toBe('');
+    const block = formatWebSearchContextBlock('JLPT', [
+      {
+        title: 'JLPT Official',
+        url: 'https://www.jlpt.jp',
+        domain: 'jlpt.jp',
+        snippet: 'Examen oficial',
+      },
+    ]);
+    expect(block).toContain('[1] JLPT Official (jlpt.jp): Examen oficial');
+    expect(block).toContain('«JLPT»');
+  });
+});
+
+describe('ttsClient', () => {
+  it('wraps PCM16 base64 into a valid RIFF/WAVE data URL with expected header and size', () => {
+    const pcm = new Uint8Array([0x01, 0x02, 0x03, 0x04]);
+    const pcmBase64 = btoa(String.fromCharCode(...pcm));
+    const url = wrapPcm16ToWavDataUrl(pcmBase64, 24000);
+    expect(url.startsWith('data:audio/wav;base64,')).toBe(true);
+
+    const binary = atob(url.replace('data:audio/wav;base64,', ''));
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    const view = new DataView(bytes.buffer);
+    const ascii = (start: number, len: number) =>
+      String.fromCharCode(...bytes.slice(start, start + len));
+
+    expect(bytes.length).toBe(44 + pcm.length);
+    expect(ascii(0, 4)).toBe('RIFF');
+    expect(view.getUint32(4, true)).toBe(36 + pcm.length);
+    expect(ascii(8, 4)).toBe('WAVE');
+    expect(ascii(12, 4)).toBe('fmt ');
+    expect(view.getUint32(24, true)).toBe(24000);
+    expect(ascii(36, 4)).toBe('data');
+    expect(view.getUint32(40, true)).toBe(pcm.length);
+    expect(Array.from(bytes.slice(44))).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('wordGlossClient cache', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('round-trips valid dynamic glosses and ignores malformed entries', () => {
+    saveCachedDynamicGlosses({
+      水: { reading: 'みず', meaningEs: 'agua' },
+      ねこ: { meaningEs: 'gato' },
+    });
+    expect(loadCachedDynamicGlosses()).toEqual({
+      水: { reading: 'みず', meaningEs: 'agua' },
+      ねこ: { meaningEs: 'gato' },
+    });
+
+    window.localStorage.setItem(
+      'sumikoto_dynamic_gloss_v1',
+      JSON.stringify({ ok: { meaningEs: 'bien' }, bad: { meaningEs: '' }, num: 42 }),
+    );
+    expect(loadCachedDynamicGlosses()).toEqual({ ok: { meaningEs: 'bien' } });
+  });
+});

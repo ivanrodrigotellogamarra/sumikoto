@@ -1,0 +1,8 @@
+dist
+release
+coverage
+node_modules
+package-lock.json
+public
+electron/stt_worker.py
+src/styles/theme.css
