@@ -145,8 +145,14 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
 
   const segments = useMemo(() => computeProgressPieSegments(stats), [stats]);
 
-  const pctTotal =
-    stats.totalPoolSize > 0 ? Math.round((stats.learnedTotal / stats.totalPoolSize) * 100) : 0;
+  const pctTotalLabel = (() => {
+    if (stats.totalPoolSize <= 0 || stats.learnedTotal <= 0) return '0%';
+    if (stats.learnedTotal >= stats.totalPoolSize) return '100%';
+    const pctExact = (stats.learnedTotal / stats.totalPoolSize) * 100;
+    if (pctExact < 1) return '<1%';
+    if (pctExact > 99) return '99%';
+    return `${Math.round(pctExact)}%`;
+  })();
 
   const kanaAvgAccuracy = useMemo(() => {
     if (kanaHistory.sessions.length === 0) return null;
@@ -188,7 +194,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
             <h2 className="kotobako-ink-title">PROGRESO</h2>
             <div className="kotobako-ink-meta">
               <span>
-                {stats.learnedTotal} / {stats.totalPoolSize} tarjetas vistas ({pctTotal}%)
+                {stats.learnedTotal} / {stats.totalPoolSize} tarjetas vistas ({pctTotalLabel})
               </span>
               <span>·</span>
               <span>Repaso SRS: {timeSrsSummary.dueCount}</span>

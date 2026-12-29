@@ -14,13 +14,15 @@
 }
 
 .is-kanji-body {
+  align-items: flex-start;
   justify-content: center;
-  padding-top: calc(0.25 * var(--ku));
+  padding: calc(0.25 * var(--ku)) 0 calc(0.65 * var(--ku));
 }
 
 .kanji-studio-layout {
   width: 100%;
   max-width: 920px;
+  margin: auto 0;
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
   align-items: center;
@@ -212,8 +214,8 @@
 
 .kanji-canvas-frame {
   position: relative;
-  width: 298px;
-  height: 298px;
+  width: clamp(232px, calc(16.2 * var(--ku)), 286px);
+  height: clamp(232px, calc(16.2 * var(--ku)), 286px);
   border: 2.2px solid #1e242b;
   border-radius: 3px;
   background: #fdf9f0;
@@ -281,6 +283,8 @@
 .kanji-pad-hint {
   font-size: calc(0.72 * var(--ku));
   font-weight: 600;
+  line-height: 1.4;
+  padding-bottom: 4px;
   color: rgba(28, 32, 36, 0.62);
 }
 

@@ -355,6 +355,39 @@
   gap: calc(1.25 * var(--ku));
 }
 
+.kana-tablet-prompt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(0.75 * var(--ku));
+  margin-bottom: calc(0.15 * var(--ku));
+}
+
+.kana-tablet-romaji {
+  font-size: calc(2.15 * var(--ku));
+  font-weight: 800;
+  line-height: 1.1;
+  color: #241308;
+  letter-spacing: 0.02em;
+}
+
+.kana-detected-banner {
+  padding: calc(0.28 * var(--ku)) calc(0.85 * var(--ku));
+  border-radius: 999px;
+  border: 1px solid rgba(158, 42, 32, 0.35);
+  background: rgba(158, 42, 32, 0.08);
+  color: #7d1d15;
+  font-size: calc(0.84 * var(--ku));
+  font-weight: 700;
+  text-align: center;
+}
+
+.kana-tablet-pad-host {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
 .kana-tape-stage {
   position: relative;
   width: 100%;

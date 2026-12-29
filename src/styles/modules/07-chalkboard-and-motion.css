@@ -652,7 +652,9 @@
 }
 
 .viewport-shell.theme-sumie .book-tab.is-active,
-.viewport-shell.theme-sumie .book-seg-btn.is-active {
+.viewport-shell.theme-sumie .book-tab.is-active:hover,
+.viewport-shell.theme-sumie .book-seg-btn.is-active,
+.viewport-shell.theme-sumie .book-seg-btn.is-active:hover {
   background: #1e242b;
   border-color: #14181d;
   color: #f7f2e7;

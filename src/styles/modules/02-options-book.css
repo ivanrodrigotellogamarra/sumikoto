@@ -164,7 +164,7 @@
   letter-spacing: 0.02em;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
 }
 
 .book-tab:hover {
@@ -172,7 +172,8 @@
   border-color: #261409;
 }
 
-.book-tab.is-active {
+.book-tab.is-active,
+.book-tab.is-active:hover {
   background: #4d311b;
   border-color: #261409;
   color: #f8ecd2;

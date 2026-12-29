@@ -206,6 +206,18 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           <strong className="profile-corner-name">
             {activeProfile ? activeProfile.name : 'Perfil'}
           </strong>
+          <svg
+            className="profile-corner-chevron"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
         </button>
 
         {menuProfileMenuOpen ? (
@@ -277,6 +289,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         <div className="footer-right">
           <SumiSelect
             className="footer-theme-select"
+            menuClassName="footer-theme-menu"
             value={options.visualTheme}
             ariaLabel="Estilo visual"
             title="Cambiar estilo visual"

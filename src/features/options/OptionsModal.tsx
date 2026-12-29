@@ -30,6 +30,9 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
   const bookBg = isPixel
     ? './assets/pixel/bg_options_book.png'
     : './assets/sumie/bg_book_sumie.png';
+  const bookDeskBackdrop = isPixel
+    ? './assets/pixel/bg_options_book.png'
+    : './assets/sumie/bg_menu_sumie.png';
   const pageLeftImg = isPixel
     ? './assets/pixel/book_page_left.png'
     : './assets/sumie/book_page_left_sumie.png';
@@ -222,7 +225,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
       aria-modal="true"
       aria-label="Libro de Opciones de SUMIKOTO"
     >
-      <img src={bookBg} alt="" className="book-desk-backdrop" draggable={false} />
+      <img src={bookDeskBackdrop} alt="" className="book-desk-backdrop" draggable={false} />
       <img src={bookBg} alt="" className="book-bg" draggable={false} />
 
       <div className="book-paper-stage">
