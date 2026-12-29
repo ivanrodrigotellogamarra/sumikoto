@@ -130,6 +130,29 @@ describe('buildOnDemandProgressContext', () => {
     expect(byJa).toContain('火(ひ)="fuego" → REPASO SRS (mastered)');
     expect(byJa).toContain('山(やま)="montaña" → DESCONOCIDA (aún no vista)');
   });
+
+  it('ignores kana substring false positives inside casual Japanese greetings', () => {
+    const cardsWithSubstrings = [
+      ...cards,
+      makeCard(4, { kanji: '様', kana: 'よう', meaningEs: 'manera/modo/aspecto' }),
+      makeCard(5, { kanji: '今', kana: 'いま', meaningEs: 'ahora' }),
+      makeCard(6, { kanji: 'るん', kana: 'るん', meaningEs: 'falso' }),
+    ];
+    expect(buildOnDemandProgressContext('おはようございます。', cardsWithSubstrings, srsMap)).toBe(
+      '',
+    );
+    expect(buildOnDemandProgressContext('分かれるんだね。', cardsWithSubstrings, srsMap)).toBe('');
+
+    const progressWithGreeting = buildOnDemandProgressContext(
+      '¿cómo va mi progreso? おはようございます。',
+      cardsWithSubstrings,
+      srsMap,
+    );
+    expect(progressWithGreeting).toContain('ESTADO REAL ACTUAL DEL PERFIL');
+    expect(progressWithGreeting).not.toContain('Palabras mencionadas:');
+    expect(progressWithGreeting).not.toContain('様(よう)="manera/modo/aspecto"');
+    expect(progressWithGreeting).not.toContain('今(いま)="ahora"');
+  });
 });
 
 describe('buildTutorSystemPrompt', () => {

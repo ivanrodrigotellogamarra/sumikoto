@@ -88,8 +88,47 @@ function formatCardListForPrompt(
     .join(', ');
 }
 
+const isHiragana = (ch: string | undefined): boolean => Boolean(ch && /[\u3041-\u3096ー]/.test(ch));
+const isKatakana = (ch: string | undefined): boolean => Boolean(ch && /[\u30a1-\u30faー]/.test(ch));
+
+function isSafeKanaBoundary(text: string, start: number, len: number, needle: string): boolean {
+  const prev = start > 0 ? text[start - 1] : undefined;
+  const next = start + len < text.length ? text[start + len] : undefined;
+  const needleIsKata = /[\u30a1-\u30fa]/.test(needle) && !/[\u3041-\u3096]/.test(needle);
+  if (needleIsKata) {
+    return !isKatakana(prev) && !isKatakana(next);
+  }
+  if (isHiragana(prev)) return false;
+  if (!next || !isHiragana(next)) return true;
+  const tail = text.slice(start + len);
+  // Permitir únicamente partículas sueltas seguidas de límite claro (evita よう/いま dentro de おはようございます)
+  if (
+    /^[はがをにでとへものかよね](?:$|[\s、。！？!?「」『』（）(),.\u4e00-\u9faf\u30a1-\u30fa])/.test(
+      tail,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function hasSafeKanaMatch(text: string, needle: string): boolean {
+  if (!needle) return false;
+  let from = 0;
+  while (from < text.length) {
+    const idx = text.indexOf(needle, from);
+    if (idx < 0) return false;
+    if (isSafeKanaBoundary(text, idx, needle.length, needle)) return true;
+    from = idx + 1;
+  }
+  return false;
+}
+
 const PROGRESS_QUERY_RE =
   /\b(en proceso|aprendiendo|no s[eé]|desconocid\w*|dif[ií]cil\w*|dominad\w*|progreso|mazo|cu[aá]ntas? palabras|qu[eé] palabras|cu[aá]les palabras|me s[eé]|repas[oa] srs|nivel\s*\d|bloque)\b/i;
+
+const WORD_STATUS_QUERY_RE =
+  /\b(palabra|significa|estado de|conozco|s[eé]|sab[eé]\w*|estudi[eéa]\w*|vist[ao]s?|aprend[iío]\w*|domin[eo]\w*|dif[ií]cil\w*|mazo|nivel|srs|repas[oa]\w*|progreso|cu[aá]nt\w*|lista|c[oó]mo se dice)\b/i;
 
 /**
  * Inyección dinámica bajo demanda: si el usuario pregunta explícitamente por su progreso
@@ -102,15 +141,27 @@ export function buildOnDemandProgressContext(
 ): string {
   const trimmed = userText.trim();
   if (!trimmed) return '';
-  const asksProgress = PROGRESS_QUERY_RE.test(trimmed);
-
-  // Detectar si pregunta por alguna palabra concreta del mazo
   const low = trimmed.toLowerCase();
+  const asksProgress = PROGRESS_QUERY_RE.test(trimmed);
+  const asksWordStatus = WORD_STATUS_QUERY_RE.test(low);
+
+  if (!asksProgress && !asksWordStatus) return '';
+
+  // Detectar si pregunta por alguna palabra concreta del mazo (con límite seguro para kana)
   const specificMatches = cards
     .filter((c) => {
       const k = c.kanji.trim();
       const ka = c.kana.trim();
-      return (k.length >= 1 && trimmed.includes(k)) || (ka.length >= 2 && trimmed.includes(ka));
+      const kHasKanji = /[\u4e00-\u9faf々]/.test(k);
+      const kanjiHit =
+        k.length >= 1 &&
+        (kHasKanji
+          ? trimmed.includes(k)
+          : k.length <= 3
+            ? hasSafeKanaMatch(trimmed, k)
+            : trimmed.includes(k));
+      const kanaHit = ka.length >= 2 && hasSafeKanaMatch(trimmed, ka);
+      return kanjiHit || kanaHit;
     })
     .slice(0, 8);
 
@@ -155,19 +206,29 @@ export function buildOnDemandProgressContext(
 
   if (asksProgress) {
     if (trouble.length > 0) {
-      lines.push(`• Difíciles (${trouble.length}): ${formatCardListForPrompt(trouble, 30, srsMap)}`);
+      lines.push(
+        `• Difíciles (${trouble.length}): ${formatCardListForPrompt(trouble, 30, srsMap)}`,
+      );
     }
     if (learning.length > 0) {
-      lines.push(`• En proceso (${learning.length}): ${formatCardListForPrompt(learning, 60, srsMap)}`);
+      lines.push(
+        `• En proceso (${learning.length}): ${formatCardListForPrompt(learning, 60, srsMap)}`,
+      );
     }
     if (timeSrs.length > 0) {
-      lines.push(`• En Repaso SRS por tiempo (${timeSrs.length}): ${formatCardListForPrompt(timeSrs, 40, srsMap)}`);
+      lines.push(
+        `• En Repaso SRS por tiempo (${timeSrs.length}): ${formatCardListForPrompt(timeSrs, 40, srsMap)}`,
+      );
     }
     if (mastered.length > 0) {
-      lines.push(`• Dominadas (${mastered.length}): ${formatCardListForPrompt(mastered, 40, srsMap)}`);
+      lines.push(
+        `• Dominadas (${mastered.length}): ${formatCardListForPrompt(mastered, 40, srsMap)}`,
+      );
     }
     if (unknown.length > 0) {
-      lines.push(`• Próximas desconocidas (mostrando hasta 40 de ${unknown.length}): ${formatCardListForPrompt(unknown, 40)}`);
+      lines.push(
+        `• Próximas desconocidas (mostrando hasta 40 de ${unknown.length}): ${formatCardListForPrompt(unknown, 40)}`,
+      );
     }
   }
 
@@ -184,7 +245,9 @@ export function buildOnDemandProgressContext(
     lines.push(`• Palabras mencionadas: ${det.join(' | ')}`);
   }
 
-  lines.push('Responde estrictamente con estos datos reales del perfil sin inventar estados.');
+  lines.push(
+    'Usa estos datos reales del perfil SOLO para responder lo que preguntó el usuario, sin mencionar estadísticas ni palabras del mazo que no pidió y sin inventar estados.',
+  );
   return lines.join('\n');
 }
 
@@ -211,20 +274,19 @@ export function buildTutorSystemPrompt(params: {
           ? 'NIVEL DE PROFUNDIDAD (ULTRA): Analiza con máxima precisión y ofrece una respuesta clara, completa y bien fundamentada (2–4 frases).'
           : 'NIVEL DE PROFUNDIDAD (ULTRA): Razona a fondo, verifica cada dato y entrega una explicación completa, clara y estructurada con matices útiles.'
       : thinkingLevel === 'high'
-      ? interactionKind === 'reading'
-        ? 'NIVEL DE PROFUNDIDAD (ALTO): Crea una lectura más rica, coherente y natural (5–6 frases) con explicaciones precisas.'
-        : interactionKind === 'call'
-          ? 'NIVEL DE PROFUNDIDAD (ALTO): Reflexiona con precisión antes de contestar y entrega una respuesta muy cuidada y natural (2 frases claras).'
-          : 'NIVEL DE PROFUNDIDAD (ALTO): Analiza con cuidado el mensaje del usuario, corrige o explica matices útiles con precisión y responde en japonés muy natural y bien estructurado (2–4 frases si el tema lo amerita).'
-      : thinkingLevel === 'medium'
         ? interactionKind === 'reading'
-          ? 'NIVEL DE PROFUNDIDAD (MEDIO): Cuida la coherencia de la historia y añade notas útiles y claras.'
+          ? 'NIVEL DE PROFUNDIDAD (ALTO): Crea una lectura más rica, coherente y natural (5–6 frases) con explicaciones precisas.'
           : interactionKind === 'call'
-            ? 'NIVEL DE PROFUNDIDAD (MEDIO): Cuida bien la gramática y naturalidad en 1–2 frases claras.'
-            : 'NIVEL DE PROFUNDIDAD (MEDIO): Piensa brevemente en la gramática y matices antes de responder; ofrece una respuesta natural y bien cuidada (2–3 frases si aporta valor).'
-        : '';
-  const knownCount =
-    context.mastered.length + context.learning.length + context.trouble.length;
+            ? 'NIVEL DE PROFUNDIDAD (ALTO): Reflexiona con precisión antes de contestar y entrega una respuesta muy cuidada y natural (2 frases claras).'
+            : 'NIVEL DE PROFUNDIDAD (ALTO): Analiza con cuidado el mensaje del usuario, corrige o explica matices útiles con precisión y responde en japonés muy natural y bien estructurado (2–4 frases si el tema lo amerita).'
+        : thinkingLevel === 'medium'
+          ? interactionKind === 'reading'
+            ? 'NIVEL DE PROFUNDIDAD (MEDIO): Cuida la coherencia de la historia y añade notas útiles y claras.'
+            : interactionKind === 'call'
+              ? 'NIVEL DE PROFUNDIDAD (MEDIO): Cuida bien la gramática y naturalidad en 1–2 frases claras.'
+              : 'NIVEL DE PROFUNDIDAD (MEDIO): Piensa brevemente en la gramática y matices antes de responder; ofrece una respuesta natural y bien cuidada (2–3 frases si aporta valor).'
+          : '';
+  const knownCount = context.mastered.length + context.learning.length + context.trouble.length;
   const includeUnknown = autoTeachUnknown || knownCount < 15;
 
   const langRule =
@@ -291,8 +353,7 @@ export function buildTutorSystemPrompt(params: {
         : 'TAREA: Responde en 1–2 frases cortas y naturales en japonés con su traducción breve en español.';
 
   if (languageMode === 'es_only') {
-    const esTask =
-      'TAREA: Responde en 1–2 frases cortas y naturales 100 % en español.';
+    const esTask = 'TAREA: Responde en 1–2 frases cortas y naturales 100 % en español.';
     return [
       `REGLA ABSOLUTA DE IDIOMA: Estás en modo FULL ESPAÑOL en SUMIKOTO (mazo «${deckName}»).`,
       'Responde SIEMPRE 100 % en ESPAÑOL natural y claro. PROHIBIDO responder en japonés (no saludes ni redactes frases en japonés; solo cita alguna palabra japonesa si el usuario te pregunta explícitamente cómo se dice algo en japonés o sobre su mazo).',
@@ -300,7 +361,7 @@ export function buildTutorSystemPrompt(params: {
       cameraRule,
       screenRule,
       totalSummaryLine,
-      'Si el usuario pregunta por su progreso o palabras específicas del mazo, usa únicamente los datos reales proporcionados en el mensaje.',
+      'NO menciones estadísticas ni palabras del mazo a menos que el usuario te pregunte explícitamente por ellas; si pregunta, usa únicamente los datos reales proporcionados.',
       depthInstruction,
       esTask,
       'FORMATO EXACTO (texto plano, 100 % en español, SIN JSON, SIN markdown, empieza SIEMPRE por RESP:):',
@@ -532,9 +593,8 @@ export function parseAiTutorReply(raw: string): AiTutorStructuredReply {
               : undefined,
           readingSentences: Array.isArray(obj.readingSentences)
             ? obj.readingSentences
-                .filter(
-                  (s): s is AiReadingSentence =>
-                    Boolean(s && typeof s.annotatedJa === 'string' && s.annotatedJa.trim()),
+                .filter((s): s is AiReadingSentence =>
+                  Boolean(s && typeof s.annotatedJa === 'string' && s.annotatedJa.trim()),
                 )
                 .map((s) => ({
                   annotatedJa: normalizeAnnotatedJapanese(s.annotatedJa.trim()),
@@ -618,13 +678,8 @@ export function annotatedToPlainKana(annotatedJa: string): string {
   return stripAnnotationToKana(annotatedJa);
 }
 
-export function getAnnotatedDisplayText(
-  annotatedJa: string,
-  mode: AiScriptDisplay,
-): string {
-  return mode === 'kana'
-    ? annotatedToPlainKana(annotatedJa)
-    : annotatedToPlainKanji(annotatedJa);
+export function getAnnotatedDisplayText(annotatedJa: string, mode: AiScriptDisplay): string {
+  return mode === 'kana' ? annotatedToPlainKana(annotatedJa) : annotatedToPlainKanji(annotatedJa);
 }
 
 export function scanDeckWordsInText(
@@ -647,25 +702,6 @@ export function scanDeckWordsInText(
   const seenIds = new Set<string>();
   const matchedCards: PracticeCard[] = [];
   const newlyDiscoveredIds: string[] = [];
-
-  const isHiragana = (ch: string | undefined) => Boolean(ch && /[\u3041-\u3096ー]/.test(ch));
-  const isKatakana = (ch: string | undefined) => Boolean(ch && /[\u30a1-\u30faー]/.test(ch));
-  const isSafeKanaBoundary = (text: string, start: number, len: number, needle: string): boolean => {
-    const prev = start > 0 ? text[start - 1] : undefined;
-    const next = start + len < text.length ? text[start + len] : undefined;
-    const needleIsKata = /[\u30a1-\u30fa]/.test(needle) && !/[\u3041-\u3096]/.test(needle);
-    if (needleIsKata) {
-      return !isKatakana(prev) && !isKatakana(next);
-    }
-    if (isHiragana(prev)) return false;
-    if (!next || !isHiragana(next)) return true;
-    const tail = text.slice(start + len);
-    // Permitir únicamente partículas sueltas seguidas de límite claro (evita よう/いま dentro de おはようございます)
-    if (/^[はがをにでとへものかよね](?:$|[\s、。！？!?「」『』（）(),.\u4e00-\u9faf\u30a1-\u30fa])/.test(tail)) {
-      return true;
-    }
-    return false;
-  };
 
   const markRangeIfUncovered = (
     text: string,
@@ -698,7 +734,9 @@ export function scanDeckWordsInText(
     const kHasKanji = /[\u4e00-\u9faf々]/.test(k);
 
     // Coincidencia primaria por kanji/texto exacto (con límite de palabra si es puro kana)
-    let hit = k.length > 0 && markRangeIfUncovered(plainKanji, k, coveredKanji, !kHasKanji && k.length <= 3);
+    let hit =
+      k.length > 0 &&
+      markRangeIfUncovered(plainKanji, k, coveredKanji, !kHasKanji && k.length <= 3);
 
     // Si no coincidió por kanji, probar kana con límite de palabra para evitar falsos positivos
     // como `よう` o `いま` dentro de `おはようございます`
