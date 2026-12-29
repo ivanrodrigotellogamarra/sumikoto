@@ -89,18 +89,23 @@ app.whenReady().then(() => {
     ses.setPermissionRequestHandler((webContents, permission, callback) => {
       const url = webContents?.getURL?.() || '';
       const isMedia =
-        permission === 'media' || permission === 'audioCapture' || permission === 'videoCapture';
+        permission === 'media' ||
+        permission === 'audioCapture' ||
+        permission === 'videoCapture' ||
+        permission === 'display-capture';
       callback(isMedia && isTrustedLocalUrl(url));
     });
     ses.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
-      const origin = requestingOrigin || webContents?.getURL?.() || '';
-      return permission === 'media' && isTrustedLocalUrl(origin);
+      const trusted =
+        isTrustedLocalUrl(requestingOrigin) || isTrustedLocalUrl(webContents?.getURL?.() || '');
+      return (permission === 'media' || permission === 'display-capture') && trusted;
     });
     if (typeof ses.setDisplayMediaRequestHandler === 'function') {
       ses.setDisplayMediaRequestHandler(
         async (request, callback) => {
-          const origin = request.securityOrigin || request.frame?.url || '';
-          if (!isTrustedLocalUrl(origin)) {
+          const frameUrl = request.frame?.url || '';
+          const secOrigin = request.securityOrigin || '';
+          if (!isTrustedLocalUrl(frameUrl) && !isTrustedLocalUrl(secOrigin)) {
             callback({});
             return;
           }

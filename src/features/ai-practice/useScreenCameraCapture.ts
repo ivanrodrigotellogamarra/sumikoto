@@ -260,7 +260,7 @@ export function useScreenCameraCapture({
     );
   }, []);
 
-  const showScreenNotice = useCallback((msg: string) => {
+  const showScreenNotice = useCallback((msg: string, ms = 6000) => {
     setCallScreenNotice(msg);
     if (screenNoticeTimerRef.current !== null) {
       window.clearTimeout(screenNoticeTimerRef.current);
@@ -268,7 +268,7 @@ export function useScreenCameraCapture({
     screenNoticeTimerRef.current = window.setTimeout(() => {
       screenNoticeTimerRef.current = null;
       setCallScreenNotice('');
-    }, 6000);
+    }, ms);
   }, []);
 
   const cancelScreenObservation = useCallback(() => {
@@ -481,6 +481,7 @@ export function useScreenCameraCapture({
         screenStreamRef.current.getTracks().forEach((t) => t.stop());
         screenStreamRef.current = null;
       }
+      const isDesktop = Boolean(typeof window !== 'undefined' && window.sumikotoAPI?.isDesktop);
       try {
         if (typeof window !== 'undefined' && window.sumikotoAPI?.listScreenSources) {
           try {
@@ -512,7 +513,7 @@ export function useScreenCameraCapture({
           });
         } catch (err) {
           const name = err instanceof Error ? err.name : '';
-          if (name === 'AbortError' || name === 'NotAllowedError') {
+          if (!isDesktop && (name === 'AbortError' || name === 'NotAllowedError')) {
             throw err;
           }
           stream = await navigator.mediaDevices.getDisplayMedia({
@@ -559,6 +560,19 @@ export function useScreenCameraCapture({
         }
       } catch (err) {
         if (seq !== screenAttemptSeqRef.current) return;
+        if (isDesktop && window.sumikotoAPI?.canSilentSystemLoopback) {
+          const hasScreenPerm = await window.sumikotoAPI
+            .canSilentSystemLoopback()
+            .catch(() => true);
+          if (seq !== screenAttemptSeqRef.current) return;
+          if (!hasScreenPerm) {
+            showScreenNotice(
+              'Falta permiso de Grabación de pantalla en macOS: actívalo en Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla y reinicia SUMIKOTO.',
+              9500,
+            );
+            return;
+          }
+        }
         const name = err instanceof Error ? err.name : '';
         if (name === 'AbortError' || name === 'NotAllowedError') {
           showScreenNotice('Transmisión de pantalla cancelada.');

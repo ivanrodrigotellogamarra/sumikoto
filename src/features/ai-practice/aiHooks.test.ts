@@ -268,4 +268,63 @@ describe('useScreenCameraCapture', () => {
     });
     expect(result.current.screenObsActive).toBe(false);
   });
+
+  it('shows macOS screen recording permission guidance when desktop capture is denied', async () => {
+    const quota = getCatalogModelQuota(DEFAULT_AI_CONFIG.provider, DEFAULT_AI_CONFIG.model);
+    const prevApi = window.sumikotoAPI;
+    const prevMedia = navigator.mediaDevices;
+    const canSilentSystemLoopback = vi.fn(async () => false);
+    const getDisplayMedia = vi.fn(async () => {
+      const err = new Error('Permission denied');
+      err.name = 'NotAllowedError';
+      throw err;
+    });
+
+    Object.defineProperty(window, 'sumikotoAPI', {
+      configurable: true,
+      value: { isDesktop: true, canSilentSystemLoopback },
+    });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getDisplayMedia },
+    });
+
+    try {
+      const { result } = renderHook(() =>
+        useScreenCameraCapture({
+          subTab: 'call',
+          hasAnyCallMessages: false,
+          callPhase: 'idle',
+          aiConfigRef: makeRef<AiConfig>({ ...DEFAULT_AI_CONFIG }),
+          modelQuotaRef: makeRef<AiModelQuotaInfo>(quota),
+          callActiveRef: makeRef(true),
+          callMicLiveRef: makeRef(true),
+          localSttFallbackRef: makeRef(false),
+          sessionPromptRef: makeRef(null),
+          callScreenSubsOnRef: makeRef(false),
+          stopSystemEchoRefCapture: vi.fn(),
+          startSystemEchoRefCapture: vi.fn(async () => {}),
+          stopScreenAudioCapture: vi.fn(),
+          startScreenAudioCapture: vi.fn(),
+          resetSubtitlesOnScreenStop: vi.fn(),
+          flashCallNotice: vi.fn(),
+          onCallPhaseChange: vi.fn(),
+          onSendObservationTurn: vi.fn(async () => {}),
+        }),
+      );
+
+      act(() => {
+        result.current.toggleCallScreenShare();
+      });
+
+      await waitFor(() => {
+        expect(result.current.callScreenNotice).toContain('Grabación de pantalla en macOS');
+      });
+      expect(getDisplayMedia).toHaveBeenCalledTimes(2);
+      expect(canSilentSystemLoopback).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window, 'sumikotoAPI', { configurable: true, value: prevApi });
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: prevMedia });
+    }
+  });
 });
