@@ -1175,7 +1175,7 @@
 .subhist-modal {
   width: min(980px, 95vw);
   height: min(640px, 88vh);
-  border-radius: 12px;
+  border-radius: 14px;
   border: 1.5px solid rgba(77, 49, 27, 0.34);
   background: #f8f1e2;
   color: #241308;
@@ -1190,7 +1190,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 13px 18px;
+  padding: 15px 20px;
   border-bottom: 1px solid rgba(77, 49, 27, 0.18);
   background: rgba(242, 231, 208, 0.72);
 }
@@ -1204,6 +1204,74 @@
 .subhist-head small {
   font-size: 11.5px;
   color: #6b4b32;
+}
+
+/* Botones autónomos de Historial de Subtítulos y Mazo generado (independientes de --ku/.kotobako-screen) */
+.subhist-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(77, 49, 27, 0.28);
+  background: rgba(255, 252, 245, 0.9);
+  color: #2b180c;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.12s ease,
+    box-shadow 0.15s ease;
+}
+
+.subhist-btn:hover:not(:disabled) {
+  background: #fffdf8;
+  border-color: rgba(77, 49, 27, 0.48);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(43, 24, 12, 0.1);
+}
+
+.subhist-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.subhist-btn:focus-visible {
+  outline: 2px solid #b63226;
+  outline-offset: 2px;
+}
+
+.subhist-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.subhist-btn.is-primary {
+  height: 34px;
+  padding: 0 16px;
+  border-color: rgba(122, 22, 15, 0.7);
+  background: linear-gradient(180deg, #b63226 0%, #962218 100%);
+  color: #fffaf2;
+  box-shadow: 0 3px 10px rgba(158, 42, 32, 0.24);
+}
+
+.subhist-btn.is-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #c63b2f 0%, #a5281d 100%);
+  border-color: rgba(100, 16, 10, 0.85);
+  box-shadow: 0 5px 14px rgba(158, 42, 32, 0.34);
+}
+
+.subhist-btn.is-close:hover:not(:disabled) {
+  background: rgba(158, 42, 32, 0.12);
+  border-color: rgba(158, 42, 32, 0.48);
+  color: #8b1e15;
 }
 
 .subhist-body {
@@ -1264,15 +1332,19 @@
 }
 
 .subhist-del-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
   border: none;
   background: transparent;
   color: #7d5c43;
   font-size: 15px;
   cursor: pointer;
   flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
 .subhist-del-btn:hover {
@@ -1329,14 +1401,20 @@
 }
 
 .subhist-search-input {
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
   border: 1px solid rgba(77, 49, 27, 0.28);
   background: rgba(255, 252, 245, 0.92);
   color: #241308;
-  font-size: 12.2px;
+  font-size: 12.5px;
   outline: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.subhist-search-input:focus {
+  border-color: rgba(158, 42, 32, 0.55);
+  box-shadow: 0 0 0 2px rgba(158, 42, 32, 0.12);
 }
 
 .subhist-gen-bar {
@@ -1345,8 +1423,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 9px 12px;
-  border-radius: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
   border: 1px solid rgba(77, 49, 27, 0.2);
   background: rgba(255, 251, 242, 0.72);
 }
@@ -1360,15 +1438,22 @@
 .subhist-check {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 7px;
+  font-size: 12.2px;
   font-weight: 600;
   cursor: pointer;
 }
 
+.subhist-check input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  accent-color: #a1251b;
+  cursor: pointer;
+}
+
 .subhist-error {
-  padding: 8px 12px;
-  border-radius: 6px;
+  padding: 9px 12px;
+  border-radius: 8px;
   background: rgba(158, 42, 32, 0.12);
   color: #8c231a;
   font-size: 12.2px;
@@ -1378,16 +1463,16 @@
 .subhist-lines-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .subhist-line-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 8px 11px;
-  border-radius: 8px;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
   border: 1px solid rgba(77, 49, 27, 0.15);
   background: rgba(255, 252, 246, 0.8);
 }
@@ -1483,14 +1568,22 @@
 }
 
 .subdeck-mini-btn {
+  height: 30px;
   border: 1px solid rgba(77, 49, 27, 0.26);
   background: transparent;
   color: #4d311b;
-  border-radius: 6px;
-  padding: 4px 9px;
-  font-size: 11.2px;
+  border-radius: 8px;
+  padding: 0 11px;
+  font-family: inherit;
+  font-size: 11.6px;
   font-weight: 700;
   cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.subdeck-mini-btn:hover {
+  background: rgba(77, 49, 27, 0.08);
+  border-color: rgba(77, 49, 27, 0.42);
 }
 
 .subdeck-excluded-pill {
@@ -1620,15 +1713,20 @@
 /* Adaptación de temas oscuros/sakura/índigo para subtítulos y mazos */
 .viewport-shell.theme-dark .subhist-modal,
 .viewport-shell.theme-dark .subdeck-card {
-  background: #141922;
-  border-color: var(--dk-border-strong);
-  color: var(--dk-text);
+  background: #141923;
+  border-color: rgba(242, 238, 229, 0.16);
+  color: #f0ece4;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.62);
+}
+
+.viewport-shell.theme-dark .subhist-sessions-col {
+  border-right-color: rgba(242, 238, 229, 0.1);
 }
 
 .viewport-shell.theme-dark .subhist-head,
 .viewport-shell.theme-dark .subhist-gen-bar {
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(242, 238, 229, 0.12);
 }
 
 .viewport-shell.theme-dark .subhist-head small,
@@ -1643,6 +1741,51 @@
   color: var(--dk-muted);
 }
 
+.viewport-shell.theme-dark .subhist-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(242, 238, 229, 0.22);
+  color: #f2eee5;
+}
+
+.viewport-shell.theme-dark .subhist-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(242, 238, 229, 0.38);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
+.viewport-shell.theme-dark .subhist-btn.is-close:hover:not(:disabled) {
+  background: rgba(201, 61, 48, 0.24);
+  border-color: rgba(224, 92, 78, 0.65);
+  color: #ffd9d4;
+}
+
+.viewport-shell.theme-dark .subhist-btn.is-primary {
+  background: linear-gradient(180deg, #d84b3e 0%, #b53226 100%);
+  border-color: rgba(244, 128, 114, 0.45);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(201, 61, 48, 0.34);
+}
+
+.viewport-shell.theme-dark .subhist-btn.is-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #e55b4e 0%, #c63b2f 100%);
+  border-color: rgba(250, 152, 140, 0.62);
+  box-shadow: 0 6px 18px rgba(201, 61, 48, 0.42);
+}
+
+.viewport-shell.theme-dark .subhist-del-btn {
+  color: #a9b2c0;
+}
+
+.viewport-shell.theme-dark .subhist-del-btn:hover {
+  background: rgba(201, 61, 48, 0.2);
+  color: #ff9c92;
+}
+
+.viewport-shell.theme-dark .subhist-title-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
 .viewport-shell.theme-dark .subhist-session-item,
 .viewport-shell.theme-dark .subhist-line-row,
 .viewport-shell.theme-dark .subdeck-card-row {
@@ -1652,8 +1795,8 @@
 
 .viewport-shell.theme-dark .subhist-session-item.is-active,
 .viewport-shell.theme-dark .subdeck-card-row.is-checked {
-  border-color: rgba(196, 67, 54, 0.65);
-  background: rgba(196, 67, 54, 0.16);
+  border-color: rgba(216, 75, 62, 0.65);
+  background: rgba(201, 61, 48, 0.16);
 }
 
 .viewport-shell.theme-dark .subhist-search-input,
@@ -1663,9 +1806,66 @@
   color: var(--dk-text);
 }
 
+.viewport-shell.theme-dark .subhist-search-input::placeholder {
+  color: #8892a2;
+}
+
+.viewport-shell.theme-dark .subhist-search-input:focus {
+  border-color: rgba(224, 92, 78, 0.65);
+  box-shadow: 0 0 0 2px rgba(216, 75, 62, 0.18);
+}
+
+.viewport-shell.theme-dark .subhist-check input[type='checkbox'] {
+  accent-color: #d84b3e;
+}
+
+.viewport-shell.theme-dark .subhist-refined-badge {
+  background: rgba(110, 198, 226, 0.18);
+  color: #9adcf2;
+}
+
+.viewport-shell.theme-dark .subhist-error {
+  background: rgba(201, 61, 48, 0.18);
+  border: 1px solid rgba(224, 92, 78, 0.4);
+  color: #ffb4ac;
+}
+
+.viewport-shell.theme-dark .subhist-line-row .srs-audio-btn {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(242, 238, 229, 0.22);
+  color: #eef2f8;
+}
+
+.viewport-shell.theme-dark .subhist-line-row .srs-audio-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(242, 238, 229, 0.4);
+  color: #ffffff;
+}
+
 .viewport-shell.theme-dark .subdeck-mini-btn {
-  border-color: var(--dk-border-strong);
-  color: var(--dk-text);
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(242, 238, 229, 0.22);
+  color: #f0ece4;
+}
+
+.viewport-shell.theme-dark .subdeck-mini-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(242, 238, 229, 0.36);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .subdeck-badge {
+  background: rgba(201, 61, 48, 0.22);
+  color: #ffb3aa;
+}
+
+.viewport-shell.theme-dark .subdeck-cat {
+  background: rgba(255, 255, 255, 0.08);
+  color: #c5cedb;
+}
+
+.viewport-shell.theme-dark .subdeck-saved-tag {
+  color: #9be28d;
 }
 
 .viewport-shell.theme-dark .subdeck-excluded-pill {
@@ -1679,8 +1879,8 @@
 
 .viewport-shell.theme-indigo-night .subhist-modal,
 .viewport-shell.theme-indigo-night .subdeck-card {
-  background: #121a2e;
-  border-color: rgba(154, 180, 230, 0.3);
+  background: #10182b;
+  border-color: rgba(164, 192, 240, 0.24);
   color: #eef3ff;
 }
 
@@ -1689,19 +1889,31 @@
 .viewport-shell.theme-indigo-night .subhist-line-row,
 .viewport-shell.theme-indigo-night .subdeck-card-row {
   background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(154, 180, 230, 0.2);
+  border-color: rgba(164, 192, 240, 0.2);
+}
+
+.viewport-shell.theme-indigo-night .subhist-btn {
+  background: rgba(164, 192, 240, 0.1);
+  border-color: rgba(164, 192, 240, 0.28);
+  color: #eef3ff;
+}
+
+.viewport-shell.theme-indigo-night .subhist-btn:hover:not(:disabled) {
+  background: rgba(164, 192, 240, 0.18);
+  border-color: rgba(164, 192, 240, 0.44);
+  color: #ffffff;
 }
 
 .viewport-shell.theme-indigo-night .subhist-search-input,
 .viewport-shell.theme-indigo-night .subdeck-name-input {
   background: rgba(12, 18, 34, 0.9);
-  border-color: rgba(154, 180, 230, 0.3);
+  border-color: rgba(164, 192, 240, 0.28);
   color: #eef3ff;
 }
 
 .viewport-shell.theme-sakura-warm .subhist-modal,
 .viewport-shell.theme-sakura-warm .subdeck-card {
-  background: #fff7f9;
+  background: #fff8fa;
   border-color: rgba(142, 39, 71, 0.28);
   color: #3a1d28;
 }
@@ -1710,6 +1922,21 @@
 .viewport-shell.theme-sakura-warm .subhist-gen-bar {
   background: rgba(246, 224, 232, 0.65);
   border-color: rgba(142, 39, 71, 0.18);
+}
+
+.viewport-shell.theme-sakura-warm .subhist-btn {
+  border-color: rgba(142, 39, 71, 0.28);
+  color: #3a1d28;
+}
+
+.viewport-shell.theme-sakura-warm .subhist-btn.is-primary {
+  background: linear-gradient(180deg, #b83355 0%, #962240 100%);
+  border-color: rgba(120, 22, 48, 0.6);
+  color: #fff8fa;
+}
+
+.viewport-shell.theme-sakura-warm .subhist-check input[type='checkbox'] {
+  accent-color: #a82848;
 }
 
 .viewport-shell.theme-sakura-warm .subdeck-badge {
@@ -1723,6 +1950,14 @@
   border: 2px solid #3b2212;
   background: #f5e6c8;
   box-shadow: 0 5px 0 #3b2212;
+}
+
+.viewport-shell.theme-pixel .subhist-btn,
+.viewport-shell.theme-pixel .subhist-search-input,
+.viewport-shell.theme-pixel .subdeck-mini-btn {
+  border-radius: 4px;
+  border: 2px solid #3b2212;
+  box-shadow: 0 2px 0 #3b2212;
 }
 
 /* ============================================================

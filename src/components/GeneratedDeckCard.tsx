@@ -182,7 +182,7 @@ export const GeneratedDeckCard: React.FC<GeneratedDeckCardProps> = ({
           ) : null}
           <button
             type="button"
-            className="kotobako-ink-btn is-mini"
+            className="subhist-btn"
             disabled={!onSaveDeck || selectedCount === 0 || saving}
             onClick={() => void handleSave(false)}
           >
@@ -191,7 +191,7 @@ export const GeneratedDeckCard: React.FC<GeneratedDeckCardProps> = ({
           {onPracticeDeck ? (
             <button
               type="button"
-              className="kotobako-ink-btn is-mini is-primary-ink"
+              className="subhist-btn is-primary"
               disabled={!onSaveDeck || selectedCount === 0 || saving}
               onClick={() => void handleSave(true)}
             >

@@ -641,9 +641,31 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         self.assertIsNone(wm_music.last_transcribe_kwargs["initial_prompt"])
 
     def test_stream_session_presets_and_lifecycle(self):
+        self.assertEqual(
+            stt_worker.QUALITY_TO_MODEL,
+            {"fast": "base", "medium": "small", "deep": "medium"},
+        )
+        no_pre = stt_worker.prepare_clean_speech_audio(
+            make_sine(1000.0, 0.5, amp=0.12), SR, apply_preemphasis=False
+        )
+        self.assertEqual(no_pre.dtype, np.float32)
+        self.assertLessEqual(float(np.max(np.abs(no_pre))), 1.0)
+
+        wm_ja_in_es = FakeWhisperModel(
+            segments=[FakeSegment("こんにちは")],
+            detect_result=("ja", 0.35, [("ja", 0.35), ("es", 0.08)]),
+        )
+        stt_worker.transcribe_es_ja(
+            wm_ja_in_es,
+            FakeFwVad(),
+            make_sine(440.0, 0.6, amp=0.1),
+            hint_lang="es_only",
+        )
+        self.assertEqual(wm_ja_in_es.last_transcribe_kwargs["language"], "ja")
+
         sub_s = stt_worker.StreamSession(subtitle_mode=True)
-        self.assertEqual(sub_s.vad_onset, 0.54)
-        self.assertEqual(sub_s.vad_hold, 0.36)
+        self.assertEqual(sub_s.vad_onset, 0.50)
+        self.assertEqual(sub_s.vad_hold, 0.32)
         self.assertEqual(sub_s.max_samples, SR * 7)
 
         prac_s = stt_worker.StreamSession(practice_mode=True)

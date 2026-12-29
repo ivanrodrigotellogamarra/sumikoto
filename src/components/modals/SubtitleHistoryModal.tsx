@@ -205,7 +205,7 @@ export const SubtitleHistoryModal: React.FC<SubtitleHistoryModalProps> = ({
           </div>
           <button
             type="button"
-            className="kotobako-ink-btn is-mini"
+            className="subhist-btn is-close"
             onClick={() => {
               soundEngine.playCancel();
               onClose();
@@ -286,7 +286,7 @@ export const SubtitleHistoryModal: React.FC<SubtitleHistoryModalProps> = ({
                         onChange={(e) => setTitleDraft(e.target.value)}
                         autoFocus
                       />
-                      <button type="submit" className="kotobako-ink-btn is-mini is-primary-ink">
+                      <button type="submit" className="subhist-btn is-primary">
                         OK
                       </button>
                     </form>
@@ -315,7 +315,7 @@ export const SubtitleHistoryModal: React.FC<SubtitleHistoryModalProps> = ({
                     />
                     <button
                       type="button"
-                      className="kotobako-ink-btn is-mini"
+                      className="subhist-btn"
                       onClick={() => void handleCopyAll()}
                     >
                       {copiedAll ? 'Copiado ✓' : 'Copiar todo'}
@@ -346,7 +346,7 @@ export const SubtitleHistoryModal: React.FC<SubtitleHistoryModalProps> = ({
                   {isAiConfigReady(aiConfig) ? (
                     <button
                       type="button"
-                      className="kotobako-ink-btn is-mini is-primary-ink"
+                      className="subhist-btn is-primary"
                       disabled={generating || activeSession.lines.length === 0}
                       onClick={() => void handleGenerateDeck()}
                     >
@@ -355,7 +355,7 @@ export const SubtitleHistoryModal: React.FC<SubtitleHistoryModalProps> = ({
                   ) : (
                     <button
                       type="button"
-                      className="kotobako-ink-btn is-mini"
+                      className="subhist-btn"
                       onClick={onOpenConnectAi}
                     >
                       Conectar IA primero

@@ -348,9 +348,9 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
             >
               {(
                 [
-                  ['fast', 'Oído: Ráp', 'Whisper tiny · más rápido'],
-                  ['medium', 'Med', 'Whisper base · equilibrado'],
-                  ['deep', 'Prof', 'Whisper small · más preciso en ES/JA con tu mazo'],
+                  ['fast', 'Oído: Ráp', 'Whisper base · ligero'],
+                  ['medium', 'Med', 'Whisper small · recomendado para japonés (alta claridad)'],
+                  ['deep', 'Prof', 'Whisper medium · máxima precisión (más pesado)'],
                 ] as [AiSttQuality, string, string][]
               ).map(([q, label, tip]) => (
                 <button

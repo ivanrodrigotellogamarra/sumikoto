@@ -540,9 +540,9 @@ export const AiSetupWizard: React.FC<AiSetupWizardProps> = ({
               ariaLabel="Precisión del oído (Whisper local)"
               value={draftConfig.sttQuality}
               options={[
-                { value: 'fast', label: 'Rápido (tiny · más veloz)' },
-                { value: 'medium', label: 'Medio (base · equilibrado)' },
-                { value: 'deep', label: 'Profundo (small · máxima claridad)' },
+                { value: 'fast', label: 'Rápido (base · ligero)' },
+                { value: 'medium', label: 'Medio (small · recomendado para japonés)' },
+                { value: 'deep', label: 'Profundo (medium · máxima precisión)' },
               ]}
               onChange={(val) =>
                 onDraftConfigChange((prev) => ({

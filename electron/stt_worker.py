@@ -2,9 +2,9 @@
 """
 SUMIKOTO — Worker local persistente de voz con Silero VAD ONNX + faster-whisper.
 - Soporta 3 niveles de precisión en caliente (cmd: "set_config"):
-    fast   -> tiny  (39M)
-    medium -> base  (74M)
-    deep   -> small (244M, por defecto)
+    fast   -> base   (74M)
+    medium -> small  (244M, recomendado para japonés)
+    deep   -> medium (769M)
 - Recibe las palabras prioritarias del mazo activo para guiar a Whisper (initial_prompt).
 - Ignora ruido de fondo, música, golpes e idiomas distintos de español o japonés.
 - Aprovecha los hilos de CPU (hasta 8) y evita la doble resta espectral que suaviza consonantes.
@@ -16,6 +16,7 @@ import gc
 import io
 import json
 import os
+import platform
 import re
 import sys
 import tempfile
@@ -32,12 +33,15 @@ except Exception:
     pass
 
 SAMPLE_RATE = 16000
-CPU_THREADS = min(8, max(2, os.cpu_count() or 4))
+if sys.platform == "darwin" and platform.machine().lower() in ("arm64", "aarch64"):
+    CPU_THREADS = min(4, max(2, (os.cpu_count() or 4) // 2))
+else:
+    CPU_THREADS = min(8, max(2, os.cpu_count() or 4))
 
 QUALITY_TO_MODEL = {
-    "fast": "tiny",
-    "medium": "base",
-    "deep": "small",
+    "fast": "base",
+    "medium": "small",
+    "deep": "medium",
 }
 
 
@@ -347,6 +351,7 @@ def prepare_clean_speech_audio(
     audio: np.ndarray,
     sr: int = SAMPLE_RATE,
     max_agc_gain: float = 8.0,
+    apply_preemphasis: bool = True,
 ) -> np.ndarray:
     """
     Limpieza inteligente para voz lejana, baja o entrecortada:
@@ -369,8 +374,8 @@ def prepare_clean_speech_audio(
     hp[mid_mask] = 0.5 * (1.0 - np.cos(np.pi * (freqs[mid_mask] - 55.0) / 30.0))
     y = np.fft.irfft(np.fft.rfft(x) * hp, n=x.size).astype(np.float32)
 
-    # Pre-énfasis ligero para mejorar nitidez de consonantes a distancia
-    if y.size > 1:
+    # Pre-énfasis ligero para mejorar nitidez de consonantes a distancia (solo micrófono)
+    if apply_preemphasis and y.size > 1:
         y_pre = np.empty_like(y)
         y_pre[0] = y[0]
         y_pre[1:] = y[1:] - np.float32(0.25) * y[:-1]
@@ -578,14 +583,19 @@ def transcribe_es_ja(
             "ms": int((time.perf_counter() - t0) * 1000),
         }
 
-    cleaned_audio = prepare_clean_speech_audio(audio_f32, SAMPLE_RATE, max_agc_gain=max_agc_gain)
+    cleaned_audio = prepare_clean_speech_audio(
+        audio_f32,
+        SAMPLE_RATE,
+        max_agc_gain=max_agc_gain,
+        apply_preemphasis=(force_lang != "ja"),
+    )
 
     if force_lang == "ja":
         vad_opts = fw_vad.VadOptions(
-            threshold=0.50,
-            min_speech_duration_ms=180,
-            min_silence_duration_ms=320,
-            speech_pad_ms=220,
+            threshold=0.44,
+            min_speech_duration_ms=130,
+            min_silence_duration_ms=300,
+            speech_pad_ms=260,
         )
     else:
         vad_opts = fw_vad.VadOptions(
@@ -656,9 +666,9 @@ def transcribe_es_ja(
 
         # Sesgo suave según el modo activo sin impedir hablar en el otro idioma
         if hint_lang == "es_only":
-            chosen = "ja" if (p_ja >= 0.42 and p_ja > p_es) else "es"
+            chosen = "ja" if (p_ja >= 0.25 and p_ja > p_es * 1.15) else "es"
         elif hint_lang == "jp_only":
-            chosen = "es" if (p_es >= 0.42 and p_es > p_ja) else "ja"
+            chosen = "es" if (p_es >= 0.25 and p_es > p_ja * 1.15) else "ja"
         else:
             if abs(p_es - p_ja) < 0.04:
                 chosen = "es"
@@ -703,11 +713,11 @@ def transcribe_es_ja(
         speech_audio,
         language=chosen,
         initial_prompt=initial_prompt,
-        beam_size=1 if is_peek else 4,
+        beam_size=1 if is_peek else 3,
         best_of=1,
-        temperature=0.0 if is_peek else [0.0, 0.2],
-        repetition_penalty=1.15,
-        no_repeat_ngram_size=3,
+        temperature=0.0,
+        repetition_penalty=1.08,
+        no_repeat_ngram_size=4,
         without_timestamps=True,
         vad_filter=False,
         no_speech_threshold=0.55 if force_lang == "ja" else 0.76,
@@ -1063,12 +1073,12 @@ class StreamSession:
         self.confirmed_preview = ""
         self.confirmed_lang = ""
         if subtitle_mode:
-            self.vad_onset = 0.54
-            self.vad_hold = 0.36
+            self.vad_onset = 0.50
+            self.vad_hold = 0.32
             self.end_silence_ms = 650
             self.max_samples = SAMPLE_RATE * 7
-            self.first_peek_samples = 11000
-            self.peek_interval = 9500
+            self.first_peek_samples = 14000
+            self.peek_interval = 14000
         elif practice_mode:
             self.preroll = deque(maxlen=3)
             self.vad_onset = 0.30
@@ -1393,16 +1403,16 @@ def boot_models():
     from faster_whisper import vad as fw_vad
 
     vad_model = fw_vad.get_vad_model()
-    # Arranca con "base" (Medio) si está en caché (excelente equilibrio ~0.8 s + alta precisión),
-    # luego "small" (Profundo) o "tiny" (Rápido).
-    for quality, model_name in (("medium", "base"), ("deep", "small"), ("fast", "tiny")):
+    # Arranca con "small" (Medio) si está en caché (alta precisión en japonés y español),
+    # luego "base" (Rápido) o "medium" (Profundo).
+    for quality, model_name in (("medium", "small"), ("fast", "base"), ("deep", "medium")):
         try:
             wm = load_whisper_model(model_name, allow_download=False)
             return wm, fw_vad, vad_model, quality, model_name
         except Exception:
             continue
-    wm = load_whisper_model("tiny", allow_download=True)
-    return wm, fw_vad, vad_model, "fast", "tiny"
+    wm = load_whisper_model("small", allow_download=True)
+    return wm, fw_vad, vad_model, "medium", "small"
 
 
 def handle_direct_request(wm, fw_vad, req, default_hint: str, default_deck_words):
@@ -1491,9 +1501,9 @@ def main():
         "practice": StreamSession(subtitle_mode=False, practice_mode=True),
     }
     sys_ref_buf = SystemAudioRefBuffer()
-    sessions["mic"].peek_interval = 12000 if active_quality == "deep" else 8500
-    sessions["screen_sub"].peek_interval = 13500 if active_quality == "deep" else 10000
-    sessions["practice"].peek_interval = 8500 if active_quality == "deep" else 7000
+    sessions["mic"].peek_interval = 12000 if active_quality in ("medium", "deep") else 8500
+    sessions["screen_sub"].peek_interval = 16000 if active_quality in ("medium", "deep") else 11000
+    sessions["practice"].peek_interval = 9000 if active_quality in ("medium", "deep") else 7000
 
     emit({
         "type": "ready",
@@ -1540,9 +1550,9 @@ def main():
                     gc.collect()
                     config["quality"] = req_quality
                     config["model"] = target_model
-                    sessions["mic"].peek_interval = 12000 if req_quality == "deep" else 8500
-                    sessions["screen_sub"].peek_interval = 13500 if req_quality == "deep" else 10000
-                    sessions["practice"].peek_interval = 8500 if req_quality == "deep" else 7000
+                    sessions["mic"].peek_interval = 12000 if req_quality in ("medium", "deep") else 8500
+                    sessions["screen_sub"].peek_interval = 16000 if req_quality in ("medium", "deep") else 11000
+                    sessions["practice"].peek_interval = 9000 if req_quality in ("medium", "deep") else 7000
                 except Exception as exc:
                     emit({
                         "id": req_id,

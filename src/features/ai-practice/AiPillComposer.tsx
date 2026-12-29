@@ -365,9 +365,9 @@ export const AiPillComposer: React.FC<AiPillComposerProps> = ({
 
                 {(
                   [
-                    ['fast', 'Oído: Rápido (tiny)'],
-                    ['medium', 'Oído: Medio (base)'],
-                    ['deep', 'Oído: Profundo (small)'],
+                    ['fast', 'Oído: Rápido (base)'],
+                    ['medium', 'Oído: Medio (small · JP)'],
+                    ['deep', 'Oído: Profundo (medium)'],
                   ] as [AiSttQuality, string][]
                 ).map(([q, label]) => (
                   <button

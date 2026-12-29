@@ -140,7 +140,7 @@ describe('GeneratedDeckCard', () => {
     const { container } = render(
       <GeneratedDeckCard parsed={PARSED_DECK} onSaveDeck={failingSave} />,
     );
-    const buttons = container.querySelectorAll('button.kotobako-ink-btn');
+    const buttons = container.querySelectorAll('button.subhist-btn');
     fireEvent.click(buttons[0]);
     await waitFor(() => {
       expect(screen.getByText('Fallo de disco')).toBeInTheDocument();

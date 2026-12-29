@@ -608,7 +608,7 @@ export function useLiveSubtitles({
           }
           if (screenPcmAccumRef.current.length >= TARGET_CHUNK) {
             const slice = Int16Array.from(screenPcmAccumRef.current.splice(0, TARGET_CHUNK));
-            if (screenPcmQueueRef.current.length < 12) {
+            if (screenPcmQueueRef.current.length < 32) {
               screenPcmQueueRef.current.push(slice);
             }
             void drainScreenPcm();
