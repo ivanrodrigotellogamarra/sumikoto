@@ -147,6 +147,32 @@ ANIME_EXPRESSIVE_RE = re.compile(
 )
 
 NON_JA_GARBAGE_RE = re.compile(r"[\u0400-\u04ff\uac00-\ud7af\u0e00-\u0e7f\u0600-\u06ff]")
+PROMPT_LIST_SPLIT_RE = re.compile(r"[、,，・\s]+")
+
+
+def is_prompt_word_list_hallucination(text: str, prompt_words=None) -> bool:
+    """Detecta listas de palabras separadas por comas/espacios (fuga de initial_prompt en música)."""
+    if not text:
+        return False
+    s = str(text).strip()
+    if not s:
+        return False
+    tokens = [t for t in PROMPT_LIST_SPLIT_RE.split(s.strip("、,，・。！？!? ")) if t]
+    if len(tokens) < 3:
+        return False
+    prompt_set = {str(w).strip() for w in (prompt_words or []) if str(w).strip()}
+    if prompt_set:
+        matches = sum(1 for t in tokens if t in prompt_set)
+        if matches >= max(3, int(len(tokens) * 0.6)) or (len(tokens) == 3 and matches == 3):
+            return True
+    if (
+        len(tokens) >= 4
+        and max(len(t) for t in tokens) <= 4
+        and (sum(len(t) for t in tokens) / float(len(tokens))) <= 2.5
+        and not s.rstrip().endswith(("。", "！", "？", "!", "?"))
+    ):
+        return True
+    return False
 
 
 def is_likely_music_audio(audio_f32: np.ndarray, sr: int = SAMPLE_RATE) -> bool:
@@ -166,15 +192,20 @@ def is_likely_music_audio(audio_f32: np.ndarray, sr: int = SAMPLE_RATE) -> bool:
     win = max(1, int(sr * 0.04))
     usable = (x.size // win) * win
     env_cv = 1.0
+    quiet_frame_ratio = 1.0
     if usable >= win * 4:
         frames = x[:usable].reshape(-1, win)
         rms_env = np.sqrt(np.mean(frames * frames, axis=1))
-        env_cv = float(np.std(rms_env) / (float(np.mean(rms_env)) + 1e-6))
+        mean_rms = float(np.mean(rms_env))
+        env_cv = float(np.std(rms_env) / (mean_rms + 1e-6))
+        quiet_frame_ratio = float(np.mean(rms_env < (mean_rms * 0.35)))
 
     return (
         sub_bass > 0.42
         or (hf_band > 0.36 and vocal_band < 0.42)
+        or (sub_bass > 0.28 and env_cv < 0.34)
         or (dur >= 1.2 and env_cv < 0.22 and vocal_band < 0.58)
+        or (dur >= 0.9 and env_cv < 0.26 and quiet_frame_ratio < 0.08)
     )
 
 
@@ -551,8 +582,8 @@ def transcribe_es_ja(
 
     if force_lang == "ja":
         vad_opts = fw_vad.VadOptions(
-            threshold=0.38,
-            min_speech_duration_ms=140,
+            threshold=0.50,
+            min_speech_duration_ms=180,
             min_silence_duration_ms=320,
             speech_pad_ms=220,
         )
@@ -634,16 +665,39 @@ def transcribe_es_ja(
             else:
                 chosen = "ja" if p_ja > p_es else "es"
 
+    likely_music = is_likely_music_audio(speech_audio, SAMPLE_RATE) if force_lang == "ja" else False
+    if force_lang == "ja" and likely_music and is_peek:
+        return {
+            "ok": True,
+            "text": "",
+            "language": "ja",
+            "prob": 1.0,
+            "ignored": True,
+            "reason": "music_peek",
+            "ms": int((time.perf_counter() - t0) * 1000),
+        }
+
+    prompt_words = (
+        [
+            str(w).strip()
+            for w in (list(deck_words_ja or []) + list(screen_context_words or []))
+            if str(w).strip()
+        ]
+        if force_lang == "ja"
+        else []
+    )
     if force_lang == "ja":
-        initial_prompt = build_subtitle_prompt(
-            deck_words_ja,
-            screen_context_words,
-            screen_recent_lines,
+        initial_prompt = (
+            None
+            if likely_music
+            else build_subtitle_prompt(
+                deck_words_ja,
+                screen_context_words,
+                screen_recent_lines,
+            )
         )
     else:
         initial_prompt = build_initial_prompt(chosen, deck_words_ja)
-
-    likely_music = is_likely_music_audio(speech_audio, SAMPLE_RATE) if force_lang == "ja" else False
 
     segments_iter, _info = wm.transcribe(
         speech_audio,
@@ -670,12 +724,14 @@ def transcribe_es_ja(
         alp = float(getattr(seg, "avg_logprob", 0.0) or 0.0)
         raw_seg_txt = getattr(seg, "text", "") or ""
         if force_lang == "ja":
+            if is_prompt_word_list_hallucination(raw_seg_txt, prompt_words):
+                continue
             norm_part = normalize_anime_subtitle_ja(raw_seg_txt, avg_logprob=alp, no_speech_prob=nsp)
-            if not norm_part:
+            if not norm_part or is_prompt_word_list_hallucination(norm_part, prompt_words):
                 continue
             is_expr = bool(ANIME_EXPRESSIVE_RE.match(norm_part))
             if likely_music:
-                if nsp >= 0.35 or (alp <= -0.62 and not (is_expr and alp > -0.90)):
+                if nsp >= 0.25 or (alp <= -0.45 and not (is_expr and alp > -0.75)):
                     continue
             else:
                 if nsp >= 0.55 or (alp <= -0.95 and not (is_expr and alp > -1.20)):
@@ -700,6 +756,8 @@ def transcribe_es_ja(
         if force_lang == "ja"
         else clean_transcript(raw_text, max_no_speech_prob=max_nsp)
     )
+    if force_lang == "ja" and is_prompt_word_list_hallucination(clean_text, prompt_words):
+        clean_text = ""
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
 
     if not clean_text:
@@ -1005,8 +1063,8 @@ class StreamSession:
         self.confirmed_preview = ""
         self.confirmed_lang = ""
         if subtitle_mode:
-            self.vad_onset = 0.42
-            self.vad_hold = 0.28
+            self.vad_onset = 0.54
+            self.vad_hold = 0.36
             self.end_silence_ms = 650
             self.max_samples = SAMPLE_RATE * 7
             self.first_peek_samples = 11000

@@ -230,10 +230,35 @@ function createSubtitleOverlayManager({
     const dy = Number(delta?.dy) || 0;
     if (dx === 0 && dy === 0) return;
     const b = subtitleOverlayWindow.getBounds();
-    const display = screen.getDisplayMatching(b);
-    const wa = display?.workArea || { x: 0, y: 0, width: 1920, height: 1080 };
-    const nextX = Math.max(wa.x - b.width + 120, Math.min(wa.x + wa.width - 120, b.x + dx));
-    const nextY = Math.max(wa.y - 160, Math.min(wa.y + wa.height - 64, b.y + dy));
+    const displays = typeof screen.getAllDisplays === 'function' ? screen.getAllDisplays() : [];
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const d of displays) {
+      const wa = d?.workArea;
+      if (!wa) continue;
+      minX = Math.min(minX, wa.x);
+      minY = Math.min(minY, wa.y);
+      maxX = Math.max(maxX, wa.x + wa.width);
+      maxY = Math.max(maxY, wa.y + wa.height);
+    }
+    if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
+      const wa = screen.getDisplayMatching(b)?.workArea || {
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+      };
+      minX = wa.x;
+      minY = wa.y;
+      maxX = wa.x + wa.width;
+      maxY = wa.y + wa.height;
+    }
+    const minOverlayY = minY - Math.max(160, b.height - 96);
+    const maxOverlayY = maxY - 48;
+    const nextX = Math.max(minX - b.width + 120, Math.min(maxX - 120, b.x + dx));
+    const nextY = Math.max(minOverlayY, Math.min(maxOverlayY, b.y + dy));
     subtitleOverlayBounds = { x: nextX, y: nextY };
     subtitleOverlayWindow.setPosition(nextX, nextY);
   }

@@ -167,10 +167,15 @@
         display: flex;
         flex-direction: column;
         gap: 4px;
+        cursor: grab;
         transition:
           background 0.16s ease,
           border-color 0.16s ease,
           box-shadow 0.16s ease;
+      }
+
+      .sub-overlay-card.is-dragging {
+        cursor: grabbing;
       }
 
       .sub-overlay-card:hover,
@@ -594,7 +599,9 @@
         let copyTimer = null;
         let isInteractive = false;
         let activeHoveredWordText = '';
-        const usesNativeShape = Boolean(api && typeof api.setShape === 'function');
+        const usesNativeShape = Boolean(
+          api && api.supportsNativeShape && typeof api.setShape === 'function',
+        );
         let lastShapeSig = '';
         let shapeRafId = 0;
 
@@ -896,20 +903,26 @@
             setInteractive(false);
           }
         });
+        function isPointInsideCard(clientX, clientY) {
+          if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
+          const r = card.getBoundingClientRect();
+          return (
+            clientX >= r.left - 4 &&
+            clientX <= r.right + 4 &&
+            clientY >= r.top - 4 &&
+            clientY <= r.bottom + 4
+          );
+        }
+
         document.addEventListener('mousemove', function (ev) {
           if (dragging || resizeMode) return;
-          const r = card.getBoundingClientRect();
-          const inside =
-            ev.clientX >= r.left - 4 &&
-            ev.clientX <= r.right + 4 &&
-            ev.clientY >= r.top - 4 &&
-            ev.clientY <= r.bottom + 4;
-          setInteractive(inside);
+          setInteractive(isPointInsideCard(ev.clientX, ev.clientY));
         });
 
-        // Arrastre fluido desde ⋮⋮ o cualquier espacio libre de la cabecera
-        headBar.addEventListener('pointerdown', function (ev) {
-          if (ev.target.closest('button')) return;
+        // Arrastre fluido desde ⋮⋮, la cabecera o cualquier área libre de la tarjeta
+        card.addEventListener('pointerdown', function (ev) {
+          if (ev.button !== 0) return;
+          if (ev.target.closest('button, [data-resize], .sub-word')) return;
           ev.preventDefault();
           dragging = true;
           card.classList.add('is-dragging');
@@ -917,13 +930,13 @@
           lastScreenX = ev.screenX;
           lastScreenY = ev.screenY;
           setInteractive(true);
-          if (headBar.setPointerCapture) {
+          if (card.setPointerCapture) {
             try {
-              headBar.setPointerCapture(ev.pointerId);
+              card.setPointerCapture(ev.pointerId);
             } catch (_) {}
           }
         });
-        headBar.addEventListener('pointermove', function (ev) {
+        window.addEventListener('pointermove', function (ev) {
           if (!dragging) return;
           const dx = Math.round(ev.screenX - lastScreenX);
           const dy = Math.round(ev.screenY - lastScreenY);
@@ -933,12 +946,16 @@
             api?.moveBy(dx, dy);
           }
         });
-        const stopDrag = function () {
+        const stopDrag = function (ev) {
+          if (!dragging) return;
           dragging = false;
           card.classList.remove('is-dragging');
+          if (ev && !isPointInsideCard(ev.clientX, ev.clientY)) {
+            setInteractive(false);
+          }
         };
-        headBar.addEventListener('pointerup', stopDrag);
-        headBar.addEventListener('pointercancel', stopDrag);
+        window.addEventListener('pointerup', stopDrag);
+        window.addEventListener('pointercancel', stopDrag);
 
         // Redimensionado fluido desde bordes (izq/der/arriba) y esquinas inferiores (◢ / ◣)
         const handles = card.querySelectorAll('[data-resize]');
@@ -982,11 +999,14 @@
             applySize(false);
           });
 
-          const endResize = function () {
+          const endResize = function (ev) {
             if (!resizeMode) return;
             resizeMode = '';
             card.classList.remove('is-resizing');
             applySize(true);
+            if (ev && !isPointInsideCard(ev.clientX, ev.clientY)) {
+              setInteractive(false);
+            }
           };
           handle.addEventListener('pointerup', endResize);
           handle.addEventListener('pointercancel', endResize);

@@ -267,6 +267,29 @@ class TestAudioSignalHelpers(unittest.TestCase):
         pulsed_vocal = np.concatenate(parts)
         self.assertFalse(stt_worker.is_likely_music_audio(pulsed_vocal, SR))
 
+        # Sustained continuous BGM (no pauses) -> True
+        continuous_bgm = make_sine(440.0, 1.2, amp=0.14) + make_sine(880.0, 1.2, amp=0.10)
+        self.assertTrue(stt_worker.is_likely_music_audio(continuous_bgm, SR))
+
+        # Moderate bass + flat pad -> True
+        bass_pad = make_sine(120.0, 1.0, amp=0.12) + make_sine(660.0, 1.0, amp=0.14)
+        self.assertTrue(stt_worker.is_likely_music_audio(bass_pad, SR))
+
+    def test_is_prompt_word_list_hallucination(self):
+        deck = ["様", "そう", "俺", "来る", "何", "思う"]
+        self.assertTrue(
+            stt_worker.is_prompt_word_list_hallucination("様、そう、俺、来る、何、思う", deck)
+        )
+        self.assertTrue(
+            stt_worker.is_prompt_word_list_hallucination("様、そう、俺", deck)
+        )
+        self.assertFalse(
+            stt_worker.is_prompt_word_list_hallucination("今日はいい天気ですね", deck)
+        )
+        self.assertFalse(
+            stt_worker.is_prompt_word_list_hallucination("そう、それで、うん。", deck)
+        )
+
     def test_prepare_clean_speech_audio(self):
         tiny = np.zeros((16,), dtype=np.float32)
         self.assertIs(stt_worker.prepare_clean_speech_audio(tiny), tiny)
@@ -575,9 +598,52 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         self.assertEqual(ok["text"], "Buenos días")
         self.assertEqual(ok["engine"], "faster-whisper")
 
+    def test_transcribe_es_ja_blocks_prompt_leak_and_music_peek(self):
+        vad = FakeFwVad()
+        deck = ["様", "そう", "俺", "来る", "何", "思う"]
+        short_vocal = make_sine(440.0, 0.6, amp=0.1)
+
+        wm_leak = FakeWhisperModel(
+            segments=[FakeSegment("様、そう、俺、来る、何、思う", avg_logprob=-0.2, no_speech_prob=0.1)]
+        )
+        leak_res = stt_worker.transcribe_es_ja(
+            wm_leak,
+            vad,
+            short_vocal,
+            force_lang="ja",
+            deck_words_ja=deck,
+        )
+        self.assertTrue(leak_res["ignored"])
+        self.assertEqual(leak_res["reason"], "no_words")
+
+        continuous_bgm = make_sine(440.0, 1.2, amp=0.14) + make_sine(880.0, 1.2, amp=0.10)
+        wm_peek = FakeWhisperModel(segments=[FakeSegment("おはよう", avg_logprob=-0.1, no_speech_prob=0.05)])
+        peek_res = stt_worker.transcribe_es_ja(
+            wm_peek,
+            vad,
+            continuous_bgm,
+            force_lang="ja",
+            is_peek=True,
+            deck_words_ja=deck,
+        )
+        self.assertTrue(peek_res["ignored"])
+        self.assertEqual(peek_res["reason"], "music_peek")
+
+        wm_music = FakeWhisperModel(segments=[FakeSegment("おはよう", avg_logprob=-0.1, no_speech_prob=0.05)])
+        stt_worker.transcribe_es_ja(
+            wm_music,
+            vad,
+            continuous_bgm,
+            force_lang="ja",
+            is_peek=False,
+            deck_words_ja=deck,
+        )
+        self.assertIsNone(wm_music.last_transcribe_kwargs["initial_prompt"])
+
     def test_stream_session_presets_and_lifecycle(self):
         sub_s = stt_worker.StreamSession(subtitle_mode=True)
-        self.assertEqual(sub_s.vad_onset, 0.42)
+        self.assertEqual(sub_s.vad_onset, 0.54)
+        self.assertEqual(sub_s.vad_hold, 0.36)
         self.assertEqual(sub_s.max_samples, SR * 7)
 
         prac_s = stt_worker.StreamSession(practice_mode=True)

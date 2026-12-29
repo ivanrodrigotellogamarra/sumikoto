@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('sumikotoOverlay', {
+  platform: process.platform,
+  supportsNativeShape: process.platform === 'win32' || process.platform === 'linux',
   onData: (cb) => {
     if (typeof cb !== 'function') return () => {};
     const listener = (_event, payload) => cb(payload);
