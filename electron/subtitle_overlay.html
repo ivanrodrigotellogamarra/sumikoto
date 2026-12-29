@@ -1,0 +1,1128 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title></title>
+    <style>
+      :root {
+        --card-bg: rgba(16, 19, 26, 0.86);
+        --card-border: rgba(235, 228, 212, 0.24);
+        --card-text: #f5f2eb;
+        --card-muted: rgba(236, 232, 223, 0.72);
+        --tip-bg: rgba(20, 24, 32, 0.96);
+        --tip-border: rgba(235, 228, 212, 0.28);
+        --tip-text: #f5f2eb;
+        --tip-reading: #f59c90;
+        --accent-word-bg: rgba(201, 61, 48, 0.34);
+        --accent-word-line: rgba(244, 156, 145, 0.9);
+        --accent-part-bg: rgba(126, 184, 214, 0.28);
+        --accent-part-line: rgba(154, 206, 232, 0.92);
+        --accent-gram-bg: rgba(232, 184, 92, 0.26);
+        --accent-gram-line: rgba(238, 196, 112, 0.92);
+        --badge-part-bg: rgba(94, 168, 194, 0.22);
+        --badge-part-text: #9ed8ee;
+        --badge-gram-bg: rgba(232, 184, 92, 0.22);
+        --badge-gram-text: #f2cb7c;
+        --btn-hover: rgba(255, 255, 255, 0.14);
+        --grip-color: rgba(245, 242, 235, 0.44);
+        --grip-hover: rgba(245, 242, 235, 0.9);
+        --card-radius: 16px;
+        --card-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+      }
+
+      body.theme-sumie-light {
+        --card-bg: rgba(252, 249, 242, 0.93);
+        --card-border: rgba(28, 32, 36, 0.26);
+        --card-text: #1c2024;
+        --card-muted: #555c63;
+        --tip-bg: rgba(255, 253, 248, 0.99);
+        --tip-border: rgba(28, 32, 36, 0.24);
+        --tip-text: #1c2024;
+        --tip-reading: #9e2a20;
+        --accent-word-bg: rgba(158, 42, 32, 0.16);
+        --accent-word-line: rgba(158, 42, 32, 0.7);
+        --accent-part-bg: rgba(40, 79, 92, 0.16);
+        --accent-part-line: rgba(40, 79, 92, 0.75);
+        --accent-gram-bg: rgba(168, 114, 24, 0.16);
+        --accent-gram-line: rgba(168, 114, 24, 0.78);
+        --badge-part-bg: rgba(40, 79, 92, 0.13);
+        --badge-part-text: #1f4552;
+        --badge-gram-bg: rgba(168, 114, 24, 0.15);
+        --badge-gram-text: #744908;
+        --btn-hover: rgba(28, 32, 36, 0.1);
+        --grip-color: rgba(28, 32, 36, 0.36);
+        --grip-hover: rgba(28, 32, 36, 0.85);
+        --card-shadow: 0 12px 30px rgba(18, 20, 24, 0.22);
+      }
+
+      body.theme-indigo-night {
+        --card-bg: rgba(17, 25, 42, 0.89);
+        --card-border: rgba(144, 184, 232, 0.3);
+        --card-text: #eaf0fa;
+        --card-muted: rgba(202, 218, 242, 0.74);
+        --tip-bg: rgba(20, 30, 50, 0.97);
+        --tip-border: rgba(144, 184, 232, 0.34);
+        --tip-text: #eaf0fa;
+      }
+
+      body.theme-sakura-warm {
+        --card-bg: rgba(255, 248, 249, 0.94);
+        --card-border: rgba(132, 54, 76, 0.28);
+        --card-text: #2f1a23;
+        --card-muted: #764455;
+        --tip-bg: rgba(255, 251, 252, 0.99);
+        --tip-border: rgba(132, 54, 76, 0.26);
+        --tip-text: #2f1a23;
+        --tip-reading: #b53855;
+        --accent-word-bg: rgba(181, 56, 85, 0.15);
+        --accent-word-line: rgba(181, 56, 85, 0.72);
+        --accent-part-bg: rgba(40, 79, 92, 0.15);
+        --accent-part-line: rgba(40, 79, 92, 0.72);
+        --accent-gram-bg: rgba(168, 114, 24, 0.16);
+        --accent-gram-line: rgba(168, 114, 24, 0.76);
+        --badge-part-bg: rgba(40, 79, 92, 0.13);
+        --badge-part-text: #1f4552;
+        --badge-gram-bg: rgba(168, 114, 24, 0.15);
+        --badge-gram-text: #744908;
+        --btn-hover: rgba(132, 54, 76, 0.12);
+        --grip-color: rgba(132, 54, 76, 0.42);
+        --grip-hover: rgba(132, 54, 76, 0.9);
+        --card-shadow: 0 12px 30px rgba(72, 24, 42, 0.22);
+      }
+
+      body.theme-pixel-retro {
+        --card-bg: rgba(251, 242, 222, 0.95);
+        --card-border: rgba(77, 49, 27, 0.56);
+        --card-text: #2b180c;
+        --card-muted: #5c4331;
+        --tip-bg: rgba(255, 250, 236, 0.99);
+        --tip-border: rgba(77, 49, 27, 0.5);
+        --tip-text: #2b180c;
+        --tip-reading: #9e2a20;
+        --accent-word-bg: rgba(158, 42, 32, 0.16);
+        --accent-word-line: rgba(158, 42, 32, 0.74);
+        --accent-part-bg: rgba(40, 79, 92, 0.16);
+        --accent-part-line: rgba(40, 79, 92, 0.74);
+        --accent-gram-bg: rgba(168, 114, 24, 0.18);
+        --accent-gram-line: rgba(168, 114, 24, 0.78);
+        --badge-part-bg: rgba(40, 79, 92, 0.13);
+        --badge-part-text: #1f4552;
+        --badge-gram-bg: rgba(168, 114, 24, 0.16);
+        --badge-gram-text: #6d4306;
+        --btn-hover: rgba(77, 49, 27, 0.12);
+        --grip-color: rgba(77, 49, 27, 0.45);
+        --grip-hover: rgba(77, 49, 27, 0.92);
+        --card-radius: 6px;
+        --card-shadow: 0 10px 26px rgba(32, 18, 8, 0.28);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        font-family: "Yu Gothic UI", "Meiryo", "Noto Sans JP", "Segoe UI", system-ui, sans-serif;
+        user-select: none;
+      }
+
+      body.preview-mode {
+        background: radial-gradient(circle at 50% 35%, #2b3240 0%, #10141c 100%);
+      }
+
+      .overlay-root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-end;
+        padding: 54px 14px 12px;
+        pointer-events: none;
+      }
+
+      .sub-overlay-card {
+        position: relative;
+        max-width: calc(100vw - 28px);
+        max-height: calc(100vh - 66px);
+        min-width: min(260px, calc(100vw - 28px));
+        overflow: hidden;
+        padding: 9px 18px 12px;
+        border-radius: var(--card-radius);
+        border: 1.5px solid transparent;
+        background: transparent;
+        color: #ffffff;
+        box-shadow: none;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        pointer-events: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        transition:
+          background 0.16s ease,
+          border-color 0.16s ease,
+          box-shadow 0.16s ease;
+      }
+
+      .sub-overlay-card:hover,
+      .sub-overlay-card.is-resizing,
+      .sub-overlay-card.is-dragging {
+        border-color: rgba(255, 255, 255, 0.22);
+        background: rgba(14, 18, 26, 0.56);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+      }
+
+      .sub-overlay-card.is-resizing {
+        border-color: var(--accent-part-line);
+      }
+
+      .sub-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 22px;
+        cursor: grab;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.16s ease;
+      }
+
+      .sub-overlay-card:hover .sub-head,
+      .sub-overlay-card.is-resizing .sub-head,
+      .sub-overlay-card.is-dragging .sub-head {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      .sub-head:active {
+        cursor: grabbing;
+      }
+
+      .sub-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        color: rgba(240, 242, 246, 0.86);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        pointer-events: none;
+      }
+
+      .live-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #e05245;
+        animation: pulseDot 1s ease-in-out infinite;
+        flex-shrink: 0;
+      }
+
+      @keyframes pulseDot {
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.35;
+          transform: scale(0.8);
+        }
+      }
+
+      .sub-tools {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        opacity: 0.92;
+        flex-shrink: 0;
+        transition: opacity 0.14s ease;
+      }
+
+      .sub-btn,
+      .sub-drag {
+        height: 22px;
+        min-width: 22px;
+        padding: 0 5px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: #f5f7fa;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background 0.12s ease;
+      }
+
+      .sub-btn.is-size {
+        font-size: 11px;
+        padding: 0 5px;
+        min-width: 24px;
+      }
+
+      .sub-tool-sep {
+        width: 1px;
+        height: 12px;
+        margin: 0 2px;
+        background: var(--card-border);
+      }
+
+      .sub-drag {
+        cursor: grab;
+        color: var(--card-muted);
+        letter-spacing: -1px;
+        font-size: 13px;
+        padding: 0 4px;
+      }
+
+      .sub-drag:active {
+        cursor: grabbing;
+      }
+
+      .sub-btn:hover:not(:disabled),
+      .sub-drag:hover {
+        background: var(--btn-hover);
+      }
+
+      .sub-btn:disabled {
+        opacity: 0.32;
+        cursor: default;
+      }
+
+      .sub-btn.is-close:hover {
+        background: rgba(201, 49, 38, 0.85);
+        color: #ffffff;
+      }
+
+      .sub-btn.is-copied {
+        color: #6ed67d;
+      }
+
+      body.theme-sumie-light .sub-btn.is-copied,
+      body.theme-sakura-warm .sub-btn.is-copied,
+      body.theme-pixel-retro .sub-btn.is-copied {
+        color: #2f6e39;
+      }
+
+      .sub-text {
+        margin: 0;
+        font-size: var(--sub-font-size, 22px);
+        line-height: 1.48;
+        font-weight: 700;
+        text-align: center;
+        letter-spacing: 0.015em;
+        color: #ffffff;
+        text-shadow:
+          -1.5px -1.5px 0 rgba(0, 0, 0, 0.96),
+          1.5px -1.5px 0 rgba(0, 0, 0, 0.96),
+          -1.5px 1.5px 0 rgba(0, 0, 0, 0.96),
+          1.5px 1.5px 0 rgba(0, 0, 0, 0.96),
+          0 0 8px rgba(0, 0, 0, 0.85),
+          0 2px 6px rgba(0, 0, 0, 0.9);
+        word-break: break-word;
+        user-select: text;
+      }
+
+      .sub-placeholder {
+        margin: 0;
+        font-size: 13.5px;
+        line-height: 1.4;
+        font-weight: 600;
+        color: rgba(255, 255, 255, 0.82);
+        text-shadow:
+          -1px -1px 0 rgba(0, 0, 0, 0.9),
+          1px -1px 0 rgba(0, 0, 0, 0.9),
+          -1px 1px 0 rgba(0, 0, 0, 0.9),
+          1px 1px 0 rgba(0, 0, 0, 0.9),
+          0 2px 5px rgba(0, 0, 0, 0.85);
+        text-align: center;
+      }
+
+      .sub-word {
+        border-radius: 5px;
+        padding: 0 2px;
+        cursor: default;
+        transition: background 0.1s ease, box-shadow 0.1s ease;
+      }
+
+      .sub-word:hover {
+        background: var(--accent-word-bg);
+        box-shadow: inset 0 -2px 0 var(--accent-word-line);
+      }
+
+      .sub-word.is-particle:hover {
+        background: var(--accent-part-bg);
+        box-shadow: inset 0 -2px 0 var(--accent-part-line);
+      }
+
+      .sub-word.is-grammar:hover {
+        background: var(--accent-gram-bg);
+        box-shadow: inset 0 -2px 0 var(--accent-gram-line);
+      }
+
+      /* Bordes y esquinas interactivas para cambiar ancho y tamaño del subtítulo */
+      .sub-resize-edge {
+        position: absolute;
+        z-index: 6;
+      }
+
+      .sub-resize-edge.is-left {
+        left: -4px;
+        top: 12px;
+        bottom: 12px;
+        width: 10px;
+        cursor: ew-resize;
+      }
+
+      .sub-resize-edge.is-right {
+        right: -4px;
+        top: 12px;
+        bottom: 12px;
+        width: 10px;
+        cursor: ew-resize;
+      }
+
+      .sub-resize-edge.is-top {
+        top: -4px;
+        left: 16px;
+        right: 16px;
+        height: 9px;
+        cursor: ns-resize;
+      }
+
+      .sub-resize-corner {
+        position: absolute;
+        z-index: 8;
+        width: 16px;
+        height: 16px;
+      }
+
+      .sub-resize-corner.is-br {
+        right: 0;
+        bottom: 0;
+        cursor: nwse-resize;
+      }
+
+      .sub-resize-corner.is-br::after {
+        content: '';
+        position: absolute;
+        right: 5px;
+        bottom: 5px;
+        width: 7px;
+        height: 7px;
+        border-right: 2px solid var(--grip-color);
+        border-bottom: 2px solid var(--grip-color);
+        border-radius: 0 0 2px 0;
+        opacity: 0;
+        transition: opacity 0.14s ease, border-color 0.14s ease;
+      }
+
+      .sub-overlay-card:hover .sub-resize-corner.is-br::after,
+      .sub-overlay-card.is-resizing .sub-resize-corner.is-br::after,
+      .sub-overlay-card.is-dragging .sub-resize-corner.is-br::after,
+      .sub-resize-corner.is-br:hover::after {
+        opacity: 1;
+        border-color: var(--grip-hover);
+      }
+
+      .sub-resize-corner.is-bl {
+        left: 0;
+        bottom: 0;
+        cursor: nesw-resize;
+      }
+
+      .sub-resize-corner.is-bl::after {
+        content: '';
+        position: absolute;
+        left: 5px;
+        bottom: 5px;
+        width: 7px;
+        height: 7px;
+        border-left: 2px solid var(--grip-color);
+        border-bottom: 2px solid var(--grip-color);
+        border-radius: 0 0 0 2px;
+        opacity: 0;
+        transition: opacity 0.14s ease, border-color 0.14s ease;
+      }
+
+      .sub-overlay-card:hover .sub-resize-corner.is-bl::after {
+        opacity: 1;
+      }
+
+      .sub-resize-corner.is-bl:hover::after {
+        border-color: var(--grip-hover);
+      }
+
+      /* Tooltip flotante hacia arriba sobre la zona transparente */
+      .sub-tooltip {
+        position: fixed;
+        z-index: 40;
+        max-width: 320px;
+        min-width: 78px;
+        padding: 7px 11px 8px;
+        border-radius: 10px;
+        border: 1px solid var(--tip-border);
+        background: var(--tip-bg);
+        color: var(--tip-text);
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
+        transform: translate(-50%, -100%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        text-align: center;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.08s ease;
+      }
+
+      .sub-tooltip.is-visible {
+        opacity: 1;
+      }
+
+      .sub-tooltip-badge {
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        padding: 1px 6px;
+        border-radius: 999px;
+        margin-bottom: 1px;
+      }
+
+      .sub-tooltip-badge.is-particle {
+        background: var(--badge-part-bg);
+        color: var(--badge-part-text);
+      }
+
+      .sub-tooltip-badge.is-grammar {
+        background: var(--badge-gram-bg);
+        color: var(--badge-gram-text);
+      }
+
+      .sub-tooltip-reading {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--tip-reading);
+        line-height: 1.2;
+      }
+
+      .sub-tooltip-meaning {
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--tip-text);
+        line-height: 1.3;
+      }
+    </style>
+  </head>
+  <body class="theme-ink-dark">
+    <div id="tooltip" class="sub-tooltip" role="tooltip" aria-hidden="true"></div>
+
+    <div class="overlay-root">
+      <div id="card" class="sub-overlay-card" role="region" aria-label="Subtítulos japoneses flotantes">
+        <div class="sub-resize-edge is-top" data-resize="top" title="Arrastra para ajustar el tamaño del texto"></div>
+        <div class="sub-resize-edge is-left" data-resize="left" title="Arrastra para ajustar el ancho"></div>
+        <div class="sub-resize-edge is-right" data-resize="right" title="Arrastra para ajustar el ancho"></div>
+        <div class="sub-resize-corner is-bl" data-resize="bl" title="Arrastra para cambiar tamaño (doble clic restablece)"></div>
+        <div class="sub-resize-corner is-br" data-resize="br" title="Arrastra para cambiar tamaño (doble clic restablece)"></div>
+
+        <div id="headBar" class="sub-head">
+          <span id="status" class="sub-status">Esperando audio japonés del video…</span>
+          <div class="sub-tools">
+            <span id="dragHandle" class="sub-drag" title="Arrastrar posición">⋮⋮</span>
+            <button id="btnSmaller" type="button" class="sub-btn is-size" title="Texto más pequeño" aria-label="Reducir tamaño de texto">A−</button>
+            <button id="btnLarger" type="button" class="sub-btn is-size" title="Texto más grande" aria-label="Aumentar tamaño de texto">A+</button>
+            <span class="sub-tool-sep" aria-hidden="true"></span>
+            <button id="btnPrev" type="button" class="sub-btn" title="Subtítulo anterior" aria-label="Subtítulo anterior" disabled>‹</button>
+            <button id="btnNext" type="button" class="sub-btn" title="Subtítulo siguiente" aria-label="Subtítulo siguiente" disabled>›</button>
+            <button id="btnCopy" type="button" class="sub-btn" title="Copiar subtítulo" aria-label="Copiar subtítulo" disabled>Copiar</button>
+            <button id="btnClose" type="button" class="sub-btn is-close" title="Ocultar subtítulos sobre el video" aria-label="Ocultar subtítulos sobre el video">×</button>
+          </div>
+        </div>
+        <div id="content"></div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        const SIZE_KEY = 'sumikoto_sub_overlay_size_v1';
+        const DEFAULT_FONT = 22;
+        const MIN_FONT = 14;
+        const MAX_FONT = 44;
+        const MIN_WIDTH = 300;
+
+        const api = window.sumikotoOverlay || null;
+        const card = document.getElementById('card');
+        const headBar = document.getElementById('headBar');
+        const statusEl = document.getElementById('status');
+        const contentEl = document.getElementById('content');
+        const tooltipEl = document.getElementById('tooltip');
+        const btnSmaller = document.getElementById('btnSmaller');
+        const btnLarger = document.getElementById('btnLarger');
+        const btnPrev = document.getElementById('btnPrev');
+        const btnNext = document.getElementById('btnNext');
+        const btnCopy = document.getElementById('btnCopy');
+        const btnClose = document.getElementById('btnClose');
+
+        let currentText = '';
+        let dragging = false;
+        let resizeMode = '';
+        let resizeStartX = 0;
+        let resizeStartY = 0;
+        let resizeStartW = 0;
+        let resizeStartFont = DEFAULT_FONT;
+        let lastScreenX = 0;
+        let lastScreenY = 0;
+        let copyTimer = null;
+        let isInteractive = false;
+        let activeHoveredWordText = '';
+        const usesNativeShape = Boolean(api && typeof api.setShape === 'function');
+        let lastShapeSig = '';
+        let shapeRafId = 0;
+
+        let cardWidth = null; // null = ancho automático al texto
+        let fontSize = DEFAULT_FONT;
+
+        function clamp(val, lo, hi) {
+          return Math.max(lo, Math.min(hi, val));
+        }
+
+        function computeShapeRects() {
+          const pad = 6;
+          const minY = 48;
+          const winW = window.innerWidth;
+          const winH = window.innerHeight;
+          const rects = [];
+          const pushEl = function (el) {
+            if (!el) return;
+            const r = el.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) return;
+            const x = Math.max(0, Math.floor(r.left - pad));
+            const y = Math.max(minY, Math.floor(r.top - pad));
+            const right = Math.min(winW, Math.ceil(r.right + pad));
+            const bottom = Math.min(winH, Math.ceil(r.bottom + pad));
+            const w = right - x;
+            const h = bottom - y;
+            if (w > 0 && h > 0) {
+              rects.push({ x: x, y: y, width: w, height: h });
+            }
+          };
+          pushEl(card);
+          if (tooltipEl.classList.contains('is-visible')) {
+            pushEl(tooltipEl);
+          }
+          return rects;
+        }
+
+        function syncWindowShapeNow() {
+          if (!usesNativeShape) return;
+          const rects = computeShapeRects();
+          if (rects.length === 0) return;
+          const sig = rects
+            .map(function (r) {
+              return r.x + ',' + r.y + ',' + r.width + ',' + r.height;
+            })
+            .join('|');
+          if (sig === lastShapeSig) return;
+          lastShapeSig = sig;
+          api.setShape(rects);
+        }
+
+        function scheduleShapeSync() {
+          if (!usesNativeShape || shapeRafId) return;
+          shapeRafId = window.requestAnimationFrame(function () {
+            shapeRafId = 0;
+            syncWindowShapeNow();
+          });
+        }
+
+        function maxAllowedWidth() {
+          return Math.max(MIN_WIDTH, window.innerWidth - 28);
+        }
+
+        function applySize(save) {
+          fontSize = clamp(Math.round(fontSize), MIN_FONT, MAX_FONT);
+          card.style.setProperty('--sub-font-size', fontSize + 'px');
+          if (cardWidth !== null && Number.isFinite(cardWidth)) {
+            cardWidth = clamp(Math.round(cardWidth), MIN_WIDTH, maxAllowedWidth());
+            card.style.width = cardWidth + 'px';
+          } else {
+            card.style.width = '';
+          }
+          const padV = Math.round(9 + (fontSize - MIN_FONT) * 0.22);
+          const padH = Math.round(16 + (fontSize - MIN_FONT) * 0.35);
+          card.style.padding = padV + 'px ' + padH + 'px ' + (padV + 3) + 'px';
+          btnSmaller.disabled = fontSize <= MIN_FONT;
+          btnLarger.disabled = fontSize >= MAX_FONT;
+          if (save) {
+            try {
+              localStorage.setItem(SIZE_KEY, JSON.stringify({ width: cardWidth, fontSize }));
+            } catch (_) {}
+          }
+          scheduleShapeSync();
+        }
+
+        function loadSize() {
+          try {
+            const raw = localStorage.getItem(SIZE_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (parsed && Number.isFinite(parsed.fontSize)) {
+              fontSize = clamp(parsed.fontSize, MIN_FONT, MAX_FONT);
+            }
+            if (parsed && parsed.width === null) {
+              cardWidth = null;
+            } else if (parsed && Number.isFinite(parsed.width)) {
+              cardWidth = clamp(parsed.width, MIN_WIDTH, maxAllowedWidth());
+            }
+          } catch (_) {}
+        }
+
+        loadSize();
+        applySize(false);
+
+        function setInteractive(next) {
+          if (usesNativeShape) return;
+          if (!api || typeof api.setInteractive !== 'function') return;
+          if (isInteractive === next) return;
+          isInteractive = next;
+          api.setInteractive(next);
+        }
+
+        function hideTooltip() {
+          activeHoveredWordText = '';
+          const wasVisible = tooltipEl.classList.contains('is-visible');
+          tooltipEl.classList.remove('is-visible');
+          tooltipEl.setAttribute('aria-hidden', 'true');
+          if (wasVisible) scheduleShapeSync();
+        }
+
+        function showTooltip(seg, targetEl) {
+          if (dragging || resizeMode) {
+            hideTooltip();
+            return;
+          }
+          if (!seg || (!seg.reading && !seg.meaningEs && !seg.needsLookup)) {
+            hideTooltip();
+            return;
+          }
+          activeHoveredWordText = seg.text || '';
+          tooltipEl.textContent = '';
+
+          if (seg.isParticle) {
+            const badge = document.createElement('span');
+            badge.className = 'sub-tooltip-badge is-particle';
+            badge.textContent = 'PARTÍCULA';
+            tooltipEl.appendChild(badge);
+          } else if (seg.isGrammar) {
+            const badge = document.createElement('span');
+            badge.className = 'sub-tooltip-badge is-grammar';
+            badge.textContent = 'GRAMÁTICA';
+            tooltipEl.appendChild(badge);
+          }
+
+          if (seg.hasKanji && seg.reading) {
+            const readingEl = document.createElement('span');
+            readingEl.className = 'sub-tooltip-reading';
+            readingEl.textContent = seg.reading;
+            tooltipEl.appendChild(readingEl);
+          }
+
+          if (seg.meaningEs) {
+            const meaningEl = document.createElement('span');
+            meaningEl.className = 'sub-tooltip-meaning';
+            meaningEl.textContent = seg.meaningEs;
+            tooltipEl.appendChild(meaningEl);
+          } else if (seg.needsLookup) {
+            const loadingEl = document.createElement('span');
+            loadingEl.className = 'sub-tooltip-meaning';
+            loadingEl.textContent = 'Buscando…';
+            tooltipEl.appendChild(loadingEl);
+          }
+
+          const rect = targetEl.getBoundingClientRect();
+          const tipW = tooltipEl.offsetWidth || 120;
+          const tipH = tooltipEl.offsetHeight || 56;
+          const cx = Math.max(
+            Math.round(tipW / 2) + 8,
+            Math.min(window.innerWidth - Math.round(tipW / 2) - 8, rect.left + rect.width / 2),
+          );
+          const topY = Math.max(52 + tipH, rect.top - 10);
+          tooltipEl.style.left = cx + 'px';
+          tooltipEl.style.top = topY + 'px';
+          tooltipEl.classList.add('is-visible');
+          tooltipEl.setAttribute('aria-hidden', 'false');
+          syncWindowShapeNow();
+        }
+
+        function applyTheme(themeId) {
+          const allowed = new Set([
+            'sumie-light',
+            'ink-dark',
+            'indigo-night',
+            'sakura-warm',
+            'pixel-retro',
+          ]);
+          const chosen = allowed.has(themeId) ? themeId : 'ink-dark';
+          for (const cls of allowed) {
+            document.body.classList.remove('theme-' + cls);
+          }
+          document.body.classList.add('theme-' + chosen);
+        }
+
+        function renderPayload(payload) {
+          const data = payload || {};
+          applyTheme(data.theme || 'ink-dark');
+          const text = typeof data.text === 'string' ? data.text : '';
+          const segments = Array.isArray(data.segments) ? data.segments : [];
+          const isLive = Boolean(data.isLive);
+          const isRefining = Boolean(data.isRefining);
+          const isRefined = Boolean(data.isRefined);
+          const historyTotal = Number(data.historyTotal) || 0;
+          const historyIndex = Number(data.historyIndex) || 0;
+
+          currentText = text;
+          statusEl.textContent = '';
+
+          if (isLive && historyIndex === 0) {
+            const dot = document.createElement('span');
+            dot.className = 'live-dot';
+            statusEl.appendChild(dot);
+            statusEl.appendChild(document.createTextNode('Escuchando audio JP…'));
+          } else if (isRefining && historyIndex === 0) {
+            const dot = document.createElement('span');
+            dot.className = 'live-dot';
+            statusEl.appendChild(dot);
+            statusEl.appendChild(document.createTextNode('Refinando con vista…'));
+          } else if (text) {
+            if (historyIndex > 0 && historyTotal > 0) {
+              statusEl.textContent =
+                'Subtítulo anterior (' + (historyTotal - historyIndex) + '/' + historyTotal + ')';
+            } else if (isRefined) {
+              statusEl.textContent = 'Subtítulo fijado · IA + vista';
+            } else {
+              statusEl.textContent = 'Subtítulo fijado · pasa el cursor por cada palabra';
+            }
+          } else {
+            statusEl.textContent = 'Esperando audio japonés del video…';
+          }
+
+          btnPrev.disabled = !(historyTotal > 1 && historyIndex < historyTotal - 1);
+          btnNext.disabled = !(historyIndex > 0);
+          btnCopy.disabled = !text;
+
+          const prevHoveredWord = activeHoveredWordText;
+          if (!prevHoveredWord) {
+            hideTooltip();
+          }
+          contentEl.textContent = '';
+
+          if (!text) {
+            hideTooltip();
+            const p = document.createElement('p');
+            p.className = 'sub-placeholder';
+            p.textContent =
+              'Reproduce un video en japonés: los subtítulos aparecerán aquí y quedarán fijos al pausar.';
+            contentEl.appendChild(p);
+            scheduleShapeSync();
+            return;
+          }
+
+          const p = document.createElement('p');
+          p.className = 'sub-text';
+          p.setAttribute('lang', 'ja');
+          let rehoverSeg = null;
+          let rehoverEl = null;
+
+          if (segments.length === 0) {
+            p.textContent = text;
+          } else {
+            for (const seg of segments) {
+              if (!seg || typeof seg.text !== 'string') continue;
+              if (seg.isWord && (seg.reading || seg.meaningEs || seg.needsLookup)) {
+                const span = document.createElement('span');
+                span.className =
+                  'sub-word' +
+                  (seg.isParticle ? ' is-particle' : seg.isGrammar ? ' is-grammar' : '');
+                span.textContent = seg.text;
+                span.addEventListener('mouseenter', function () {
+                  showTooltip(seg, span);
+                });
+                span.addEventListener('mouseleave', hideTooltip);
+                if (prevHoveredWord && seg.text === prevHoveredWord && !rehoverEl) {
+                  rehoverSeg = seg;
+                  rehoverEl = span;
+                }
+                p.appendChild(span);
+              } else {
+                p.appendChild(document.createTextNode(seg.text));
+              }
+            }
+          }
+          contentEl.appendChild(p);
+          if (rehoverSeg && rehoverEl) {
+            showTooltip(rehoverSeg, rehoverEl);
+          } else if (prevHoveredWord) {
+            hideTooltip();
+          }
+          scheduleShapeSync();
+        }
+
+        // Click-through inteligente: solo captura mouse encima de la tarjeta
+        card.addEventListener('pointerenter', function () {
+          setInteractive(true);
+        });
+        card.addEventListener('pointerleave', function () {
+          if (!dragging && !resizeMode) {
+            hideTooltip();
+            setInteractive(false);
+          }
+        });
+        document.addEventListener('mousemove', function (ev) {
+          if (dragging || resizeMode) return;
+          const r = card.getBoundingClientRect();
+          const inside =
+            ev.clientX >= r.left - 4 &&
+            ev.clientX <= r.right + 4 &&
+            ev.clientY >= r.top - 4 &&
+            ev.clientY <= r.bottom + 4;
+          setInteractive(inside);
+        });
+
+        // Arrastre fluido desde ⋮⋮ o cualquier espacio libre de la cabecera
+        headBar.addEventListener('pointerdown', function (ev) {
+          if (ev.target.closest('button')) return;
+          ev.preventDefault();
+          dragging = true;
+          card.classList.add('is-dragging');
+          hideTooltip();
+          lastScreenX = ev.screenX;
+          lastScreenY = ev.screenY;
+          setInteractive(true);
+          if (headBar.setPointerCapture) {
+            try {
+              headBar.setPointerCapture(ev.pointerId);
+            } catch (_) {}
+          }
+        });
+        headBar.addEventListener('pointermove', function (ev) {
+          if (!dragging) return;
+          const dx = Math.round(ev.screenX - lastScreenX);
+          const dy = Math.round(ev.screenY - lastScreenY);
+          if (dx !== 0 || dy !== 0) {
+            lastScreenX = ev.screenX;
+            lastScreenY = ev.screenY;
+            api?.moveBy(dx, dy);
+          }
+        });
+        const stopDrag = function () {
+          dragging = false;
+          card.classList.remove('is-dragging');
+        };
+        headBar.addEventListener('pointerup', stopDrag);
+        headBar.addEventListener('pointercancel', stopDrag);
+
+        // Redimensionado fluido desde bordes (izq/der/arriba) y esquinas inferiores (◢ / ◣)
+        const handles = card.querySelectorAll('[data-resize]');
+        handles.forEach(function (handle) {
+          handle.addEventListener('pointerdown', function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            resizeMode = handle.getAttribute('data-resize') || '';
+            resizeStartX = ev.clientX;
+            resizeStartY = ev.clientY;
+            resizeStartW = card.getBoundingClientRect().width;
+            resizeStartFont = fontSize;
+            card.classList.add('is-resizing');
+            hideTooltip();
+            setInteractive(true);
+            if (handle.setPointerCapture) {
+              try {
+                handle.setPointerCapture(ev.pointerId);
+              } catch (_) {}
+            }
+          });
+
+          handle.addEventListener('pointermove', function (ev) {
+            if (!resizeMode) return;
+            const dx = ev.clientX - resizeStartX;
+            const dy = ev.clientY - resizeStartY;
+            // La tarjeta está centrada, así que arrastrar un lado expande ambos lados simétricamente (×2)
+            if (resizeMode === 'right') {
+              cardWidth = resizeStartW + dx * 2;
+            } else if (resizeMode === 'left') {
+              cardWidth = resizeStartW - dx * 2;
+            } else if (resizeMode === 'top') {
+              fontSize = resizeStartFont - dy * 0.14;
+            } else if (resizeMode === 'br') {
+              cardWidth = resizeStartW + dx * 2;
+              fontSize = resizeStartFont + (dx * 0.055 + dy * 0.12);
+            } else if (resizeMode === 'bl') {
+              cardWidth = resizeStartW - dx * 2;
+              fontSize = resizeStartFont + (-dx * 0.055 + dy * 0.12);
+            }
+            applySize(false);
+          });
+
+          const endResize = function () {
+            if (!resizeMode) return;
+            resizeMode = '';
+            card.classList.remove('is-resizing');
+            applySize(true);
+          };
+          handle.addEventListener('pointerup', endResize);
+          handle.addEventListener('pointercancel', endResize);
+
+          handle.addEventListener('dblclick', function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            cardWidth = null;
+            fontSize = DEFAULT_FONT;
+            applySize(true);
+          });
+        });
+
+        btnSmaller.addEventListener('click', function () {
+          fontSize = clamp(fontSize - 2, MIN_FONT, MAX_FONT);
+          applySize(true);
+        });
+        btnLarger.addEventListener('click', function () {
+          fontSize = clamp(fontSize + 2, MIN_FONT, MAX_FONT);
+          applySize(true);
+        });
+        btnPrev.addEventListener('click', function () {
+          api?.sendAction('prev');
+        });
+        btnNext.addEventListener('click', function () {
+          api?.sendAction('next');
+        });
+        btnClose.addEventListener('click', function () {
+          hideTooltip();
+          api?.sendAction('close');
+        });
+        btnCopy.addEventListener('click', function () {
+          if (!currentText) return;
+          navigator.clipboard?.writeText(currentText).catch(function () {});
+          btnCopy.textContent = '✓';
+          btnCopy.classList.add('is-copied');
+          if (copyTimer) clearTimeout(copyTimer);
+          copyTimer = setTimeout(function () {
+            btnCopy.textContent = 'Copiar';
+            btnCopy.classList.remove('is-copied');
+          }, 1400);
+        });
+
+        window.addEventListener('resize', function () {
+          applySize(false);
+          scheduleShapeSync();
+        });
+
+        if (usesNativeShape && typeof ResizeObserver === 'function') {
+          const ro = new ResizeObserver(function () {
+            scheduleShapeSync();
+          });
+          ro.observe(card);
+        }
+        syncWindowShapeNow();
+
+        if (api && typeof api.onData === 'function') {
+          api.onData(renderPayload);
+        }
+
+        // Vista previa únicamente bajo ?preview=1 (para verificación visual)
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('preview') === '1') {
+          document.body.classList.add('preview-mode');
+          renderPayload({
+            theme: params.get('theme') || 'indigo-night',
+            text: '今日は日本語を勉強しています。これはとても便利です。',
+            isLive: false,
+            historyIndex: 0,
+            historyTotal: 3,
+            segments: [
+              { text: '今日', reading: 'きょう', meaningEs: 'hoy', hasKanji: true, isWord: true },
+              {
+                text: 'は',
+                meaningEs: 'Marca el tema principal de la oración (se lee «wa»)',
+                hasKanji: false,
+                isWord: true,
+                isParticle: true,
+              },
+              {
+                text: '日本語',
+                reading: 'にほんご',
+                meaningEs: 'idioma japonés',
+                hasKanji: true,
+                isWord: true,
+              },
+              {
+                text: 'を',
+                meaningEs: 'Marca el objeto directo de la acción (se lee «o»)',
+                hasKanji: false,
+                isWord: true,
+                isParticle: true,
+              },
+              {
+                text: '勉強',
+                reading: 'べんきょう',
+                meaningEs: 'estudio / estudiar',
+                hasKanji: true,
+                isWord: true,
+              },
+              {
+                text: 'しています',
+                meaningEs: 'Acción en curso o estado resultante cortés («está …ndo»)',
+                hasKanji: false,
+                isWord: true,
+                isGrammar: true,
+              },
+              { text: '。', hasKanji: false, isWord: false },
+              { text: 'これ', meaningEs: 'esto', hasKanji: false, isWord: true },
+              {
+                text: 'は',
+                meaningEs: 'Marca el tema principal de la oración (se lee «wa»)',
+                hasKanji: false,
+                isWord: true,
+                isParticle: true,
+              },
+              { text: 'とても', meaningEs: 'muy / mucho', hasKanji: false, isWord: true },
+              {
+                text: '便利',
+                reading: 'べんり',
+                meaningEs: 'práctico / útil',
+                hasKanji: true,
+                isWord: true,
+              },
+              {
+                text: 'です',
+                meaningEs: 'Cópula cortés («ser / estar» en registro formal)',
+                hasKanji: false,
+                isWord: true,
+                isGrammar: true,
+              },
+              { text: '。', hasKanji: false, isWord: false },
+            ],
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>

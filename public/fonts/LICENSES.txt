@@ -1,0 +1,24 @@
+FUENTES Y LICENCIAS ABIERTAS UTILIZADAS EN MEGURIGO (Uso comercial permitido - Steam-safe)
+
+1. Jersey 15 & Jersey 25 (Jersey15-Regular.ttf, Jersey25-Regular.ttf)
+   - Licencia: SIL Open Font License 1.1 (ver OFL-Jersey15.txt)
+   - Uso: Logotipo principal MEGURIGO en estilo pixel RPG recto y biselado.
+
+2. Barlow Semi Condensed (BarlowSemiCondensed-SemiBold.ttf, BarlowSemiCondensed-Bold.ttf)
+   - Licencia: SIL Open Font License 1.1 (ver OFL-BarlowSemiCondensed.txt)
+   - Uso: Botones principales, subtítulo del menú y encabezados de alta legibilidad.
+
+3. M PLUS 2 (MPLUS2-wght.ttf)
+   - Licencia: SIL Open Font License 1.1 (ver OFL-MPLUS2.txt)
+   - Uso: Tipografía principal de lectura limpia en español y japonés dentro del libro y ventanas.
+
+4. DotGothic16 (DotGothic16-Regular.ttf)
+   - Licencia: SIL Open Font License 1.1 (ver OFL-DotGothic16.txt)
+   - Uso: Tipografía japonesa pixel art (Kana, Kanji y Furigana en Kotobako).
+
+5. Pixelify Sans (PixelifySans-wght.ttf) & Fredoka (Fredoka-wdth-wght.ttf) & M PLUS Rounded 1c (MPLUSRounded1c-Bold.ttf)
+   - Licencia: SIL Open Font License 1.1 (ver archivos OFL correspondientes)
+   - Uso: Acentos decorativos y respaldo de caracteres.
+
+Audio y efectos de sonido:
+- Sintetizados proceduralmente en tiempo real mediante Web Audio API (100% originales, sin archivos con copyright).

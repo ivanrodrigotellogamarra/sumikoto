@@ -1,0 +1,1596 @@
+#!/usr/bin/env python3
+"""
+SUMIKOTO — Worker local persistente de voz con Silero VAD ONNX + faster-whisper.
+- Soporta 3 niveles de precisión en caliente (cmd: "set_config"):
+    fast   -> tiny  (39M)
+    medium -> base  (74M)
+    deep   -> small (244M, por defecto)
+- Recibe las palabras prioritarias del mazo activo para guiar a Whisper (initial_prompt).
+- Ignora ruido de fondo, música, golpes e idiomas distintos de español o japonés.
+- Aprovecha los hilos de CPU (hasta 8) y evita la doble resta espectral que suaviza consonantes.
+"""
+
+import base64
+from collections import deque
+import gc
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+import wave
+
+import numpy as np
+
+# Forzar UTF-8 sin buffering en stdin/stdout
+try:
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8", write_through=True)
+except Exception:
+    pass
+
+SAMPLE_RATE = 16000
+CPU_THREADS = min(8, max(2, os.cpu_count() or 4))
+
+QUALITY_TO_MODEL = {
+    "fast": "tiny",
+    "medium": "base",
+    "deep": "small",
+}
+
+
+def emit(obj):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+BRACKET_TAG_RE = re.compile(
+    r"\[[^\]]*\]|\([^\)]*\)|（[^）]*）|【[^】]*】|[♪♫🎵🎶]+|\*[^*]*\*"
+)
+HAS_WORD_CHAR_RE = re.compile(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9\u3040-\u30ff\u4e00-\u9faf]")
+ONLY_PUNCT_RE = re.compile(r"^[\s.,;:!?¡¿…\-—_。、！？・「」『』（）\(\)\[\]♪♫\"']+$")
+
+# Alucinaciones típicas de Whisper cuando solo hay silencio/ruido
+HALLUCINATION_ALWAYS_EXACT = {
+    "subtítulos",
+    "subtitulos",
+    "amara.org",
+    "gracias por ver",
+    "gracias por ver el video",
+    "gracias por su atención",
+    "suscríbete",
+    "suscribete",
+    "dale like",
+    "música",
+    "musica",
+    "aplausos",
+    "risas",
+    "silencio",
+    "thank you for watching",
+    "thanks for watching",
+    "subscribe",
+    "you",
+    "oh",
+    "uh",
+    "um",
+    "ah",
+    "hmm",
+    "字幕",
+    "ご視聴ありがとうございました",
+    "ご視聴ありがとうございます",
+    "チャンネル登録",
+}
+
+# Frases válidas si el usuario realmente las dice, pero alucinaciones frecuentes en ruido
+HALLUCINATION_LOW_CONF_EXACT = {
+    "gracias",
+    "thank you",
+    "bye",
+    "ありがとうございました",
+    "ありがとうございます",
+    "ん",
+    "あ",
+    "えー",
+}
+
+HALLUCINATION_SUBSTRINGS = (
+    "subtítulos por",
+    "subtitulos por",
+    "subtítulos realizados",
+    "amara.org",
+    "gracias por ver el",
+    "gracias por suscribirte",
+    "no olvides suscribirte",
+    "ご視聴ありがとう",
+    "チャンネル登録よろしく",
+    "字幕作成",
+    "thanks for watching",
+    "thank you for watching",
+    "please subscribe",
+    "transcribed by",
+    "copyright",
+)
+
+# Cabeceras de initial_prompt para evitar cualquier fuga literal sobre ruido/silencio
+PROMPT_LEAK_SUBSTRINGS = (
+    "conversación en español sobre aprender japonés",
+    "conversacion en espanol sobre aprender japones",
+    "hola, gracias, palabra, frase, mazo, kanji",
+    "日本語の会話練習。こんにちは、ありがとうございます",
+    "日本語の動画字幕",
+    "動画の文脈：",
+    "単語：",
+)
+
+
+ANIME_MUSIC_ONLY_SUBSTRINGS = (
+    "音楽",
+    "オープニング",
+    "エンディング",
+    "提供",
+    "次回予告",
+    "ご視聴",
+    "チャンネル登録",
+    "字幕",
+    "翻訳",
+    "お疲れ様でした",
+    "歌詞",
+    "bgm",
+)
+
+ANIME_EXPRESSIVE_RE = re.compile(
+    r"^(?:あ{2,}|ア{2,}|え{2,}|エ{2,}|お{2,}|オ{2,}|う{2,}|わあ+|きゃあ+|うわあ+|はっ|えっ|あっ|おっ|うっ|ぎゃあ+|"
+    r"(?:あ?は){2,}|(?:ア?ハ){2,}|は{3,}|ふ{3,}|フ{3,}|へ{3,}|わは{2,}|きゃは{2,}|くすくす|ふふっ?|はぁ|はあ+)"
+    r"[!！?？…ー〜っッ。、]*$"
+)
+
+NON_JA_GARBAGE_RE = re.compile(r"[\u0400-\u04ff\uac00-\ud7af\u0e00-\u0e7f\u0600-\u06ff]")
+
+
+def is_likely_music_audio(audio_f32: np.ndarray, sr: int = SAMPLE_RATE) -> bool:
+    """Heurística ligera FFT + envolvente RMS para detectar música/BGM en subtítulos de anime."""
+    if audio_f32.size < int(sr * 0.35):
+        return False
+    dur = float(audio_f32.size) / float(sr)
+    x = audio_f32.astype(np.float32) - float(np.mean(audio_f32))
+    spec = np.abs(np.fft.rfft(x)) ** 2
+    freqs = np.fft.rfftfreq(x.size, d=1.0 / float(sr))
+    total_pow = float(np.sum(spec)) + 1e-12
+    sub_bass = float(np.sum(spec[freqs < 180.0])) / total_pow
+    vocal_band = float(np.sum(spec[(freqs >= 250.0) & (freqs <= 3400.0)])) / total_pow
+    hf_band = float(np.sum(spec[freqs > 4500.0])) / total_pow
+
+    # Envolvente RMS en ventanas de 40 ms
+    win = max(1, int(sr * 0.04))
+    usable = (x.size // win) * win
+    env_cv = 1.0
+    if usable >= win * 4:
+        frames = x[:usable].reshape(-1, win)
+        rms_env = np.sqrt(np.mean(frames * frames, axis=1))
+        env_cv = float(np.std(rms_env) / (float(np.mean(rms_env)) + 1e-6))
+
+    return (
+        sub_bass > 0.42
+        or (hf_band > 0.36 and vocal_band < 0.42)
+        or (dur >= 1.2 and env_cv < 0.22 and vocal_band < 0.58)
+    )
+
+
+def normalize_anime_subtitle_ja(
+    raw_text: str,
+    avg_logprob: float = 0.0,
+    no_speech_prob: float = 0.0,
+) -> str:
+    """
+    Convierte eventos de anime (risa, asombro, grito, suspiro) en expresiones kana naturales
+    y descarta alucinaciones/palabras inexistentes provocadas por música o efectos.
+    """
+    if not raw_text:
+        return ""
+    s = raw_text.strip()
+    if not s:
+        return ""
+
+    # Descartar de inmediato líneas musicales/cantadas marcadas con ♪ o ♫
+    if "♪" in s or "♫" in s:
+        return ""
+
+    # Mapear etiquetas acústicas de Whisper a expresiones anime en kana ANTES de limpiar corchetes
+    tag_replacements = [
+        (r"[\(\[（【]\s*(?:音楽|歌|ミュージック|bgm|music|singing|song|applause|拍手|無音|silence)\s*[\)\]）】]", " "),
+        (r"[\(\[（【]\s*(?:くすくす|chuckle|giggle)\s*[\)\]）】]", " ふふっ "),
+        (r"[\(\[（【]\s*(?:笑い|笑|大笑い|laughter|laughing|laughs?)\s*[\)\]）】]", " あはは！ "),
+        (r"[\(\[（【]\s*(?:驚き|叫び声|悲鳴|叫び|gasp|scream|screaming|shout)\s*[\)\]）】]", " ああああ！ "),
+        (r"[\(\[（【]\s*(?:ため息|溜め息|sigh|sighs?)\s*[\)\]）】]", " はぁ… "),
+    ]
+    had_mapped_expr = False
+    for pat, repl in tag_replacements:
+        if re.search(pat, s, flags=re.IGNORECASE):
+            if repl.strip():
+                had_mapped_expr = True
+            s = re.sub(pat, repl, s, flags=re.IGNORECASE)
+
+    # Limpiar cualquier otro corchete residual o símbolo musical
+    s = BRACKET_TAG_RE.sub(" ", s)
+    s = re.sub(r"[♪♫🎵🎶]+", " ", s)
+    s = re.sub(r"\s+", "", s).strip("、。,.・")
+    if not s or ONLY_PUNCT_RE.match(s):
+        return ""
+
+    # Rechazar idiomas extraños (cirílico, hangul, tailandés, árabe o latin suelto en anime JP)
+    if NON_JA_GARBAGE_RE.search(s):
+        return ""
+    if re.search(r"[A-Za-z]{2,}", s):
+        return ""
+    if not re.search(r"[\u3040-\u30ff\u4e00-\u9faf]", s):
+        return ""
+
+    low_s = s.lower()
+    for bad in ANIME_MUSIC_ONLY_SUBSTRINGS:
+        if bad in low_s:
+            return ""
+    for sub in HALLUCINATION_SUBSTRINGS:
+        if sub in low_s:
+            return ""
+    for leak in PROMPT_LEAK_SUBSTRINGS:
+        if leak in low_s:
+            return ""
+
+    # Normalizar expresiones anime en kana (topes naturales, sin bucles infinitos)
+    s = re.sub(r"あ{3,}|ア{3,}", "ああああ！", s)
+    s = re.sub(r"え{3,}|エ{3,}", "えええ！？", s)
+    s = re.sub(r"お{3,}|オ{3,}", "おおお！", s)
+    s = re.sub(r"うわあ+|ウワア+", "うわああ！", s)
+    s = re.sub(r"わあ{2,}|ワア{2,}", "わああ！", s)
+    s = re.sub(r"きゃあ+|キャア+", "きゃああ！", s)
+    s = re.sub(r"ぎゃあ+|ギャア+", "ぎゃああ！", s)
+    s = re.sub(r"あは{2,}|(?:あは){2,}|アハ{2,}|(?:アハ){2,}", "あはは！", s)
+    s = re.sub(r"は{3,}|ハ{3,}", "ははは！", s)
+    s = re.sub(r"ふ{3,}|フ{3,}", "ふふふ", s)
+    s = re.sub(r"へ{3,}|ヘ{3,}", "へへへ", s)
+    s = re.sub(r"(?:わは){2,}", "わはは！", s)
+    s = re.sub(r"(?:きゃは){2,}", "きゃはは！", s)
+    if s == "はっ":
+        s = "はっ！"
+    elif s == "えっ":
+        s = "えっ！？"
+    elif s == "あっ":
+        s = "あっ！"
+
+    # Normalizar signos repetidos
+    s = re.sub(r"！{2,}", "！", s)
+    s = re.sub(r"？{2,}", "？", s)
+    s = re.sub(r"！？+", "！？", s)
+
+    is_expr = had_mapped_expr or bool(ANIME_EXPRESSIVE_RE.match(s))
+
+    # Rechazar bucles de alucinación (misma secuencia de 2+ chars repetida 3+ veces seguidas)
+    if not is_expr and re.search(r"(.{2,6}?)\1{2,}", s):
+        return ""
+    # Rechazar un mismo kana no expresivo repetido 5+ veces (ej. ててててて / ののののの)
+    if not is_expr and re.search(r"([^あえおアエオはふへハフヘ!！?？ー])\1{4,}", s):
+        return ""
+
+    # Rechazar alucinación tipo ensalada de kanji/katakana sin gramática hiragana a baja confianza
+    has_hiragana = bool(re.search(r"[\u3040-\u309f]", s))
+    if not is_expr:
+        if avg_logprob < -0.78 and not has_hiragana:
+            return ""
+        if avg_logprob < -0.65 and re.search(r"[\u4e00-\u9faf]{6,}", s):
+            return ""
+        if len(s) == 1 and avg_logprob < -0.55:
+            return ""
+        if no_speech_prob >= 0.55:
+            return ""
+
+    return s
+
+
+def clean_transcript(text: str, max_no_speech_prob: float = 0.0) -> str:
+    if not text:
+        return ""
+    cleaned = BRACKET_TAG_RE.sub(" ", text)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if not cleaned or ONLY_PUNCT_RE.match(cleaned):
+        return ""
+    if not HAS_WORD_CHAR_RE.search(cleaned):
+        return ""
+
+    low = cleaned.lower().strip(" .!?,;:¡¿。、！？…")
+    if not low or low in HALLUCINATION_ALWAYS_EXACT:
+        return ""
+    if max_no_speech_prob >= 0.45 and low in HALLUCINATION_LOW_CONF_EXACT:
+        return ""
+    for sub in HALLUCINATION_SUBSTRINGS:
+        if sub in low:
+            return ""
+    for leak in PROMPT_LEAK_SUBSTRINGS:
+        if leak in low:
+            return ""
+    return cleaned
+
+
+def prepare_clean_speech_audio(
+    audio: np.ndarray,
+    sr: int = SAMPLE_RATE,
+    max_agc_gain: float = 8.0,
+) -> np.ndarray:
+    """
+    Limpieza inteligente para voz lejana, baja o entrecortada:
+    - Quita offset DC.
+    - Aplica pasa-altos suave (~75 Hz) para eliminar zumbidos graves/aire.
+    - Pre-énfasis ligero (0.25) para realzar consonantes en micrófonos lejanos.
+    - AGC adaptativo con limitador suave tanh para levantar voces muy bajas (rms >= 0.0012).
+    """
+    if audio.size < 32:
+        return audio
+
+    x = (audio - float(np.mean(audio))).astype(np.float32)
+
+    # Pasa-altos vectorizado en frecuencia (rampa coseno suave 55..85 Hz)
+    freqs = np.fft.rfftfreq(x.size, d=1.0 / float(sr))
+    hp = np.ones_like(freqs, dtype=np.float32)
+    low_mask = freqs <= 55.0
+    mid_mask = (freqs > 55.0) & (freqs < 85.0)
+    hp[low_mask] = 0.0
+    hp[mid_mask] = 0.5 * (1.0 - np.cos(np.pi * (freqs[mid_mask] - 55.0) / 30.0))
+    y = np.fft.irfft(np.fft.rfft(x) * hp, n=x.size).astype(np.float32)
+
+    # Pre-énfasis ligero para mejorar nitidez de consonantes a distancia
+    if y.size > 1:
+        y_pre = np.empty_like(y)
+        y_pre[0] = y[0]
+        y_pre[1:] = y[1:] - np.float32(0.25) * y[:-1]
+        y = y_pre
+
+    rms = float(np.sqrt(np.mean(y * y)))
+    if 0.0012 < rms < 0.085:
+        gain = min(float(max_agc_gain), 0.115 / rms)
+        y = y * np.float32(gain)
+        # Compresión suave tanh para evitar clipping si hay un golpe puntual
+        peak = float(np.max(np.abs(y)))
+        if peak > 0.85:
+            y = np.tanh(y / np.float32(0.85)) * np.float32(0.92)
+
+    return np.clip(y, -1.0, 1.0).astype(np.float32)
+
+
+def build_initial_prompt(lang: str, deck_words_ja) -> str:
+    if lang == "ja":
+        base = "日本語の会話練習。こんにちは、ありがとうございます、はい、いいえ。"
+        words = [
+            str(w).strip()
+            for w in (deck_words_ja or [])
+            if str(w).strip() and len(str(w).strip()) <= 16
+        ][:35]
+        if words:
+            return base + "単語：" + "、".join(words)
+        return base
+    return (
+        "Conversación en español sobre aprender japonés: "
+        "hola, gracias, palabra, frase, mazo, kanji, hiragana, katakana, pronunciación."
+    )
+
+
+def build_subtitle_prompt(deck_words_ja, context_words=None, recent_lines=None) -> str:
+    """
+    Construye un initial_prompt compacto (<= 190 chars) específico para subtítulos de video JP:
+    prioriza palabras clave visuales de la pantalla (título, personajes, texto visible),
+    últimas 1-2 líneas confirmadas del diálogo y palabras prioritarias del mazo.
+    """
+    header = "日本語の動画字幕。"
+    parts = [header]
+    used_len = len(header)
+
+    seen_words = set()
+    ctx_words = []
+    for raw_w in (context_words or []):
+        w = str(raw_w or "").strip()
+        if not w or len(w) > 20 or w in seen_words:
+            continue
+        seen_words.add(w)
+        ctx_words.append(w)
+        if len(ctx_words) >= 20:
+            break
+
+    if ctx_words:
+        prefix = "動画の文脈："
+        chunk = prefix + "、".join(ctx_words)
+        if used_len + len(chunk) + 1 <= 190:
+            parts.append(chunk + "。")
+            used_len += len(chunk) + 1
+        else:
+            fitted = []
+            cur = len(prefix) + 1
+            for w in ctx_words:
+                if used_len + cur + len(w) + 1 > 160:
+                    break
+                fitted.append(w)
+                cur += len(w) + 1
+            if fitted:
+                piece = prefix + "、".join(fitted) + "。"
+                parts.append(piece)
+                used_len += len(piece)
+
+    tail_lines = []
+    for raw_l in (recent_lines or [])[-2:]:
+        line_s = str(raw_l or "").strip().replace("\n", " ")[:40]
+        if line_s:
+            tail_lines.append(line_s)
+    if tail_lines:
+        for ln in tail_lines:
+            ln_clean = ln if ln.endswith(("。", "！", "？", "!", "?")) else ln + "。"
+            if used_len + len(ln_clean) <= 188:
+                parts.append(ln_clean)
+                used_len += len(ln_clean)
+
+    deck_fitted = []
+    deck_prefix = "単語："
+    for raw_w in (deck_words_ja or [])[:15]:
+        w = str(raw_w or "").strip()
+        if not w or len(w) > 16 or w in seen_words:
+            continue
+        add_len = len(w) + (1 if deck_fitted else len(deck_prefix))
+        if used_len + add_len > 190:
+            break
+        seen_words.add(w)
+        deck_fitted.append(w)
+        used_len += add_len
+    if deck_fitted:
+        parts.append(deck_prefix + "、".join(deck_fitted))
+
+    return "".join(parts)[:190]
+
+
+def decode_wav_to_16k_float32(raw_bytes: bytes):
+    with wave.open(io.BytesIO(raw_bytes), "rb") as wf:
+        channels = wf.getnchannels()
+        sampwidth = wf.getsampwidth()
+        framerate = wf.getframerate()
+        nframes = wf.getnframes()
+        pcm = wf.readframes(nframes)
+
+    if nframes == 0 or framerate <= 0:
+        return np.zeros((0,), dtype=np.float32)
+
+    if sampwidth == 2:
+        audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+    elif sampwidth == 4:
+        audio = np.frombuffer(pcm, dtype=np.int32).astype(np.float32) / 2147483648.0
+    elif sampwidth == 1:
+        audio = (np.frombuffer(pcm, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+    else:
+        raise ValueError(f"Unsupported WAV sample width: {sampwidth}")
+
+    if channels > 1:
+        audio = audio.reshape(-1, channels).mean(axis=1)
+
+    if framerate != SAMPLE_RATE and audio.size > 0:
+        new_len = max(1, int(round(audio.size * float(SAMPLE_RATE) / float(framerate))))
+        x_old = np.linspace(0.0, 1.0, num=audio.size, endpoint=False)
+        x_new = np.linspace(0.0, 1.0, num=new_len, endpoint=False)
+        audio = np.interp(x_new, x_old, audio).astype(np.float32)
+
+    return audio.astype(np.float32)
+
+
+def decode_any_audio_to_16k_float32(raw_bytes: bytes, mime_type: str) -> np.ndarray:
+    is_wav = len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WAVE"
+    if is_wav:
+        return decode_wav_to_16k_float32(raw_bytes)
+
+    import av
+
+    container = av.open(io.BytesIO(raw_bytes))
+    resampler = av.AudioResampler(format="fltp", layout="mono", rate=SAMPLE_RATE)
+    chunks = []
+    for frame in container.decode(audio=0):
+        for resampled in resampler.resample(frame):
+            chunks.append(resampled.to_ndarray()[0])
+    container.close()
+    if not chunks:
+        return np.zeros((0,), dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32)
+
+
+def decode_pcm16_b64_to_float32(pcm16_b64: str) -> np.ndarray:
+    if not pcm16_b64:
+        return np.zeros((0,), dtype=np.float32)
+    raw = base64.b64decode(pcm16_b64)
+    if len(raw) < 2:
+        return np.zeros((0,), dtype=np.float32)
+    if len(raw) % 2 == 1:
+        raw = raw[:-1]
+    return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+
+
+def compute_chunk_vad_prob(vad_model, chunk_f32: np.ndarray) -> float:
+    if chunk_f32.size < 512:
+        return 0.0
+    rms = float(np.sqrt(np.mean(chunk_f32 * chunk_f32)))
+    if rms < 0.002:
+        return 0.0
+    usable = (chunk_f32.size // 512) * 512
+    try:
+        probs = vad_model(chunk_f32[:usable], num_samples=512)
+        return float(max(0.0, min(1.0, float(np.max(probs)))))
+    except Exception:
+        return 0.0
+
+
+def transcribe_es_ja(
+    wm,
+    fw_vad,
+    audio_f32: np.ndarray,
+    hint_lang: str = "mixed",
+    deck_words_ja=None,
+    is_peek: bool = False,
+    force_lang: str = "",
+    screen_context_words=None,
+    screen_recent_lines=None,
+    max_agc_gain: float = 8.0,
+):
+    t0 = time.perf_counter()
+    if audio_f32.size == 0:
+        return {"ok": True, "text": "", "ignored": True, "reason": "empty_audio", "ms": 0}
+
+    dur = float(audio_f32.size) / float(SAMPLE_RATE)
+    rms = float(np.sqrt(np.mean(audio_f32 * audio_f32)))
+    if dur < 0.20 or rms < 0.0010:
+        return {
+            "ok": True,
+            "text": "",
+            "ignored": True,
+            "reason": "too_quiet",
+            "ms": int((time.perf_counter() - t0) * 1000),
+        }
+
+    cleaned_audio = prepare_clean_speech_audio(audio_f32, SAMPLE_RATE, max_agc_gain=max_agc_gain)
+
+    if force_lang == "ja":
+        vad_opts = fw_vad.VadOptions(
+            threshold=0.38,
+            min_speech_duration_ms=140,
+            min_silence_duration_ms=320,
+            speech_pad_ms=220,
+        )
+    else:
+        vad_opts = fw_vad.VadOptions(
+            threshold=0.22,
+            min_speech_duration_ms=95,
+            min_silence_duration_ms=420,
+            speech_pad_ms=300,
+        )
+    ts = fw_vad.get_speech_timestamps(cleaned_audio, vad_opts)
+    if not ts:
+        return {
+            "ok": True,
+            "text": "",
+            "ignored": True,
+            "reason": "no_speech_vad",
+            "ms": int((time.perf_counter() - t0) * 1000),
+        }
+
+    collected = fw_vad.collect_chunks(cleaned_audio, ts)
+    if isinstance(collected, tuple):
+        collected = collected[0]
+    if isinstance(collected, list):
+        speech_audio = (
+            np.concatenate(collected).astype(np.float32)
+            if collected
+            else np.zeros((0,), dtype=np.float32)
+        )
+    else:
+        speech_audio = np.asarray(collected, dtype=np.float32)
+
+    if speech_audio.size < 1600:
+        return {
+            "ok": True,
+            "text": "",
+            "ignored": True,
+            "reason": "no_speech_vad",
+            "ms": int((time.perf_counter() - t0) * 1000),
+        }
+
+    if force_lang == "ja":
+        chosen = "ja"
+        p_ja = 1.0
+        p_es = 0.0
+        top_prob_f = 1.0
+    else:
+        top_lang, top_prob, all_probs = wm.detect_language(speech_audio)
+        prob_map = dict(all_probs) if all_probs else {}
+        p_es = float(prob_map.get("es", 0.0))
+        p_ja = float(prob_map.get("ja", 0.0))
+        top_lang_s = str(top_lang or "").lower()
+        top_prob_f = float(top_prob or 0.0)
+
+        # Descartar únicamente si es con alta certeza otro idioma (p. ej. video/música en inglés).
+        # En peek intermedio exigimos señal real de ES o JA para no encender el orbe con inglés.
+        if top_lang_s not in ("es", "ja") and (
+            (top_prob_f >= 0.72 and max(p_es, p_ja) < 0.10)
+            or (is_peek and max(p_es, p_ja) < 0.22)
+        ):
+            return {
+                "ok": True,
+                "text": "",
+                "language": top_lang_s,
+                "prob": round(top_prob_f, 3),
+                "ignored": True,
+                "reason": "no_es_ja_words",
+                "ms": int((time.perf_counter() - t0) * 1000),
+            }
+
+        # Sesgo suave según el modo activo sin impedir hablar en el otro idioma
+        if hint_lang == "es_only":
+            chosen = "ja" if (p_ja >= 0.42 and p_ja > p_es) else "es"
+        elif hint_lang == "jp_only":
+            chosen = "es" if (p_es >= 0.42 and p_es > p_ja) else "ja"
+        else:
+            if abs(p_es - p_ja) < 0.04:
+                chosen = "es"
+            else:
+                chosen = "ja" if p_ja > p_es else "es"
+
+    if force_lang == "ja":
+        initial_prompt = build_subtitle_prompt(
+            deck_words_ja,
+            screen_context_words,
+            screen_recent_lines,
+        )
+    else:
+        initial_prompt = build_initial_prompt(chosen, deck_words_ja)
+
+    likely_music = is_likely_music_audio(speech_audio, SAMPLE_RATE) if force_lang == "ja" else False
+
+    segments_iter, _info = wm.transcribe(
+        speech_audio,
+        language=chosen,
+        initial_prompt=initial_prompt,
+        beam_size=1 if is_peek else 4,
+        best_of=1,
+        temperature=0.0 if is_peek else [0.0, 0.2],
+        repetition_penalty=1.15,
+        no_repeat_ngram_size=3,
+        without_timestamps=True,
+        vad_filter=False,
+        no_speech_threshold=0.55 if force_lang == "ja" else 0.76,
+        log_prob_threshold=-1.05 if force_lang == "ja" else -1.8,
+        compression_ratio_threshold=2.0 if force_lang == "ja" else 2.3,
+        condition_on_previous_text=False,
+    )
+
+    kept_parts = []
+    max_nsp = 0.0
+    min_alp = 0.0
+    for seg in segments_iter:
+        nsp = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
+        alp = float(getattr(seg, "avg_logprob", 0.0) or 0.0)
+        raw_seg_txt = getattr(seg, "text", "") or ""
+        if force_lang == "ja":
+            norm_part = normalize_anime_subtitle_ja(raw_seg_txt, avg_logprob=alp, no_speech_prob=nsp)
+            if not norm_part:
+                continue
+            is_expr = bool(ANIME_EXPRESSIVE_RE.match(norm_part))
+            if likely_music:
+                if nsp >= 0.35 or (alp <= -0.62 and not (is_expr and alp > -0.90)):
+                    continue
+            else:
+                if nsp >= 0.55 or (alp <= -0.95 and not (is_expr and alp > -1.20)):
+                    continue
+            if nsp > max_nsp:
+                max_nsp = nsp
+            if alp < min_alp:
+                min_alp = alp
+            kept_parts.append(norm_part)
+        else:
+            if nsp >= 0.76 or alp <= -1.8:
+                continue
+            if nsp > max_nsp:
+                max_nsp = nsp
+            part = clean_transcript(raw_seg_txt, max_no_speech_prob=nsp)
+            if part:
+                kept_parts.append(part)
+
+    raw_text = ("".join(kept_parts) if force_lang == "ja" else " ".join(kept_parts)).strip()
+    clean_text = (
+        normalize_anime_subtitle_ja(raw_text, avg_logprob=min_alp, no_speech_prob=max_nsp)
+        if force_lang == "ja"
+        else clean_transcript(raw_text, max_no_speech_prob=max_nsp)
+    )
+    elapsed_ms = int((time.perf_counter() - t0) * 1000)
+
+    if not clean_text:
+        return {
+            "ok": True,
+            "text": "",
+            "language": chosen,
+            "prob": round(max(p_es, p_ja, top_prob_f), 3),
+            "ignored": True,
+            "reason": "no_words",
+            "ms": elapsed_ms,
+        }
+
+    return {
+        "ok": True,
+        "text": clean_text,
+        "language": chosen,
+        "prob": round(max(p_es, p_ja, top_prob_f), 3),
+        "ignored": False,
+        "engine": "faster-whisper",
+        "ms": elapsed_ms,
+    }
+
+
+ECHO_NORM_KEEP_RE = re.compile(r"[^a-záéíóúüñ0-9\u3040-\u309f\u4e00-\u9faf]+")
+
+
+def normalize_echo_text(text: str) -> str:
+    """Normaliza texto ES/JA (katakana -> hiragana, sin puntuación) para detectar eco de video."""
+    if not text:
+        return ""
+    s = str(text).lower().strip()
+    out_chars = []
+    for ch in s:
+        code = ord(ch)
+        if 0x30A1 <= code <= 0x30F6:
+            out_chars.append(chr(code - 0x60))
+        else:
+            out_chars.append(ch)
+    norm = "".join(out_chars)
+    return ECHO_NORM_KEEP_RE.sub("", norm)
+
+
+def compute_text_overlap_ratio(mic_text: str, sub_text: str) -> float:
+    nm = normalize_echo_text(mic_text)
+    ns = normalize_echo_text(sub_text)
+    if len(nm) < 2 or len(ns) < 2:
+        return 0.0
+    if nm in ns or (len(ns) >= 3 and ns in nm):
+        return 1.0
+    if len(nm) < 3 or len(ns) < 3:
+        return 0.0
+    bm = {nm[i : i + 2] for i in range(len(nm) - 1)}
+    bs = {ns[i : i + 2] for i in range(len(ns) - 1)}
+    if not bm:
+        return 0.0
+    return float(len(bm & bs)) / float(len(bm))
+
+
+class SystemAudioRefBuffer:
+    """Buffer circular del audio reproducido por la PC (loopback) + subtítulos recientes."""
+
+    def __init__(self, max_seconds: float = 4.5, sr: int = SAMPLE_RATE):
+        self.sr = int(sr)
+        self.max_samples = max(self.sr, int(round(max_seconds * self.sr)))
+        self.samples = np.zeros((0,), dtype=np.float32)
+        self.last_push_ts = 0.0
+        self.last_loud_ts = 0.0
+        self.recent_rms = 0.0
+        self.recent_sub_texts = deque(maxlen=16)
+
+    def push_audio(self, chunk_f32: np.ndarray, now_ts=None):
+        if chunk_f32 is None or chunk_f32.size == 0:
+            return
+        ts = time.monotonic() if now_ts is None else float(now_ts)
+        arr = np.asarray(chunk_f32, dtype=np.float32).reshape(-1)
+        rms = float(np.sqrt(np.mean(arr * arr)))
+        self.last_push_ts = ts
+        self.recent_rms = rms
+        if rms >= 0.004:
+            self.last_loud_ts = ts
+        if self.samples.size == 0:
+            merged = arr
+        else:
+            merged = np.concatenate((self.samples, arr))
+        if merged.size > self.max_samples:
+            merged = merged[-self.max_samples :]
+        self.samples = merged.astype(np.float32, copy=False)
+
+    def add_sub_text(self, text: str, now_ts=None):
+        norm = normalize_echo_text(text)
+        if len(norm) < 2:
+            return
+        ts = time.monotonic() if now_ts is None else float(now_ts)
+        raw = str(text).strip()
+        if self.recent_sub_texts:
+            last_ts, _last_raw, last_norm = self.recent_sub_texts[-1]
+            if last_norm == norm and (ts - last_ts) < 2.0:
+                self.recent_sub_texts[-1] = (ts, raw, norm)
+                return
+        self.recent_sub_texts.append((ts, raw, norm))
+
+    def is_active(self, max_age: float = 1.6, min_rms: float = 0.004, now_ts=None) -> bool:
+        if self.samples.size < int(self.sr * 0.35):
+            return False
+        now = time.monotonic() if now_ts is None else float(now_ts)
+        if (now - self.last_loud_ts) > max_age:
+            return False
+        tail_len = min(self.samples.size, int(self.sr * 0.6))
+        tail = self.samples[-tail_len:]
+        tail_rms = float(np.sqrt(np.mean(tail * tail)))
+        return max(self.recent_rms, tail_rms) >= min_rms
+
+    def get_tail(self, num_samples: int) -> np.ndarray:
+        n = min(int(num_samples), self.samples.size)
+        if n <= 0:
+            return np.zeros((0,), dtype=np.float32)
+        return self.samples[-n:]
+
+    def reset(self, clear_subs: bool = False):
+        self.samples = np.zeros((0,), dtype=np.float32)
+        self.last_push_ts = 0.0
+        self.last_loud_ts = 0.0
+        self.recent_rms = 0.0
+        if clear_subs:
+            self.recent_sub_texts.clear()
+
+
+def _stft_log_and_vocal(x: np.ndarray, norm_scale: float, n_fft: int = 512, hop: int = 160):
+    """Espectrograma log-magnitud invariante al nivel (187–4000 Hz) + RMS vocal exacto por Parseval."""
+    win = np.hanning(n_fft).astype(np.float32)
+    frames = np.lib.stride_tricks.sliding_window_view(x, n_fft)[::hop] * win
+    mag = np.abs(np.fft.rfft(frames, axis=1))[:, 6:128]  # ~187..4000 Hz (122 bins)
+    win_pow = float(np.sum(win * win))
+    vocal_env = np.sqrt(
+        2.0 * np.sum(mag * mag, axis=1) / (float(n_fft) * win_pow) + 1e-12
+    ).astype(np.float32)
+    log_mag = np.log1p((mag / (norm_scale * 24.0)) * 4.0).astype(np.float32)
+    return log_mag, vocal_env
+
+
+def compute_multiband_echo_score(
+    mic_f32: np.ndarray,
+    ref_f32: np.ndarray,
+    sr: int = SAMPLE_RATE,
+):
+    """
+    Devuelve (best_corr, mic_vocal_rms, aligned_ref_vocal_rms).
+    Usa correlación 2D deslizante vectorizada sobre espectrograma STFT de banda estrecha
+    (122 bins entre 187–4000 Hz, hop 10 ms): inmune a fase, EQ de parlantes, reverberación
+    y volumen, con brecha amplia entre fuga real de PC y double-talk.
+    """
+    n_fft = 512
+    hop = max(1, int(sr * 0.01))  # 10 ms por frame
+    max_mic = int(3.2 * sr)
+    mic = mic_f32[-max_mic:] if mic_f32.size > max_mic else mic_f32
+    max_ref = mic.size + int(1.4 * sr)
+    ref = ref_f32[-max_ref:] if ref_f32.size > max_ref else ref_f32
+
+    if mic.size < int(0.32 * sr) or ref.size < mic.size or mic.size < n_fft:
+        return 0.0, 0.0, 0.0
+
+    mic_z = (mic - float(np.mean(mic))).astype(np.float32)
+    ref_z = (ref - float(np.mean(ref))).astype(np.float32)
+    m_rms_all = float(np.sqrt(np.mean(mic_z * mic_z))) + 1e-8
+    r_rms_all = float(np.sqrt(np.mean(ref_z * ref_z))) + 1e-8
+
+    M_spec, m_vocal = _stft_log_and_vocal(mic_z, m_rms_all, n_fft=n_fft, hop=hop)
+    R_spec, r_vocal = _stft_log_and_vocal(ref_z, r_rms_all, n_fft=n_fft, hop=hop)
+    T, F = M_spec.shape
+    R_len = int(R_spec.shape[0])
+    L = R_len - T + 1
+    if T < 8 or L <= 0:
+        return 0.0, 0.0, 0.0
+
+    # Restar la media temporal por bin a M_spec cancela la EQ fija del parlante
+    m0 = (M_spec - np.mean(M_spec, axis=0, keepdims=True)).astype(np.float64)
+    m_norm = float(np.sqrt(np.sum(m0 * m0)))
+    if m_norm < 1e-6:
+        return 0.0, float(np.sqrt(np.mean(m_vocal * m_vocal))), 0.0
+
+    # Correlación 2D deslizante vectorizada vía FFT batch sobre axis=0
+    n_cfft = 1
+    while n_cfft < R_len + T:
+        n_cfft <<= 1
+    R64 = R_spec.astype(np.float64)
+    fft_r = np.fft.rfft(R64, n=n_cfft, axis=0)
+    fft_m = np.fft.rfft(m0, n=n_cfft, axis=0)
+    cross_total = np.sum(
+        np.fft.irfft(fft_r * np.conj(fft_m), n=n_cfft, axis=0)[:L, :],
+        axis=1,
+    )
+
+    # Varianza local exacta por bin mediante sumas acumuladas
+    zrow = np.zeros((1, F), dtype=np.float64)
+    cs1 = np.vstack((zrow, np.cumsum(R64, axis=0)))
+    cs2 = np.vstack((zrow, np.cumsum(R64 * R64, axis=0)))
+    win_sum = cs1[T:, :] - cs1[:L, :]
+    win_sq = cs2[T:, :] - cs2[:L, :]
+    win_var_total = np.maximum(
+        0.0,
+        np.sum(win_sq - (win_sum * win_sum) / float(T), axis=1),
+    )
+    denom = m_norm * np.sqrt(win_var_total)
+    corr = np.zeros((L,), dtype=np.float64)
+    valid = denom > 1e-6
+    corr[valid] = cross_total[valid] / denom[valid]
+
+    best_lag = int(np.argmax(corr))
+    best_corr = float(np.clip(corr[best_lag], -1.0, 1.0))
+
+    mic_vocal_rms = float(np.sqrt(np.mean(m_vocal * m_vocal)))
+    aligned_ref_vocal = r_vocal[best_lag : best_lag + T]
+    aligned_ref_rms = float(np.sqrt(np.mean(aligned_ref_vocal * aligned_ref_vocal)))
+
+    # Protección: si el usuario pausó el video y empezó a hablar sobre el silencio final
+    tail_len = max(6, int(T * 0.40))
+    mic_tail_rms = float(np.sqrt(np.mean(m_vocal[-tail_len:] ** 2)))
+    ref_tail_rms = float(np.sqrt(np.mean(aligned_ref_vocal[-tail_len:] ** 2)))
+    if ref_tail_rms < 0.0025 and mic_tail_rms > 0.012:
+        return 0.0, mic_vocal_rms, aligned_ref_rms
+
+    # También proteger si en la mitad con más energía vocal del mic la referencia está en silencio
+    half = max(4, T // 2)
+    m_first = float(np.sqrt(np.mean(m_vocal[:half] ** 2)))
+    m_second = float(np.sqrt(np.mean(m_vocal[half:] ** 2)))
+    if m_second >= m_first:
+        loud_mic, loud_ref = m_second, float(np.sqrt(np.mean(aligned_ref_vocal[half:] ** 2)))
+    else:
+        loud_mic, loud_ref = m_first, float(np.sqrt(np.mean(aligned_ref_vocal[:half] ** 2)))
+    if loud_ref < 0.0025 and loud_mic > 0.012:
+        return 0.0, mic_vocal_rms, aligned_ref_rms
+
+    return best_corr, mic_vocal_rms, aligned_ref_rms
+
+
+def is_pc_audio_echo(
+    mic_f32: np.ndarray,
+    sys_ref_buf,
+    is_full_utterance: bool = False,
+    now_ts=None,
+):
+    if sys_ref_buf is None:
+        return False, 0.0
+    max_age = 1.8 if is_full_utterance else 1.2
+    if not sys_ref_buf.is_active(max_age=max_age, min_rms=0.0035, now_ts=now_ts):
+        return False, 0.0
+
+    ref_tail = sys_ref_buf.get_tail(mic_f32.size + int(1.4 * SAMPLE_RATE))
+    corr, mic_rms, ref_rms = compute_multiband_echo_score(mic_f32, ref_tail, sr=SAMPLE_RATE)
+    if ref_rms < 0.003:
+        return False, corr
+
+    if is_full_utterance:
+        if corr >= 0.66:
+            return True, corr
+        if corr >= 0.58 and mic_rms <= max(0.025, ref_rms * 0.35):
+            return True, corr
+    else:
+        if corr >= 0.70:
+            return True, corr
+        if corr >= 0.62 and mic_rms <= max(0.022, ref_rms * 0.32):
+            return True, corr
+    return False, corr
+
+
+def matches_recent_sub_text(
+    mic_text: str,
+    sys_ref_buf,
+    max_age: float = 10.0,
+    now_ts=None,
+) -> bool:
+    if sys_ref_buf is None or not mic_text:
+        return False
+    nm = normalize_echo_text(mic_text)
+    if len(nm) < 2:
+        return False
+    now = time.monotonic() if now_ts is None else float(now_ts)
+    recent_norms = []
+    for ts, _raw, norm in sys_ref_buf.recent_sub_texts:
+        if (now - ts) <= max_age:
+            recent_norms.append(norm)
+            if compute_text_overlap_ratio(nm, norm) >= 0.45:
+                return True
+    if len(recent_norms) >= 2:
+        joined = recent_norms[-2] + recent_norms[-1]
+        if compute_text_overlap_ratio(nm, joined) >= 0.45:
+            return True
+    return False
+
+
+class StreamSession:
+    def __init__(self, subtitle_mode: bool = False, practice_mode: bool = False):
+        self.subtitle_mode = subtitle_mode
+        self.practice_mode = practice_mode
+        self.preroll = deque(maxlen=3)  # ~768 ms para no cortar la primera sílaba
+        self.speech_chunks = []
+        self.total_samples = 0
+        self.in_speech = False
+        self.silence_ms = 0
+        self.last_peek_samples = 0
+        self.word_confirmed = False
+        self.confirmed_preview = ""
+        self.confirmed_lang = ""
+        if subtitle_mode:
+            self.vad_onset = 0.42
+            self.vad_hold = 0.28
+            self.end_silence_ms = 650
+            self.max_samples = SAMPLE_RATE * 7
+            self.first_peek_samples = 11000
+            self.peek_interval = 9500
+        elif practice_mode:
+            self.preroll = deque(maxlen=3)
+            self.vad_onset = 0.30
+            self.vad_hold = 0.22
+            self.end_silence_ms = 550
+            self.max_samples = SAMPLE_RATE * 10
+            self.first_peek_samples = 9500
+            self.peek_interval = 7000
+        else:
+            self.preroll = deque(maxlen=4)  # ~1 s para no cortar inicios suaves o lejanos
+            self.vad_onset = 0.28
+            self.vad_hold = 0.20
+            self.end_silence_ms = 1250  # tolera pausas/habla entrecortada sin cortar la frase
+            self.max_samples = SAMPLE_RATE * 18
+            self.first_peek_samples = 12500
+            self.peek_interval = 8000
+
+    def reset(self):
+        self.preroll.clear()
+        self.speech_chunks = []
+        self.total_samples = 0
+        self.in_speech = False
+        self.silence_ms = 0
+        self.last_peek_samples = 0
+        self.word_confirmed = False
+        self.confirmed_preview = ""
+        self.confirmed_lang = ""
+
+    def push_chunk(
+        self,
+        chunk_f32: np.ndarray,
+        vad_model,
+        wm,
+        fw_vad,
+        hint_lang: str,
+        deck_words_ja,
+        finalize: bool = False,
+        screen_context_words=None,
+        screen_recent_lines=None,
+        sys_ref_buf=None,
+    ):
+        force_lang = "ja" if (self.subtitle_mode or self.practice_mode) else ""
+        use_echo_cancel = (not self.subtitle_mode) and (not self.practice_mode)
+        eff_deck_words = [] if self.practice_mode else deck_words_ja
+        eff_recent_lines = ["日本語の単語と例文の発音練習。"] if self.practice_mode else screen_recent_lines
+        pc_audio_active = (
+            use_echo_cancel
+            and (sys_ref_buf is not None)
+            and sys_ref_buf.is_active(max_age=1.2, min_rms=0.005)
+        )
+        eff_vad_onset = 0.46 if pc_audio_active else self.vad_onset
+        eff_vad_hold = 0.30 if pc_audio_active else self.vad_hold
+        max_agc_gain = 3.0 if pc_audio_active else 8.0
+
+        if chunk_f32.size == 0:
+            if not (finalize and self.in_speech and self.total_samples > 0):
+                if finalize:
+                    self.reset()
+                return {"ok": True, "state": "idle", "word_detected": False}
+            vad_prob = 0.0
+            chunk_ms = 0
+        else:
+            chunk_ms = int(round(chunk_f32.size * 1000.0 / float(SAMPLE_RATE)))
+            chunk_rms = float(np.sqrt(np.mean(chunk_f32 * chunk_f32)))
+            vad_prob = compute_chunk_vad_prob(vad_model, chunk_f32)
+
+            if not self.in_speech:
+                passes_onset = vad_prob >= eff_vad_onset and (
+                    (not pc_audio_active) or chunk_rms >= 0.0045
+                )
+                if passes_onset:
+                    if pc_audio_active:
+                        probe_parts = list(self.preroll)[-2:] + [chunk_f32]
+                        probe_audio = np.concatenate(probe_parts).astype(np.float32)
+                        if probe_audio.size >= int(0.45 * SAMPLE_RATE):
+                            is_echo, _corr = is_pc_audio_echo(
+                                probe_audio,
+                                sys_ref_buf,
+                                is_full_utterance=False,
+                            )
+                            if is_echo:
+                                if not finalize:
+                                    self.preroll.append(chunk_f32)
+                                else:
+                                    self.reset()
+                                return {
+                                    "ok": True,
+                                    "state": "idle",
+                                    "word_detected": False,
+                                    "echo_blocked": True,
+                                    "reason": "pc_audio_echo",
+                                    "vad_prob": round(vad_prob, 3),
+                                }
+                    self.in_speech = True
+                    self.speech_chunks = list(self.preroll) + [chunk_f32]
+                    self.total_samples = sum(c.size for c in self.speech_chunks)
+                    self.preroll.clear()
+                    self.silence_ms = 0
+                    self.last_peek_samples = 0
+                    self.word_confirmed = False
+                    self.confirmed_preview = ""
+                    self.confirmed_lang = ""
+                    if not finalize:
+                        return {
+                            "ok": True,
+                            "state": "idle",
+                            "word_detected": False,
+                            "vad_prob": round(vad_prob, 3),
+                        }
+                else:
+                    if finalize:
+                        self.reset()
+                    else:
+                        self.preroll.append(chunk_f32)
+                    return {
+                        "ok": True,
+                        "state": "idle",
+                        "word_detected": False,
+                        "vad_prob": round(vad_prob, 3),
+                    }
+            else:
+                self.speech_chunks.append(chunk_f32)
+                self.total_samples += chunk_f32.size
+                if vad_prob >= eff_vad_hold:
+                    self.silence_ms = 0
+                else:
+                    self.silence_ms += chunk_ms
+
+        is_end = finalize or self.silence_ms >= self.end_silence_ms or self.total_samples >= self.max_samples
+
+        if is_end:
+            full_audio = np.concatenate(self.speech_chunks).astype(np.float32)
+            self.reset()
+            if use_echo_cancel and (sys_ref_buf is not None):
+                is_echo, _corr = is_pc_audio_echo(
+                    full_audio,
+                    sys_ref_buf,
+                    is_full_utterance=True,
+                )
+                if is_echo:
+                    return {
+                        "ok": True,
+                        "state": "idle",
+                        "word_detected": False,
+                        "ignored": True,
+                        "echo_blocked": True,
+                        "reason": "pc_audio_echo",
+                        "ms": 0,
+                    }
+            res = transcribe_es_ja(
+                wm,
+                fw_vad,
+                full_audio,
+                hint_lang=hint_lang,
+                deck_words_ja=eff_deck_words,
+                is_peek=False,
+                force_lang=force_lang,
+                screen_context_words=[] if self.practice_mode else screen_context_words,
+                screen_recent_lines=eff_recent_lines,
+                max_agc_gain=max_agc_gain,
+            )
+            if not res.get("ignored") and res.get("text"):
+                if (
+                    use_echo_cancel
+                    and (sys_ref_buf is not None)
+                    and matches_recent_sub_text(res["text"], sys_ref_buf)
+                ):
+                    return {
+                        "ok": True,
+                        "state": "idle",
+                        "word_detected": False,
+                        "ignored": True,
+                        "echo_blocked": True,
+                        "reason": "video_subtitle_echo",
+                        "ms": res.get("ms", 0),
+                    }
+                return {
+                    "ok": True,
+                    "state": "final",
+                    "word_detected": True,
+                    "text": res["text"],
+                    "language": res.get("language", ""),
+                    "prob": res.get("prob", 0.0),
+                    "engine": "faster-whisper",
+                    "ms": res.get("ms", 0),
+                }
+            return {
+                "ok": True,
+                "state": "idle",
+                "word_detected": False,
+                "ignored": True,
+                "reason": res.get("reason", "no_words"),
+                "ms": res.get("ms", 0),
+            }
+
+        if (
+            self.total_samples >= self.first_peek_samples
+            and (self.total_samples - self.last_peek_samples) >= self.peek_interval
+        ):
+            self.last_peek_samples = self.total_samples
+            full_audio = np.concatenate(self.speech_chunks).astype(np.float32)
+            if use_echo_cancel and (sys_ref_buf is not None):
+                is_echo, _corr = is_pc_audio_echo(
+                    full_audio,
+                    sys_ref_buf,
+                    is_full_utterance=True,
+                )
+                if is_echo:
+                    self.word_confirmed = False
+                    self.confirmed_preview = ""
+                    self.confirmed_lang = ""
+                    return {
+                        "ok": True,
+                        "state": "idle",
+                        "word_detected": False,
+                        "echo_blocked": True,
+                        "reason": "pc_audio_echo",
+                        "vad_prob": round(vad_prob, 3),
+                    }
+            peek = transcribe_es_ja(
+                wm,
+                fw_vad,
+                full_audio,
+                hint_lang=hint_lang,
+                deck_words_ja=eff_deck_words,
+                is_peek=True,
+                force_lang=force_lang,
+                screen_context_words=[] if self.practice_mode else screen_context_words,
+                screen_recent_lines=eff_recent_lines,
+                max_agc_gain=max_agc_gain,
+            )
+            if not peek.get("ignored") and peek.get("text"):
+                if (
+                    use_echo_cancel
+                    and (sys_ref_buf is not None)
+                    and matches_recent_sub_text(peek["text"], sys_ref_buf)
+                ):
+                    self.word_confirmed = False
+                    self.confirmed_preview = ""
+                    self.confirmed_lang = ""
+                    return {
+                        "ok": True,
+                        "state": "idle",
+                        "word_detected": False,
+                        "echo_blocked": True,
+                        "reason": "video_subtitle_echo",
+                        "vad_prob": round(vad_prob, 3),
+                    }
+                self.word_confirmed = True
+                self.confirmed_preview = peek["text"]
+                self.confirmed_lang = peek.get("language", "")
+                return {
+                    "ok": True,
+                    "state": "hearing_words",
+                    "word_detected": True,
+                    "partial_text": self.confirmed_preview,
+                    "language": self.confirmed_lang,
+                    "vad_prob": round(vad_prob, 3),
+                }
+
+        if self.word_confirmed:
+            return {
+                "ok": True,
+                "state": "hearing_words",
+                "word_detected": True,
+                "partial_text": self.confirmed_preview,
+                "language": self.confirmed_lang,
+                "vad_prob": round(vad_prob, 3),
+            }
+
+        return {
+            "ok": True,
+            "state": "idle",
+            "word_detected": False,
+            "vad_prob": round(vad_prob, 3),
+        }
+
+
+def resolve_bundled_model_dir(model_name: str):
+    env_dir = os.environ.get("SUMIKOTO_WHISPER_MODELS_DIR", "").strip()
+    if env_dir:
+        candidate = os.path.join(env_dir, model_name)
+        if os.path.isdir(candidate) and os.path.isfile(os.path.join(candidate, "model.bin")):
+            return candidate
+    return None
+
+
+def load_whisper_model(model_name: str, allow_download: bool = True):
+    from faster_whisper import WhisperModel
+
+    bundled = resolve_bundled_model_dir(model_name)
+    if bundled:
+        return WhisperModel(
+            bundled,
+            device="cpu",
+            compute_type="int8",
+            cpu_threads=CPU_THREADS,
+            local_files_only=True,
+        )
+
+    try:
+        return WhisperModel(
+            model_name,
+            device="cpu",
+            compute_type="int8",
+            cpu_threads=CPU_THREADS,
+            local_files_only=True,
+        )
+    except Exception:
+        if not allow_download:
+            raise
+        return WhisperModel(
+            model_name,
+            device="cpu",
+            compute_type="int8",
+            cpu_threads=CPU_THREADS,
+            local_files_only=False,
+        )
+
+
+def boot_models():
+    from faster_whisper import vad as fw_vad
+
+    vad_model = fw_vad.get_vad_model()
+    # Arranca con "base" (Medio) si está en caché (excelente equilibrio ~0.8 s + alta precisión),
+    # luego "small" (Profundo) o "tiny" (Rápido).
+    for quality, model_name in (("medium", "base"), ("deep", "small"), ("fast", "tiny")):
+        try:
+            wm = load_whisper_model(model_name, allow_download=False)
+            return wm, fw_vad, vad_model, quality, model_name
+        except Exception:
+            continue
+    wm = load_whisper_model("tiny", allow_download=True)
+    return wm, fw_vad, vad_model, "fast", "tiny"
+
+
+def handle_direct_request(wm, fw_vad, req, default_hint: str, default_deck_words):
+    req_id = req.get("id", "")
+    audio_b64 = req.get("audio_b64", "")
+    mime_type = str(req.get("mime_type", "audio/wav") or "audio/wav")
+    hint_lang = str(req.get("hint_lang") or default_hint or "mixed")
+    deck_words = req.get("deck_words_ja")
+    if not isinstance(deck_words, list):
+        deck_words = default_deck_words
+
+    if not audio_b64:
+        return {"id": req_id, "ok": True, "text": "", "ignored": True, "reason": "empty_audio"}
+
+    tmp_path = None
+    try:
+        raw_bytes = base64.b64decode(audio_b64)
+        if len(raw_bytes) < 200:
+            return {"id": req_id, "ok": True, "text": "", "ignored": True, "reason": "too_short"}
+
+        try:
+            audio_f32 = decode_any_audio_to_16k_float32(raw_bytes, mime_type)
+        except Exception:
+            fd, tmp_path = tempfile.mkstemp(prefix="sumikoto_stt_", suffix=".webm")
+            with os.fdopen(fd, "wb") as f:
+                f.write(raw_bytes)
+            import av
+
+            container = av.open(tmp_path)
+            resampler = av.AudioResampler(format="fltp", layout="mono", rate=SAMPLE_RATE)
+            chunks = []
+            for frame in container.decode(audio=0):
+                for resampled in resampler.resample(frame):
+                    chunks.append(resampled.to_ndarray()[0])
+            container.close()
+            audio_f32 = (
+                np.concatenate(chunks).astype(np.float32)
+                if chunks
+                else np.zeros((0,), dtype=np.float32)
+            )
+
+        res = transcribe_es_ja(
+            wm,
+            fw_vad,
+            audio_f32,
+            hint_lang=hint_lang,
+            deck_words_ja=deck_words,
+            is_peek=False,
+        )
+        res["id"] = req_id
+        return res
+    except Exception as exc:
+        return {
+            "id": req_id,
+            "ok": False,
+            "text": "",
+            "ignored": False,
+            "error": str(exc),
+        }
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+
+
+def main():
+    try:
+        wm, fw_vad, vad_model, active_quality, active_model = boot_models()
+    except Exception as exc:
+        emit({"type": "boot_error", "error": str(exc)})
+        sys.exit(1)
+
+    config = {
+        "quality": active_quality,
+        "model": active_model,
+        "hint_lang": "mixed",
+        "deck_words_ja": [],
+        "screen_context_words": [],
+        "screen_recent_lines": [],
+    }
+    sessions = {
+        "mic": StreamSession(subtitle_mode=False, practice_mode=False),
+        "screen_sub": StreamSession(subtitle_mode=True, practice_mode=False),
+        "practice": StreamSession(subtitle_mode=False, practice_mode=True),
+    }
+    sys_ref_buf = SystemAudioRefBuffer()
+    sessions["mic"].peek_interval = 12000 if active_quality == "deep" else 8500
+    sessions["screen_sub"].peek_interval = 13500 if active_quality == "deep" else 10000
+    sessions["practice"].peek_interval = 8500 if active_quality == "deep" else 7000
+
+    emit({
+        "type": "ready",
+        "engine": "faster-whisper",
+        "quality": active_quality,
+        "model": active_model,
+        "vad": "silero",
+        "cpu_threads": CPU_THREADS,
+    })
+
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except Exception:
+            emit({"id": "", "ok": False, "text": "", "error": "invalid_json"})
+            continue
+
+        cmd = req.get("cmd", "")
+        req_id = req.get("id", "")
+
+        if cmd == "quit":
+            emit({"id": req_id, "ok": True, "bye": True})
+            break
+
+        if cmd == "set_config":
+            t0 = time.perf_counter()
+            if isinstance(req.get("deck_words_ja"), list):
+                config["deck_words_ja"] = [
+                    str(w).strip() for w in req["deck_words_ja"] if str(w).strip()
+                ][:40]
+            if req.get("hint_lang") in ("jp_only", "mixed", "es_only"):
+                config["hint_lang"] = req["hint_lang"]
+            req_quality = req.get("quality")
+            if req_quality in QUALITY_TO_MODEL and req_quality != config["quality"]:
+                target_model = QUALITY_TO_MODEL[req_quality]
+                try:
+                    new_wm = load_whisper_model(target_model, allow_download=True)
+                    old_wm = wm
+                    wm = new_wm
+                    del old_wm
+                    gc.collect()
+                    config["quality"] = req_quality
+                    config["model"] = target_model
+                    sessions["mic"].peek_interval = 12000 if req_quality == "deep" else 8500
+                    sessions["screen_sub"].peek_interval = 13500 if req_quality == "deep" else 10000
+                    sessions["practice"].peek_interval = 8500 if req_quality == "deep" else 7000
+                except Exception as exc:
+                    emit({
+                        "id": req_id,
+                        "ok": False,
+                        "quality": config["quality"],
+                        "model": config["model"],
+                        "error": str(exc),
+                    })
+                    continue
+            emit({
+                "id": req_id,
+                "ok": True,
+                "quality": config["quality"],
+                "model": config["model"],
+                "deck_words_count": len(config["deck_words_ja"]),
+                "ms": int((time.perf_counter() - t0) * 1000),
+            })
+            continue
+
+        if cmd == "set_screen_context":
+            if isinstance(req.get("context_words"), list):
+                cleaned_ctx = []
+                seen_ctx = set()
+                for item in req["context_words"]:
+                    w = str(item or "").strip()
+                    if not w or len(w) > 20 or w in seen_ctx:
+                        continue
+                    seen_ctx.add(w)
+                    cleaned_ctx.append(w)
+                    if len(cleaned_ctx) >= 25:
+                        break
+                config["screen_context_words"] = cleaned_ctx
+            if isinstance(req.get("recent_lines"), list):
+                cleaned_lines = []
+                for item in req["recent_lines"]:
+                    ln = str(item or "").strip().replace("\n", " ")[:60]
+                    if ln:
+                        cleaned_lines.append(ln)
+                        sys_ref_buf.add_sub_text(ln)
+                config["screen_recent_lines"] = cleaned_lines[-3:]
+            emit({
+                "id": req_id,
+                "ok": True,
+                "context_words_count": len(config["screen_context_words"]),
+                "recent_lines_count": len(config["screen_recent_lines"]),
+            })
+            continue
+
+        if cmd == "stream_reset":
+            channel = str(req.get("channel") or "mic")
+            if channel == "sys_ref":
+                sys_ref_buf.reset()
+            else:
+                sessions.get(channel, sessions["mic"]).reset()
+            emit({"id": req_id, "ok": True, "state": "idle", "word_detected": False})
+            continue
+
+        if cmd == "stream_chunk":
+            try:
+                raw_pcm_b64 = str(req.get("pcm16_b64", "") or "")
+                finalize = bool(req.get("finalize", False))
+                channel = str(req.get("channel") or "mic")
+                chunk_f32 = (
+                    decode_pcm16_b64_to_float32(raw_pcm_b64)
+                    if raw_pcm_b64
+                    else np.zeros((0,), dtype=np.float32)
+                )
+                if channel == "sys_ref":
+                    if chunk_f32.size > 0:
+                        sys_ref_buf.push_audio(chunk_f32)
+                    emit({"id": req_id, "ok": True, "state": "idle", "word_detected": False})
+                    continue
+
+                if channel == "screen_sub" and chunk_f32.size > 0:
+                    sys_ref_buf.push_audio(chunk_f32)
+
+                hint_lang = "jp_only" if channel == "practice" else str(req.get("hint_lang") or config["hint_lang"] or "mixed")
+                deck_words = [] if channel == "practice" else req.get("deck_words_ja")
+                if not isinstance(deck_words, list):
+                    deck_words = [] if channel == "practice" else config["deck_words_ja"]
+                active_session = sessions.get(channel, sessions["mic"])
+                res = active_session.push_chunk(
+                    chunk_f32,
+                    vad_model,
+                    wm,
+                    fw_vad,
+                    hint_lang,
+                    deck_words,
+                    finalize=finalize,
+                    screen_context_words=[] if channel == "practice" else config["screen_context_words"],
+                    screen_recent_lines=[] if channel == "practice" else config["screen_recent_lines"],
+                    sys_ref_buf=sys_ref_buf if channel == "mic" else None,
+                )
+                if channel == "screen_sub":
+                    if res.get("partial_text"):
+                        sys_ref_buf.add_sub_text(res["partial_text"])
+                    if res.get("text"):
+                        sys_ref_buf.add_sub_text(res["text"])
+                res["id"] = req_id
+                emit(res)
+            except Exception as exc:
+                emit({"id": req_id, "ok": False, "state": "idle", "word_detected": False, "error": str(exc)})
+            continue
+
+        emit(handle_direct_request(wm, fw_vad, req, config["hint_lang"], config["deck_words_ja"]))
+
+
+if __name__ == "__main__":
+    main()

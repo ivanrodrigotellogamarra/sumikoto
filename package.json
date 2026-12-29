@@ -1,0 +1,108 @@
+{
+  "name": "sumikoto",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SUMIKOTO - Herramienta de práctica de japonés (Sumi-e)",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "desktop": "vite build && electron .",
+    "prepare:whisper:win": "node scripts/prepare-whisper-win.cjs",
+    "build:exe": "vite build && electron-builder --win portable",
+    "build:win:setup": "vite build && electron-builder --win nsis",
+    "build:mac": "vite build && electron-builder --mac dmg zip",
+    "build:mac:arm64": "vite build && electron-builder --mac dmg --arm64",
+    "build:mac:arm64-zip": "node scripts/package-mac-arm64.cjs",
+    "build:mac:x64": "vite build && electron-builder --mac dmg --x64"
+  },
+  "dependencies": {
+    "jszip": "^3.10.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "sql.js": "^1.12.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.12",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  },
+  "build": {
+    "appId": "com.sumikoto.tool",
+    "productName": "SUMIKOTO",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "node_modules/sql.js/dist/sql-wasm.wasm"
+    ],
+    "asarUnpack": [
+      "electron/stt_worker.py"
+    ],
+    "afterPack": "scripts/electron-after-pack.cjs",
+    "win": {
+      "target": "portable",
+      "icon": "public/assets/sumikoto.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "SUMIKOTO",
+      "artifactName": "SUMIKOTO Setup ${version}.exe"
+    },
+    "mac": {
+      "icon": "public/assets/sumikoto.icns",
+      "category": "public.app-category.education",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "SUMIKOTO necesita acceso al micrófono para el dictado y las llamadas de práctica en japonés.",
+        "NSCameraUsageDescription": "SUMIKOTO necesita acceso a la cámara si eliges compartir tu cámara durante una llamada con la IA.",
+        "NSScreenCaptureUsageDescription": "SUMIKOTO necesita permiso para capturar la pantalla si compartes tu pantalla o usas subtítulos en vivo."
+      }
+    },
+    "dmg": {
+      "title": "SUMIKOTO",
+      "contents": [
+        {
+          "x": 140,
+          "y": 200
+        },
+        {
+          "x": 410,
+          "y": 200,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ],
+      "window": {
+        "width": 550,
+        "height": 380
+      }
+    }
+  }
+}

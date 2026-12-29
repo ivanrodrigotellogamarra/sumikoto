@@ -1,0 +1,64 @@
+# Dependencias Node
+node_modules/
+
+# Salidas de compilación (Vite / TypeScript)
+dist/
+dist-ssr/
+.vite/
+*.tsbuildinfo
+
+# Empaquetado Electron / instaladores de escritorio
+release/
+out/
+*.exe
+*.dmg
+*.AppImage
+*.blockmap
+*.msi
+*.nupkg
+SUMIKOTO-*.zip
+
+# Python / motor Whisper STT offline y entornos virtuales
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+stt_venv/
+stt_runtime/
+stt_runtime_*/
+
+# Variables de entorno, claves de API y datos locales
+.env
+.env.local
+.env.*.local
+!.env.example
+ai_config.json
+*.local.json
+
+# Logs y temporales
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.cache/
+tmp/
+temp/
+
+# Sistema operativo (Windows / macOS)
+.DS_Store
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Editores / IDEs
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+*~
