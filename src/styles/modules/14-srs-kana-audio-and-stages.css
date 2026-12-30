@@ -1094,6 +1094,7 @@
   border: 1px solid rgba(77, 49, 27, 0.18);
   background: rgba(255, 251, 240, 0.45);
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .ai-side-advanced-summary {
@@ -1106,7 +1107,20 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   user-select: none;
+}
+
+.ai-side-summary-meta {
+  margin-left: auto;
+  margin-right: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.72;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ai-side-advanced-summary::-webkit-details-marker {
@@ -1155,6 +1169,15 @@
 
 .viewport-shell.theme-sakura-warm .ai-side-advanced-summary {
   color: #6b2940;
+}
+
+.viewport-shell.theme-pixel .ai-side-advanced-details {
+  background: rgba(255, 248, 232, 0.78);
+  border-color: rgba(77, 49, 27, 0.34);
+}
+
+.viewport-shell.theme-pixel .ai-side-advanced-summary {
+  color: #2b180c;
 }
 
 /* ============================================================

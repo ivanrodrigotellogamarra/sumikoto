@@ -90,6 +90,8 @@ describe('AiSidebar', () => {
       { resetSessionPrompt: true },
     );
 
+    await user.click(screen.getByText('Respuesta y voz'));
+
     await user.click(screen.getByRole('button', { name: 'Ultra' }));
     expect(props.onUpdateAiPrefs).toHaveBeenCalledWith(
       { thinkingLevel: 'ultra' },
@@ -129,6 +131,13 @@ describe('AiSidebar', () => {
     });
     const { rerender } = render(<AiSidebar {...whisperProps} />);
 
+    // Both accordions start collapsed cleanly
+    const respDetails = screen.getByText('Respuesta y voz').closest('details');
+    const adjDetails = screen.getByText('Ajustes y uso').closest('details');
+    expect(respDetails).not.toHaveAttribute('open');
+    expect(adjDetails).not.toHaveAttribute('open');
+
+    await user.click(screen.getByText('Ajustes y uso'));
     const tierGroup = screen.getByRole('group', { name: /Nivel de Whisper/i });
     expect(within(tierGroup).getByRole('button', { name: 'Rápido' })).toBeInTheDocument();
     expect(within(tierGroup).getByRole('button', { name: 'Medio' })).toBeInTheDocument();
