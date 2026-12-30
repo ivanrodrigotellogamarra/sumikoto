@@ -43,11 +43,31 @@ const { fetchGoogleTts } = require(path.join(electronDir, 'main', 'net.cjs')) as
   ) => Promise<{ ok: boolean; dataUrl?: string; buf?: Buffer; mime?: string }>;
 };
 
-function readJsonBody(req: NodeJS.ReadableStream): Promise<Record<string, unknown>> {
+const MAX_DEV_BODY_BYTES = 25 * 1024 * 1024;
+
+function readJsonBody(
+  req: NodeJS.ReadableStream & { destroy?: (err?: Error) => void },
+  maxBytes = MAX_DEV_BODY_BYTES,
+): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => chunks.push(c));
+    let totalBytes = 0;
+    let settled = false;
+    req.on('data', (c: Buffer) => {
+      if (settled) return;
+      totalBytes += c.length;
+      if (totalBytes > maxBytes) {
+        settled = true;
+        const err = new Error('Body too large');
+        req.destroy?.(err);
+        reject(err);
+        return;
+      }
+      chunks.push(c);
+    });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       try {
         resolve(
           JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>,
@@ -56,7 +76,11 @@ function readJsonBody(req: NodeJS.ReadableStream): Promise<Record<string, unknow
         reject(err);
       }
     });
-    req.on('error', reject);
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 

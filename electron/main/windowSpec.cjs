@@ -5,8 +5,16 @@ const ASPECT_RATIO_MAP = {
   '16:10': 16 / 10,
 };
 
+const WINDOWS_RESERVED_SAVE_NAMES_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
 function sanitizeSaveKey(key) {
-  if (!/^[a-zA-Z0-9_-]+$/.test(key)) {
+  if (
+    typeof key !== 'string' ||
+    key.length === 0 ||
+    key.length > 100 ||
+    !/^[a-zA-Z0-9_-]+$/.test(key) ||
+    WINDOWS_RESERVED_SAVE_NAMES_RE.test(key)
+  ) {
     throw new Error('Invalid save key');
   }
   return `${key}.json`;

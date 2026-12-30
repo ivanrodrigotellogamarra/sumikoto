@@ -13,6 +13,36 @@ const { normalizeSttChannel } = require('./sttWorker.cjs');
 const { performWebSearch, readReadablePages } = require('./webSearch.cjs');
 const { sanitizeSaveKey } = require('./windowSpec.cjs');
 
+const MAX_SAVE_WRITE_BYTES = 30 * 1024 * 1024;
+const MAX_TEXT_DECK_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_STT_AUDIO_B64_CHARS = 25 * 1024 * 1024;
+const MAX_STT_STREAM_B64_CHARS = 4 * 1024 * 1024;
+
+const FORBIDDEN_OUTBOUND_HEADERS = new Set([
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'upgrade',
+  'te',
+]);
+
+function sanitizeOutboundHeaders(rawHeaders) {
+  if (!rawHeaders || typeof rawHeaders !== 'object' || Array.isArray(rawHeaders)) {
+    return {};
+  }
+  const clean = {};
+  for (const [rawKey, rawVal] of Object.entries(rawHeaders)) {
+    if (typeof rawKey !== 'string' || typeof rawVal !== 'string') continue;
+    const key = rawKey.trim();
+    if (!key || /[\r\n\0:]/.test(key)) continue;
+    if (FORBIDDEN_OUTBOUND_HEADERS.has(key.toLowerCase())) continue;
+    if (/[\r\n\0]/.test(rawVal)) continue;
+    clean[key] = rawVal;
+  }
+  return clean;
+}
+
 const VALID_STT_QUALITIES = new Set([
   'auto',
   'cohere_nano',
@@ -367,7 +397,12 @@ function registerIpcHandlers({
       const filePath = path.join(savesDir, sanitizeSaveKey(key));
       const tmpPath = `${filePath}.tmp`;
       const payload = encryptSensitiveSave(key, data, safeStorage);
-      fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf8');
+      const serialized = JSON.stringify(payload, null, 2);
+      if (Buffer.byteLength(serialized, 'utf8') > MAX_SAVE_WRITE_BYTES) {
+        console.error('storage:write rejected: payload exceeds 30 MB limit');
+        return false;
+      }
+      fs.writeFileSync(tmpPath, serialized, 'utf8');
       fs.renameSync(tmpPath, filePath);
       return true;
     } catch (err) {
@@ -391,7 +426,10 @@ function registerIpcHandlers({
     const filePath = result.filePaths[0];
     const fileName = path.basename(filePath);
     const ext = path.extname(fileName).toLowerCase().replace(/^\./, '');
+    const st = fs.statSync(filePath);
+    if (!st.isFile()) return null;
     if (ext === 'apkg') {
+      if (st.size > MAX_APKG_ARCHIVE_BYTES) return null;
       const buf = fs.readFileSync(filePath);
       return {
         filePath,
@@ -400,6 +438,7 @@ function registerIpcHandlers({
         base64: buf.toString('base64'),
       };
     }
+    if (st.size > MAX_TEXT_DECK_FILE_BYTES) return null;
     const text = fs.readFileSync(filePath, 'utf8');
     return {
       filePath,
@@ -521,8 +560,7 @@ function registerIpcHandlers({
       }
 
       const method = payload?.method === 'GET' ? 'GET' : 'POST';
-      const headers =
-        payload?.headers && typeof payload.headers === 'object' ? { ...payload.headers } : {};
+      const headers = sanitizeOutboundHeaders(payload?.headers);
       const rawTimeout = Number(payload?.timeoutMs);
       const timeoutMs =
         Number.isFinite(rawTimeout) && rawTimeout > 0 ? Math.max(1500, rawTimeout) : 0;
@@ -592,6 +630,9 @@ function registerIpcHandlers({
       : undefined;
     if (!audioBase64) {
       return { ok: true, text: '', ignored: true, reason: 'empty_audio' };
+    }
+    if (audioBase64.length > MAX_STT_AUDIO_B64_CHARS) {
+      return { ok: false, text: '', error: 'audio_too_large' };
     }
     return sttWorker.sendSttWorkerRequest(
       {
@@ -742,6 +783,9 @@ function registerIpcHandlers({
     if (!pcm16Base64 && !finalize) {
       return { ok: true, state: 'idle', word_detected: false };
     }
+    if (pcm16Base64.length > MAX_STT_STREAM_B64_CHARS) {
+      return { ok: false, state: 'idle', word_detected: false, error: 'chunk_too_large' };
+    }
     if (channel === 'sys_ref' && !sttWorker.isWorkerReady()) {
       return { ok: true, state: 'idle', word_detected: false };
     }
@@ -814,8 +858,7 @@ function registerIpcHandlers({
 
     try {
       const method = payload?.method === 'GET' ? 'GET' : 'POST';
-      const headers =
-        payload?.headers && typeof payload.headers === 'object' ? { ...payload.headers } : {};
+      const headers = sanitizeOutboundHeaders(payload?.headers);
       const body = method === 'POST' && typeof payload?.body === 'string' ? payload.body : undefined;
 
       const { res, status, statusText, cleanup } = await nativeUnlimitedRequest(rawUrl, {
@@ -932,4 +975,5 @@ module.exports = {
   encryptSensitiveSave,
   decryptSensitiveSave,
   inspectSttModelTarget,
+  sanitizeOutboundHeaders,
 };

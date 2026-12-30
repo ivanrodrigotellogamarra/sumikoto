@@ -71,10 +71,38 @@ function detectDelimiter(sampleLines: string[]): '\t' | ';' | ',' {
   return ',';
 }
 
+export const MAX_IMPORT_TEXT_CHARS = 20 * 1024 * 1024;
+export const MAX_IMPORT_CARDS = 25000;
+
+const NESTED_QUANTIFIER_GROUP_RE =
+  /(?:\([^)]*(?:[+*]|\{\d+,?\d*\})[^)]*\)|\[[^\]]+\](?:[+*]|\{\d+,?\d*\})|\([^)]*\|[^)]*\))\s*(?:[+*?]|\{\d+)/;
+const STACKED_QUANTIFIER_RE = /(?:[+*?]|\{\d+,?\d*\})\s*(?:[+*]|\{\d+)/;
+const BACKREF_RE = /\\[1-9]/;
+const LOOKBEHIND_RE = /\(\?</;
+
+export function isSafeRegexPattern(pattern: unknown): pattern is string {
+  if (typeof pattern !== 'string') return false;
+  const p = pattern.trim();
+  if (!p || p.length > 160) return false;
+  if (BACKREF_RE.test(p) || LOOKBEHIND_RE.test(p)) return false;
+  if (STACKED_QUANTIFIER_RE.test(p)) return false;
+  // Allow simple non-quantified alternation groups like (?:ので|から[、,]) without outer repeat
+  if (NESTED_QUANTIFIER_GROUP_RE.test(p)) return false;
+  try {
+    new RegExp(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function parseDelimitedText(
   rawText: string,
   forcedDelimiter?: '\t' | ';' | ',',
 ): { delimiter: '\t' | ';' | ','; rows: string[][] } {
+  if (rawText.length > MAX_IMPORT_TEXT_CHARS) {
+    throw new Error('El archivo excede el tamaño máximo permitido (20 MB).');
+  }
   const normalized = rawText.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const rawLines = normalized.split('\n').filter((line) => line.trim() !== '' && !line.trim().startsWith('#'));
   const delimiter = forcedDelimiter ?? detectDelimiter(rawLines);
@@ -230,8 +258,9 @@ export function buildCardsFromRows(
   deckIdPrefix: string,
 ): PracticeCard[] {
   const cards: PracticeCard[] = [];
+  const cap = Math.min(rows.length, MAX_IMPORT_CARDS);
 
-  for (let i = 0; i < rows.length; i += 1) {
+  for (let i = 0; i < cap; i += 1) {
     const row = rows[i];
     const get = (idx: number) => (idx >= 0 && idx < row.length ? row[idx] : '');
 
@@ -298,6 +327,9 @@ export function parseJsonDeck(
   cards: PracticeCard[];
   grammarPoints?: GrammarPoint[];
 } {
+  if (rawText.length > MAX_IMPORT_TEXT_CHARS) {
+    throw new Error('El archivo JSON excede el tamaño máximo permitido (20 MB).');
+  }
   const parsed = JSON.parse(rawText.replace(/^\uFEFF/, '')) as unknown;
   let name = fallbackName;
   let description: string | undefined;
@@ -319,22 +351,34 @@ export function parseJsonDeck(
       description = obj.description.trim();
     }
     if (Array.isArray(obj.grammarPoints)) {
-      const validPoints = obj.grammarPoints.filter((gp): gp is GrammarPoint => {
-        if (!gp || typeof gp !== 'object') return false;
-        const g = gp as Partial<GrammarPoint>;
-        return (
-          typeof g.id === 'string' &&
-          typeof g.title === 'string' &&
-          typeof g.badge === 'string' &&
-          typeof g.explanationEs === 'string' &&
-          Array.isArray(g.formula) &&
-          Array.isArray(g.examples)
-        );
-      });
+      const validPoints = obj.grammarPoints
+        .filter((gp): gp is GrammarPoint => {
+          if (!gp || typeof gp !== 'object') return false;
+          const g = gp as Partial<GrammarPoint>;
+          return (
+            typeof g.id === 'string' &&
+            typeof g.title === 'string' &&
+            typeof g.badge === 'string' &&
+            typeof g.explanationEs === 'string' &&
+            Array.isArray(g.formula) &&
+            Array.isArray(g.examples)
+          );
+        })
+        .slice(0, 200)
+        .map((gp) => ({
+          ...gp,
+          deckMatchRegex: isSafeRegexPattern(gp.deckMatchRegex)
+            ? gp.deckMatchRegex
+            : gp.badge.trim()
+              ? gp.badge.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+              : '。',
+        }));
       if (validPoints.length > 0) grammarPoints = validPoints;
     }
     const list = Array.isArray(obj.cards) ? obj.cards : Array.isArray(obj.words) ? obj.words : [];
-    items = list.filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'));
+    items = list
+      .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+      .slice(0, MAX_IMPORT_CARDS);
   }
 
   const deckPrefix = `c_${Date.now().toString(36)}`;

@@ -1942,6 +1942,24 @@ def handle_direct_request(
                 pass
 
 
+MAX_WORKER_LINE_CHARS = 32 * 1024 * 1024
+
+
+def parse_worker_request_line(raw_line: str, max_bytes: int = MAX_WORKER_LINE_CHARS):
+    """Parsea una línea JSON-lines de stdin de forma segura; exige un objeto dict."""
+    if not isinstance(raw_line, str):
+        return None, "invalid_request"
+    if len(raw_line) > int(max_bytes):
+        return None, "line_too_large"
+    try:
+        req = json.loads(raw_line)
+    except Exception:
+        return None, "invalid_json"
+    if not isinstance(req, dict):
+        return None, "invalid_request"
+    return req, None
+
+
 def main():
     try:
         wm, fw_vad, vad_model, active_quality, active_model, auto_summary = boot_models()
@@ -2124,10 +2142,9 @@ def main():
         line = line.strip()
         if not line:
             continue
-        try:
-            req = json.loads(line)
-        except Exception:
-            emit({"id": "", "ok": False, "text": "", "error": "invalid_json"})
+        req, parse_err = parse_worker_request_line(line)
+        if parse_err is not None or req is None:
+            emit({"id": "", "ok": False, "text": "", "error": parse_err or "invalid_json"})
             continue
 
         cmd = req.get("cmd", "")
@@ -2462,17 +2479,26 @@ def main():
                 emit({"id": req_id, "ok": False, "state": "idle", "word_detected": False, "error": str(exc)})
             continue
 
-        emit(
-            handle_direct_request(
-                wm,
-                fw_vad,
-                req,
-                config["hint_lang"],
-                config["deck_words_ja"],
-                es_helper_wm=None,
-                jp_helper_wm=None,
+        try:
+            emit(
+                handle_direct_request(
+                    wm,
+                    fw_vad,
+                    req,
+                    config["hint_lang"],
+                    config["deck_words_ja"],
+                    es_helper_wm=None,
+                    jp_helper_wm=None,
+                )
             )
-        )
+        except Exception as exc:
+            emit({
+                "id": req_id,
+                "ok": False,
+                "text": "",
+                "ignored": False,
+                "error": str(exc),
+            })
 
 
 if __name__ == "__main__":

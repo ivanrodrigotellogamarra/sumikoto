@@ -181,7 +181,7 @@ describe('createWebDevPlatformAdapter', () => {
 
     expect(p.window.isDesktop).toBe(false);
     expect(await p.window.openExternal('https://example.com')).toBe(true);
-    expect(openUrl).toHaveBeenCalledWith('https://example.com');
+    expect(openUrl).toHaveBeenCalledWith('https://example.com/');
     expect((await p.fileDialog.parseApkg({})).ok).toBe(false);
 
     expect(await p.handwriting.recognize({ width: 280, height: 280, ink: [] })).toEqual([

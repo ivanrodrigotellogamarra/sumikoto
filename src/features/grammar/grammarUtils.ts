@@ -1,3 +1,4 @@
+import { isSafeRegexPattern } from '../../core/deckImporter';
 import { buildFullSentenceTarget, type FuriganaToken } from '../../core/japaneseInput';
 import { segmentAnnotatedJapanese, type WordGlossDictionary } from '../../core/japaneseWordGloss';
 import type { GrammarCategoryId, GrammarPoint, PracticeCard } from '../../types/app';
@@ -41,6 +42,7 @@ export function findLiveDeckExamples(
   const targetParticles = PARTICLE_GRAMMAR_TARGETS[activePoint.id];
   let re: RegExp | null = null;
   if (!targetParticles) {
+    if (!isSafeRegexPattern(activePoint.deckMatchRegex)) return [];
     try {
       re = new RegExp(activePoint.deckMatchRegex);
     } catch {

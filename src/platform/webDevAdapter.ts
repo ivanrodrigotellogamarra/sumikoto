@@ -93,7 +93,9 @@ export function createWebDevPlatformAdapter(deps: WebDevAdapterDeps = {}): Platf
       setPreventSleep: async () => false,
       openExternal: async (url) => {
         try {
-          openUrl(url);
+          const parsed = new URL(String(url || ''));
+          if (parsed.protocol !== 'https:') return false;
+          openUrl(parsed.toString());
           return true;
         } catch {
           return false;

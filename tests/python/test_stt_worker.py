@@ -1759,5 +1759,35 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         self.assertFalse(sess_hyst.push_chunk(quiet_64ms, vad_zero, wm_hyst, vad, "jp_only", [])["music_detected"])
 
 
+class TestRedTeamResilience(unittest.TestCase):
+    def test_parse_worker_request_line_rejects_hostile_inputs(self):
+        for bad in ("null", "[]", "123", '"hello"', "true"):
+            req, err = stt_worker.parse_worker_request_line(bad)
+            self.assertIsNone(req)
+            self.assertEqual(err, "invalid_request")
+
+        req, err = stt_worker.parse_worker_request_line("{not-json")
+        self.assertIsNone(req)
+        self.assertEqual(err, "invalid_json")
+
+        req, err = stt_worker.parse_worker_request_line('{"a": 1}', max_bytes=4)
+        self.assertIsNone(req)
+        self.assertEqual(err, "line_too_large")
+
+        req, err = stt_worker.parse_worker_request_line('{"cmd": "ping", "id": "1"}')
+        self.assertIsNone(err)
+        self.assertEqual(req, {"cmd": "ping", "id": "1"})
+
+    def test_audio_decoders_survive_corrupt_and_truncated_bytes(self):
+        with self.assertRaises(Exception):
+            stt_worker.decode_wav_to_16k_float32(b"RIFF\x00\x00corrupt")
+
+        with self.assertRaises(Exception):
+            stt_worker.decode_pcm16_b64_to_float32("!!!not-base64!!!")
+
+        odd = stt_worker.decode_pcm16_b64_to_float32(base64.b64encode(b"\x01\x02\x03").decode("ascii"))
+        self.assertEqual(odd.size, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

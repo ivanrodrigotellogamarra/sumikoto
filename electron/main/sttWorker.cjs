@@ -29,9 +29,24 @@ function createSttWorkerManager({ electronDir, getUserDataDir = null, idPrefix =
     if (!getUserDataDir) return null;
     const bundled = path.join(electronDir, 'stt_worker.py');
     try {
+      const targetDir = getUserDataDir();
+      fs.mkdirSync(targetDir, { recursive: true });
       const content = fs.readFileSync(bundled, 'utf8');
-      const outPath = path.join(getUserDataDir(), 'stt_worker.py');
+      const outPath = path.join(targetDir, 'stt_worker.py');
       fs.writeFileSync(outPath, content, 'utf8');
+
+      // Copiar también el paquete modular electron/stt/*.py para evitar ModuleNotFoundError en fallback
+      const sttSrcDir = path.join(electronDir, 'stt');
+      if (fs.existsSync(sttSrcDir)) {
+        const sttDstDir = path.join(targetDir, 'stt');
+        fs.mkdirSync(sttDstDir, { recursive: true });
+        for (const entry of fs.readdirSync(sttSrcDir, { withFileTypes: true })) {
+          if (!entry.isFile() || !entry.name.endsWith('.py')) continue;
+          const srcFile = path.join(sttSrcDir, entry.name);
+          const dstFile = path.join(sttDstDir, entry.name);
+          fs.writeFileSync(dstFile, fs.readFileSync(srcFile, 'utf8'), 'utf8');
+        }
+      }
       return outPath;
     } catch {
       return null;
@@ -273,6 +288,7 @@ function createSttWorkerManager({ electronDir, getUserDataDir = null, idPrefix =
 
   return {
     findSttPythonExe,
+    resolveSttWorkerScript,
     ensureSttWorker,
     sendSttWorkerRequest,
     cleanupSttWorker,
