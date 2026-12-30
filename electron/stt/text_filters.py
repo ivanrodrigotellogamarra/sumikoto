@@ -86,6 +86,7 @@ BRACKET_TAG_RE = re.compile(
 )
 HAS_WORD_CHAR_RE = re.compile(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9\u3040-\u30ff\u4e00-\u9faf]")
 ONLY_PUNCT_RE = re.compile(r"^[\s.,;:!?¡¿…\-—_。、！？・「」『』（）\(\)\[\]♪♫\"']+$")
+PROLONGED_SOKUON_ONLY_RE = re.compile(r"^[ー〜っッ…・\s!！?？。、]+$")
 
 # Alucinaciones típicas de Whisper cuando solo hay silencio/ruido
 HALLUCINATION_ALWAYS_EXACT = {
@@ -252,6 +253,8 @@ def normalize_anime_subtitle_ja(
     s = re.sub(r"[♪♫🎵🎶]+", " ", s)
     s = re.sub(r"\s+", "", s).strip("、。,.・")
     if not s or ONLY_PUNCT_RE.match(s):
+        return ""
+    if PROLONGED_SOKUON_ONLY_RE.match(s):
         return ""
 
     # Rechazar idiomas extraños (cirílico, hangul, tailandés, árabe o latin suelto en anime JP)

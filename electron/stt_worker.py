@@ -609,12 +609,20 @@ def transcribe_es_ja(
         speech_audio = cleaned_audio
     else:
         if force_lang == "ja":
-            vad_opts = fw_vad.VadOptions(
-                threshold=0.28,
-                min_speech_duration_ms=130,
-                min_silence_duration_ms=300,
-                speech_pad_ms=300,
-            )
+            if session_music_active:
+                vad_opts = fw_vad.VadOptions(
+                    threshold=0.54,
+                    min_speech_duration_ms=240,
+                    min_silence_duration_ms=300,
+                    speech_pad_ms=300,
+                )
+            else:
+                vad_opts = fw_vad.VadOptions(
+                    threshold=0.28,
+                    min_speech_duration_ms=130,
+                    min_silence_duration_ms=300,
+                    speech_pad_ms=300,
+                )
         else:
             vad_opts = fw_vad.VadOptions(
                 threshold=0.22,
@@ -1003,6 +1011,7 @@ class StreamSession:
         self.music_active = False
         self.music_clear_probes = 0
         self.music_quiet_ms = 0
+        self.music_vad_hold_ms = 0
         self.active_vad_chunks = 0
         self.total_utt_chunks = 0
         self.avg_tx_ms = 0.0
@@ -1052,6 +1061,7 @@ class StreamSession:
             self.music_active = False
             self.music_clear_probes = 0
             self.music_quiet_ms = 0
+            self.music_vad_hold_ms = 0
         self.agreement.reset()
 
     def _with_music(self, payload: dict) -> dict:
@@ -1131,6 +1141,7 @@ class StreamSession:
                     if self.music_quiet_ms >= 320:
                         self.music_active = False
                         self.music_clear_probes = 0
+                        self.music_vad_hold_ms = 0
                 else:
                     self.music_quiet_ms = 0
                     if self.music_probe_samples >= 8000:
@@ -1141,11 +1152,14 @@ class StreamSession:
                         if is_likely_music_audio(probe_arr, SAMPLE_RATE):
                             self.music_active = True
                             self.music_clear_probes = 0
+                            self.music_vad_hold_ms = 6500
                         elif self.music_active:
                             self.music_clear_probes += 1
                             if self.music_clear_probes >= 2:
                                 self.music_active = False
                                 self.music_clear_probes = 0
+                    if not self.music_active and self.music_vad_hold_ms > 0:
+                        self.music_vad_hold_ms = max(0, self.music_vad_hold_ms - chunk_ms)
             vad_prob = compute_chunk_vad_prob(vad_model, chunk_f32)
 
             if not self.in_speech:
@@ -1240,7 +1254,9 @@ class StreamSession:
                 else ""
             )
             kana_hint_before_end = self.last_kana_preview if self.subtitle_mode else ""
-            was_music_active = bool(self.subtitle_mode and self.music_active)
+            was_music_active = bool(
+                self.subtitle_mode and (self.music_active or self.music_vad_hold_ms > 0)
+            )
             tail_preroll = (
                 list(self.speech_chunks[-5:])
                 if (self.subtitle_mode and not finalize)
@@ -1286,6 +1302,7 @@ class StreamSession:
             self._record_tx_ms(res.get("ms", 0))
             if self.subtitle_mode and res.get("music_detected"):
                 self.music_active = True
+                self.music_vad_hold_ms = 6500
             final_text = str(res.get("text") or "").strip()
             if (
                 self.subtitle_mode

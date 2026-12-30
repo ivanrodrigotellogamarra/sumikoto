@@ -247,6 +247,18 @@ class TestNormalizeAnimeSubtitleJa(unittest.TestCase):
             "あはは！",
         )
 
+    def test_rejects_prolonged_and_sokuon_only_stubs(self):
+        for stub in ("ーっ", "…っ", "ー!", "っっ…"):
+            with self.subTest(stub=stub):
+                self.assertEqual(stt_worker.normalize_anime_subtitle_ja(stub), "")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("はっ"), "はっ！")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("えっ"), "えっ！？")
+        self.assertEqual(stt_worker.normalize_anime_subtitle_ja("ああああ"), "ああああ！")
+        self.assertEqual(
+            stt_worker.normalize_anime_subtitle_ja("恋は嘘をつけない"),
+            "恋は嘘をつけない",
+        )
+
 
 class TestAudioSignalHelpers(unittest.TestCase):
     def test_is_likely_music_audio(self):
@@ -1757,6 +1769,81 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         for _ in range(4):
             self.assertTrue(sess_hyst.push_chunk(quiet_64ms, vad_zero, wm_hyst, vad, "jp_only", [])["music_detected"])
         self.assertFalse(sess_hyst.push_chunk(quiet_64ms, vad_zero, wm_hyst, vad, "jp_only", [])["music_detected"])
+
+    def test_music_active_uses_stricter_ja_vad_options(self):
+        captured = []
+
+        class CapturingVad:
+            class VadOptions:
+                def __init__(self, **kwargs):
+                    self.kwargs = kwargs
+
+            def get_speech_timestamps(self, audio, opts):
+                captured.append(opts.kwargs)
+                return [{"start": 0, "end": audio.size}]
+
+            def collect_chunks(self, audio, ts):
+                return [audio]
+
+        audio_sample = make_sine(440.0, 1.0, amp=0.1)
+        wm = FakeWhisperModel(
+            segments=[FakeSegment("この心に")],
+            detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+        )
+
+        stt_worker.transcribe_es_ja(
+            wm,
+            CapturingVad(),
+            audio_sample,
+            force_lang="ja",
+            is_peek=False,
+            session_music_active=True,
+        )
+        stt_worker.transcribe_es_ja(
+            wm,
+            CapturingVad(),
+            audio_sample,
+            force_lang="ja",
+            is_peek=False,
+            session_music_active=False,
+        )
+
+        self.assertEqual(len(captured), 2)
+        self.assertEqual(captured[0]["threshold"], 0.54)
+        self.assertEqual(captured[0]["min_speech_duration_ms"], 240)
+        self.assertEqual(captured[1]["threshold"], 0.28)
+        self.assertEqual(captured[1]["min_speech_duration_ms"], 130)
+
+    def test_stream_session_music_vad_hold_bridges_soft_bgm_and_clears_on_silence(self):
+        sess = stt_worker.StreamSession(subtitle_mode=True)
+        quiet_64ms = np.zeros((1024,), dtype=np.float32)
+        loud_05s = make_sine(440.0, 0.5, amp=0.1)
+        vad_zero = FakeVadModel(np.array([0.0], dtype=np.float32))
+        vad = FakeFwVad()
+        wm = FakeWhisperModel(segments=[FakeSegment("test")])
+
+        with patch.object(stt_worker, "is_likely_music_audio", return_value=True):
+            r_on = sess.push_chunk(loud_05s, vad_zero, wm, vad, "jp_only", [])
+            self.assertTrue(r_on["music_detected"])
+            self.assertEqual(sess.music_vad_hold_ms, 6500)
+
+        with patch.object(stt_worker, "is_likely_music_audio", return_value=False):
+            # Two consecutive False probes clear visual music_active (♪), while hold bridges soft BGM
+            sess.push_chunk(loud_05s, vad_zero, wm, vad, "jp_only", [])
+            r_off = sess.push_chunk(loud_05s, vad_zero, wm, vad, "jp_only", [])
+            self.assertFalse(r_off["music_detected"])
+            self.assertFalse(sess.music_active)
+            self.assertGreater(sess.music_vad_hold_ms, 0)
+            self.assertEqual(sess.music_vad_hold_ms, 6000)
+
+            # Next non-quiet bridge decays hold by chunk_ms (500 ms)
+            sess.push_chunk(loud_05s, vad_zero, wm, vad, "jp_only", [])
+            self.assertEqual(sess.music_vad_hold_ms, 5500)
+
+        # >= 320 ms of silence immediately resets music_vad_hold_ms to 0
+        for _ in range(5):
+            sess.push_chunk(quiet_64ms, vad_zero, wm, vad, "jp_only", [])
+        self.assertEqual(sess.music_vad_hold_ms, 0)
 
 
 class TestRedTeamResilience(unittest.TestCase):

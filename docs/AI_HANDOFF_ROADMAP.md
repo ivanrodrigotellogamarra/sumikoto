@@ -8,17 +8,20 @@ Este documento sirve como **memoria técnica viva** dentro del repositorio para 
 
 ## 1. Estado actual verificado
 
-- **Rama principal**: `main` (último commit de código verificado: **`0d92fb2`**).
+- **Rama principal**: `main` (último commit verificado en remoto: **`516cb6f`**, CI run **`52842982791`** en verde; cambios locales P1/P2 pendientes de commit).
 - **Rama histórica**: `refactor/solid-tests-storybook` se conserva en `5d56bc4` (todo su contenido ya fue fusionado por fast-forward a `main`).
-- **Suites de verificación (estado local sobre `6b8fcad`)**:
-  - `npm run test:py` (Python 3.11 venv en Windows): **47/47 OK** *(incluye tests Red Team de fuzzing JSON-lines `parse_worker_request_line` y decoders corruptos)*
-  - `node --check` sobre `electron/main.cjs`, `preload.cjs`, `subtitle_preload.cjs` y módulos de `electron/main/`: **OK**
+- **Suites de verificación (estado local sobre `516cb6f`)**:
+  - `npm run test:py` (Python 3.11 venv en Windows): **50/50 OK** *(incluye tests Red Team, `PROLONGED_SOKUON_ONLY_RE`, `VadOptions` musical y `music_vad_hold_ms`)*
+  - `node --check` sobre `electron/main.cjs`, `preload.cjs`, `subtitle_preload.cjs` y módulos de `electron/main/`: **OK** (12 archivos)
   - `npm run typecheck`: **0 errores**
   - `npm run lint`: **0 errores, 0 warnings**
-  - `npm test` (Vitest): **61/61 archivos, 329/329 tests OK** *(incluye suite adversarial `src/test/redTeamSecurity.test.ts` `RT-01`–`RT-06`, además de los tests de SSRF/redirects/Zip-Bomb/dataUrl/subtitle kana fallback)*
+  - `npm test` (Vitest): **62/62 archivos, 335/335 tests OK** *(incluye `src/test/redTeamSecurity.test.ts` `RT-01`–`RT-06` y `src/features/ai-practice/useLiveSubtitles.test.tsx`)*
+  - `npm run build-storybook`: **OK** (24 stories, incluyendo `AiSetupWizard.stories.tsx` y `SubtitleHistoryModal.stories.tsx`)
   - `npm run build` (Vite 6): **OK**, sin warnings de chunk
     - Bundle inicial `dist/assets/index-*.js`: **362.99 kB** (`113.07 kB` gzip) — **−132.2 kB** por debajo del pico previo (`495.22 kB`) y muy debajo del límite de 500 kB.
-    - Modales pesados cargados bajo demanda: `AiPracticeModal` (~329.1 kB), `kotobakoWords` (~154.8 kB), `PracticeModal` (~151.6 kB), `ImportDeckModal` (~60.7 kB), `OptionsModal` (~33.1 kB), `KanjiModal` (~29.6 kB), `KanaModal` (~28.0 kB), `SumiCombobox` (~4.5 kB).
+    - Modales pesados cargados bajo demanda: `AiPracticeModal` (~330.1 kB), `kotobakoWords` (~154.8 kB), `PracticeModal` (~151.5 kB), `ImportDeckModal` (~52.7 kB), `OptionsModal` (~33.1 kB), `KanjiModal` (~29.6 kB), `KanaModal` (~28.0 kB), `SumiCombobox` (~4.5 kB).
+  - Empaquetado offline Windows (`npm run prepare:whisper:win && npm run build:exe`): **OK** (`release/SUMIKOTO 1.0.0.exe` = **354.6 MB**, `stt_runtime_win` = **514.5 MB** con `tiny` 74.6 MB + `base` 141.0 MB, arranque 100% offline con `HF_HOME` vacío en **1,466 ms** → `Auto → Whisper Base (en caché)`, `HAS_MUSIC_VAD_HOLD=True`, `HAS_SOKUON_RE=True`).
+  - Runtime real Electron **35.7.5** en Windows (`win32`): **PASS** (`safeStorageAvailable: true`, `dpapiRoundTripOk: true`, `encryptedDiffers: true`, `setShapeAvailable: true`, `setShapeCallsOk: true`, `screenSourceCount: 1`).
   - CI en GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)): ejecuta Node 22 + Python 3.11 (`npm ci`, `typecheck`, `lint`, `test`, `unittest`, `build`).
 
 ---
@@ -131,6 +134,24 @@ Probados en vivo sobre `electron/stt_worker.py` (protocolo JSON-lines limpio, `s
     - `どんなに引きなふりして` → FINAL **`どんなに平気な振りしても`** (361 ms; corregido desde `どんなに兵器`)
     - FINAL **`君に会いたい人だったをこねてる`** (340 ms; corregido desde `見逢いたい人だったお子`)
 
+### Comparativa real de anime en Windows CPU (`kanawanai` OP, 40 s, bloques 64 ms, Ryzen 7 5700G, `faster-whisper` int8)
+
+Medido en offline estricto (`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`) sobre `electron/stt_worker.py` **tras el fix BGM-VAD** (`VadOptions(0.54, 240 ms)` cuando hay música + `music_vad_hold_ms = 6,500 ms` en tiempo de audio + `PROLONGED_SOKUON_ONLY_RE`). Resultado en los 3 modelos: `music_pct = 68.2%` (`426/625` ticks idénticos), **`intro_prompt_leaks = 0`** y **`intro_hallucinations = 0`**:
+
+| Modelo (`quality`) | Carga / cambio | `final` medio / máx | `peek` med. / máx | Alucinaciones en intro (`t<17s`, antes → después) | Muestras `final` cantadas (`t=20.7..37.1s`, 5/5 intactas) |
+|---|---|---|---|---|---|
+| `medium` (`small`) | **1,540 ms** *(auto CPU)* | **297.7 ms** / 343.1 ms | 0.6 ms / 61.3 ms | 1 peek → **0** | `恋は嘘をつけない` / `この心に` / `何もかも書いてある` / `どんなに平気な振りしても` / `君に会いたい人だったをこねてる` |
+| `kotoba` (`kotoba-whisper-v2.0-faster`) | 4,151 ms *(cambio)* | 1,306.5 ms / 1,362.2 ms | 0.6 ms / 66.7 ms | 3 falsos `final` → **0** | `恋は嘘つけない` / `この心に` / `何もかも書いてある` / `どんなに平気なふりしても君は` / `君に会いたいとだをこねてる` |
+| `anime_whisper` (`anime-whisper-ct2-int8`) | 2,334 ms *(cambio)* | 1,312.0 ms / 1,358.0 ms | 0.7 ms / 63.9 ms | 3 falsos `final`/SFX → **0** | `恋は嘘をつけない` / `この心に…` / `何もかも書いてある…` / `どんなに平気なふりしても、君…` / `君に会いたいとだ、だうっこねてる` |
+
+- **Conclusión técnica**: `music_vad_hold_ms` (sin alterar el badge visual `♪`, y con reset inmediato tras `>= 320 ms` de silencio para no afectar diálogos suaves) eliminó por completo las 3 alucinaciones instrumentales de `Kotoba v2.0` y `Anime-Whisper` (de **3 → 0**) conservando intactas las **5/5 frases cantadas** en los 3 modelos. `Whisper Small` (`medium`) sigue siendo **~4.4× más rápido** en `final` y mantiene el default `auto` en Windows CPU.
+
+### Auditoría de `onnx-asr` / Qwen3-ASR ONNX, runtime Electron y `.exe` offline en Windows
+- **Build portable offline (recompilado con fix BGM-VAD)**: `release/SUMIKOTO 1.0.0.exe` (**354.6 MB**), `stt_runtime_win` (**514.5 MB**; `tiny` 74.6 MB, `base` 141.0 MB), `electron/stt_worker.py` (`HAS_MUSIC_VAD_HOLD=True`) y los 5 módulos de `electron/stt/*.py` (`HAS_SOKUON_RE=True`) desempaquetados en `app.asar.unpacked`. Smoke test aislado (`HF_HOME` vacío + `HF_HUB_OFFLINE=1`): **`ready` en 1,466 ms** (`Auto → Whisper Base (en caché)`, `vad: silero`), chunk de prueba `ok: true`, salida `0` sin stderr.
+- **Runtime Electron 35.7.5 en Windows (`win32`)**: verificado con `verify_electron_win_runtime.cjs` → `safeStorageAvailable: true`, `dpapiRoundTripOk: true`, `encryptedDiffers: true`, `setShapeAvailable: true`, `setShapeCallsOk: true`, `screenSourceCount: 1`.
+- **Estado `onnx-asr` en el runtime Aura de Windows**: `onnxruntime 1.32.0` instalado con providers `['AzureExecutionProvider', 'CPUExecutionProvider']` (sin DirectML/CUDA). `onnx-asr 0.13.0` está disponible en PyPI (no instalado aún). `transformers` y `torch` no están instalados.
+- **Estado Qwen3-ASR ONNX en Windows**: existen exports comunitarios (`andrewleech/qwen3-asr-1.7b-onnx`, `zhangluoyang/qwen3-asr-onnxruntime`) divididos en `encoder.onnx` + `decoder_init.onnx` + `decoder_step.onnx` (requieren adaptador específico/runtime tipo `sherpa-onnx` o pipeline propio en `CustomOnnxAsrAdapter`; no es plug-and-play dentro de `onnx-asr` estándar todavía).
+
 ## 4. Lecciones aprendidas y descartes (NO repetir)
 - **`ctranslate2` con `device="mps"` en M1**: resultó más lento (3.1–9.6 s) que CPU `int8` (`CPU_THREADS=4`, ~1.9 s) y compite con Metal de LM Studio. Mantener MLX para GPU Apple Silicon y CPU `int8` para `faster-whisper`.
 - **`Kotoba v2.0` y `Anime-Whisper` con `initial_prompt`**: al ser modelos destilados de 2 capas en el decoder, omiten el primer tramo si reciben `initial_prompt`. Mantener `initial_prompt=None` y `without_timestamps=True`.
@@ -156,19 +177,23 @@ Probados en vivo sobre `electron/stt_worker.py` (protocolo JSON-lines limpio, `s
 - [x] **Hardening adicional Red Team**: `isPublicWebUrl` (bloquea localhost/LAN/metadata/mapped-IPv6/no-HTTP) + `validateRedirectUrl` + strip de headers sensibles (`Authorization`/`X-Api-Key`/`Cookie`) en redirects cross-origin en `net.cjs`, `isTrustedLocalUrl` con `new URL()`, bloqueo link-local/metadata incluso en HTTPS en `isAllowedAiUrl`, límites `maxBytes`/`truncateOnLimit` en `readNodeResponseBuffer` y `webSearch.cjs`, `sandbox: true` + `will-navigate`/`will-redirect`/`setWindowOpenHandler` en `windowManager.cjs` y `subtitleOverlay.cjs`, `<meta http-equiv="Content-Security-Policy">` en `index.html` y `subtitle_overlay.html`, protección anti-Zip-Bomb (`MAX_APKG_DB_UNCOMPRESSED_BYTES`, `MAX_APKG_ARCHIVE_BYTES`, `MAX_APKG_NOTES`) en `apkgParser.cjs`/`ipcHandlers.cjs`, y whitelist `sanitizeMediaDataUrl` en `deckImporter.ts`.
 
 ### P1 — Paridad STT y validación real en Windows
-- [ ] **Prueba end-to-end en PC Windows real**: ejecutar `npm run prepare:whisper:win && npm run build:exe`, validar arranque 100% offline (`auto` → `Whisper Base`), overlay `setShape` click-through, arrastre, permisos de loopback y cifrado `safeStorage` con DPAPI.
-- [ ] **Qwen3-ASR y Parakeet nativos en Windows**: evaluar soporte de `onnx-asr` para **Qwen3-ASR ONNX** (ej. `andrewleech/qwen3-asr-1.7b-onnx`) y evaluar empaquetar/instalar `onnx-asr` en el runtime Python de Windows para no depender de Mac MLX.
-- [ ] **Evaluación real de precisión en subtítulos de anime**: comparar en sesiones reales `qwen3_asr` vs `cohere_nano` vs `anime_whisper` (con/sin `Contexto IA` de visión) y documentar los resultados en la tabla de benchmarks.
+- [x] **Build portable offline y smoke test aislado en Windows**: ejecutado `npm run prepare:whisper:win && npm run build:exe` (`SUMIKOTO 1.0.0.exe` = 354.6 MB, `electron/stt/*.py` desempaquetados en `app.asar.unpacked`) y validado arranque 100% offline con `HF_HOME` vacío (`1,466 ms`, `auto` → `Whisper Base (en caché)`, `vad: silero`, exit `0`).
+- [x] **Checks de runtime Electron 35.7.5 en Windows (`win32`)**: verificados DPAPI `safeStorage` (round-trip + cifrado real), API `BrowserWindow.setShape` y `desktopCapturer.getSources(['screen'])` (`screenSourceCount: 1`).
+- [ ] **QA visual/interactivo en escritorio Windows**: validar manualmente arrastre multi-monitor del overlay click-through y captura de audio loopback en vivo dentro de la app abierta.
+- [ ] **Qwen3-ASR y Parakeet nativos en Windows**: `onnxruntime 1.32.0` (CPU/Azure) verificado y `onnx-asr 0.13.0` disponible en PyPI; falta decidir si empaquetar `onnx-asr` para Parakeet TDT e implementar adaptador `encoder`/`decoder_init`/`decoder_step` (o `sherpa-onnx`) para Qwen3-ASR ONNX en Windows.
+- [x] **Evaluación y fix de precisión en anime en Windows CPU (`kanawanai` OP 40 s)**: `Whisper Small`, `Kotoba v2.0` y `Anime-Whisper` medidos y corregidos con `music_vad_hold_ms` + `PROLONGED_SOKUON_ONLY_RE` (**0** alucinaciones en intro y **5/5** frases cantadas en los 3 modelos, §3).
+- [ ] **Evaluación comparativa en macOS / `Contexto IA` de visión**: comparar en sesiones reales `qwen3_asr` vs `cohere_nano` vs `anime_whisper` (con/sin visión) en Apple Silicon y documentar resultados.
 
 ### P2 — CI, cobertura y pulido de UX
 - [x] **Tests Python en CI**: job `verify` en `.github/workflows/ci.yml` ahora configura Python 3.11, instala `numpy` y ejecuta `python -m unittest discover -s tests/python -v`.
 - [x] **Fallback sutil de `<Suspense>` en `src/App.tsx`**: `<div className="modal-lazy-fallback" aria-busy="true" />` estilizado por tema en `16-pixel-and-responsive-polish.css` (evita parpadeo al abrir modales lazy).
-- [ ] **Más tests y Storybook**: tests unitarios para `useLiveSubtitles` (filtro anti-aliasing, colas PCM, warnings de silencio) y stories aisladas de `AiSetupWizard` y `SubtitleHistoryModal`.
+- [x] **Más tests y Storybook**: añadidos `src/features/ai-practice/useLiveSubtitles.test.tsx` (6/6: filtro anti-aliasing 7.2 kHz, cola PCM, silencio 6 s, `stt_timeout`, IPC `lookup:<word>`, toggle historial y CRUD) y `src/components/modals/SubtitleHistoryModal.stories.tsx` (junto a `AiSetupWizard.stories.tsx`; `build-storybook` OK con 24 stories).
 
 ---
 
 ## 6. Historial reciente resumido (de más nuevo a más antiguo)
-- `(local)` — **Sesión Red Team adversarial (`RT-01`–`RT-07`) + repo GitHub pasado a `PRIVATE`**: verificado y cambiado `sumikoto` a **`PRIVATE` (`isPrivate: true`)** vía plugin oficial de GitHub. Corregidos 7 hallazgos reales (`sttWorker.cjs` copia `electron/stt/*.py` en fallback, `parse_worker_request_line` y `try/except` en `stt_worker.py`, `backupService.ts` contra prototype pollution/SVGs/trackers/ReDoS/25 MB, `webDevAdapter.openExternal` solo `https:`, `isSafeRegexPattern` + topes en `deckImporter.ts`/`grammarUtils.ts`, `sanitizeSaveKey` contra nombres reservados Windows + `sanitizeOutboundHeaders` CRLF + topes IPC en `ipcHandlers.cjs`, y tope 25 MB en `devMiddlewarePlugin.ts`). Tests: Python **47/47**, Vitest **61/61 (329/329)**, bundle inicial **362.99 kB**.
+- `(local)` — **Fix BGM-VAD `Kotoba`/`Anime-Whisper` + validación Windows Electron 35.7.5 + `.exe` offline + tests `useLiveSubtitles` + Storybook**: push previo `516cb6f` (Red Team P0, CI `52842982791` verde). Añadidos `PROLONGED_SOKUON_ONLY_RE` (`electron/stt/text_filters.py`), `VadOptions(0.54, 240 ms)` en música y `music_vad_hold_ms = 6,500 ms` en tiempo de audio (`electron/stt_worker.py`, reset en `>= 320 ms` de silencio, `♪` intacto) → en `kanawanai` OP (40 s), alucinaciones en intro bajaron a **0** en los 3 modelos (`medium` `1→0`, `kotoba` `3→0`, `anime_whisper` `3→0`) conservando las **5/5** frases cantadas (`medium` **297.7 ms**/final). Recompilado `release/SUMIKOTO 1.0.0.exe` (**354.6 MB**, `stt_runtime_win` 514.5 MB) con smoke test 100% offline (`HF_HOME` vacío, **1,466 ms**, `Auto → Whisper Base (en caché)`, exit `0`). Verificados DPAPI `safeStorage`, `win.setShape` y `desktopCapturer` en Electron 35.7.5 (`win32`). Auditado `onnxruntime 1.32.0` (CPU/Azure) y `onnx-asr 0.13.0` en PyPI. Añadidos `useLiveSubtitles.test.tsx` (6/6), `SubtitleHistoryModal.stories.tsx` (24 stories, `build-storybook` OK) y 3 tests Python (**50/50 OK**).
+- `516cb6f` — **Sesión Red Team adversarial (`RT-01`–`RT-07`) + repo GitHub pasado a `PRIVATE`**: verificado y cambiado `sumikoto` a **`PRIVATE` (`isPrivate: true`)** vía plugin oficial de GitHub. Corregidos 7 hallazgos reales (`sttWorker.cjs` copia `electron/stt/*.py` en fallback, `parse_worker_request_line` y `try/except` en `stt_worker.py`, `backupService.ts` contra prototype pollution/SVGs/trackers/ReDoS/25 MB, `webDevAdapter.openExternal` solo `https:`, `isSafeRegexPattern` + topes en `deckImporter.ts`/`grammarUtils.ts`, `sanitizeSaveKey` contra nombres reservados Windows + `sanitizeOutboundHeaders` CRLF + topes IPC en `ipcHandlers.cjs`, y tope 25 MB en `devMiddlewarePlugin.ts`). Tests: Python **47/47**, Vitest **61/61 (329/329)**, bundle inicial **362.99 kB**, CI run `52842982791` **success**.
 - `(local)` — **Fix lectura al pasar cursor y fallback a kana en subtítulos JP en vivo**: desacoplada la búsqueda de diccionario/furigana de `webSearchEnabled` del chat (`forceDictionaryLookup`), soporte `lookup:<palabra>` desde `subtitle_overlay.html` vía `subtitle_preload.cjs`, `jaDict.cjs` conserva entradas solo-lectura cuando Jisho/romaji devuelve kana aunque Translate no traduzca el nombre propio, `buildWordGlossDictionary` + `buildProgressiveSubtitleSegments` muestran ese kanji directamente en kana si no hay significado ES, `alignUnknownKanjiToKana` expande kanjis conocidos en `kanaHint` mixto, y `subtitleRollBuffer` preserva `previousKanaHint` al subir la línea anterior.
 - `(local)` — **Hardening Red Team P0 + Pulido UI/UX completo + Modularización y bundle −154.5 kB**:
   - Seguridad Electron: `isPublicWebUrl`, `isTrustedLocalUrl` vía `new URL()`, `isAllowedAiUrl` bloqueando metadata/link-local incluso en HTTPS, strip de `Authorization`/`X-Api-Key`/`Cookie` en redirects cross-origin + `validateRedirectUrl`, `maxBytes`/`truncateOnLimit` en `net.cjs`/`webSearch.cjs`, `sandbox: true` + `will-navigate`/`will-redirect`/`setWindowOpenHandler`, CSP en `index.html` y `subtitle_overlay.html`, protección anti-Zip-Bomb en `apkgParser.cjs`/`ipcHandlers.cjs`, whitelist `sanitizeMediaDataUrl` en `deckImporter.ts`.
