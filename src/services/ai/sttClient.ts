@@ -162,6 +162,9 @@ export async function pushSttStreamChunk(
       });
       if (res && res.ok) return res;
       if (res?.error === 'stt_unavailable') return null;
+      if (res?.error === 'stt_timeout') {
+        return { ok: true, state: 'idle', word_detected: false, reason: 'stt_timeout' };
+      }
       return { ok: true, state: 'idle', word_detected: false };
     }
     if (typeof fetch !== 'undefined') {
@@ -169,7 +172,7 @@ export async function pushSttStreamChunk(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pcm16Base64, hintLang, finalize, channel }),
-        signal: AbortSignal.timeout(channel === 'sys_ref' ? 2500 : 12000),
+        signal: AbortSignal.timeout(channel === 'sys_ref' ? 2500 : 25000),
       });
       if (resp.status === 404 || resp.status === 405) return null;
       if (!resp.ok) return { ok: true, state: 'idle', word_detected: false };

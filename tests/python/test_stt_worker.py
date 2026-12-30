@@ -666,8 +666,8 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         sub_s = stt_worker.StreamSession(subtitle_mode=True)
         self.assertEqual(sub_s.vad_onset, 0.48)
         self.assertEqual(sub_s.vad_hold, 0.30)
-        self.assertEqual(sub_s.end_silence_ms, 420)
-        self.assertEqual(sub_s.max_samples, SR * 4)
+        self.assertEqual(sub_s.end_silence_ms, 480)
+        self.assertEqual(sub_s.max_samples, SR * 6)
 
         prac_s = stt_worker.StreamSession(practice_mode=True)
         self.assertEqual(prac_s.vad_onset, 0.30)

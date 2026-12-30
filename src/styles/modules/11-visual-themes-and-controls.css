@@ -13,6 +13,27 @@
   padding-top: 46px;
 }
 
+/* macOS nativo (titleBarStyle: hiddenInset): arrastre superior y despeje de semáforos */
+.mac-titlebar-drag-strip {
+  position: fixed;
+  top: 0;
+  left: 78px;
+  right: 0;
+  height: 34px;
+  z-index: 9999;
+  -webkit-app-region: drag;
+  pointer-events: auto;
+}
+
+.viewport-shell.is-mac-desktop .ai-sidebar,
+.viewport-shell.is-mac-desktop .ai-topbar {
+  padding-top: 38px;
+}
+
+.viewport-shell.is-mac-desktop .kotobako-ink-header {
+  padding-top: 24px;
+}
+
 /* Footer clickable para acceso directo a estilos visuales */
 .version-pill.is-clickable-theme-pill {
   font-family: inherit;

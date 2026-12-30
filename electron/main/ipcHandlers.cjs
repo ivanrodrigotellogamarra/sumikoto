@@ -365,7 +365,7 @@ function registerIpcHandlers({
     }
     return sttWorker.sendSttWorkerRequest(
       { cmd: 'stream_chunk', pcm16_b64: pcm16Base64, hint_lang: hintLang, finalize, channel },
-      channel === 'sys_ref' ? 2500 : 12000,
+      channel === 'sys_ref' ? 2500 : 25000,
     );
   });
 

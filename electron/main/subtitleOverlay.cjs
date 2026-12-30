@@ -65,10 +65,11 @@ function createSubtitleOverlayManager({
       subtitleOverlayBounds && Number.isFinite(subtitleOverlayBounds.x)
         ? subtitleOverlayBounds.x
         : Math.round(workArea.x + (workArea.width - overlayW) * 0.5);
+    const bottomMargin = process.platform === 'darwin' ? 115 : 48;
     const y =
       subtitleOverlayBounds && Number.isFinite(subtitleOverlayBounds.y)
         ? subtitleOverlayBounds.y
-        : Math.round(workArea.y + workArea.height - overlayH - 40);
+        : Math.max(workArea.y, Math.round(workArea.y + workArea.height - overlayH - bottomMargin));
 
     const win = new BrowserWindow({
       x,

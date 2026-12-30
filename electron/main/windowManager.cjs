@@ -81,6 +81,13 @@ function createWindowManager({
   }
 
   function createBrowserWinFromSpec(spec) {
+    const isMac = process.platform === 'darwin';
+    const workArea = screen.getPrimaryDisplay().workArea || {
+      x: 0,
+      y: 0,
+      width: 1280,
+      height: 720,
+    };
     const iconFile = process.platform === 'win32' ? 'sumikoto.ico' : 'sumikoto_icon.png';
     const iconPath = path.join(electronDir, '..', 'dist', 'assets', iconFile);
     const fallbackIconPath = path.join(electronDir, '..', 'public', 'assets', iconFile);
@@ -89,36 +96,85 @@ function createWindowManager({
       : fs.existsSync(fallbackIconPath)
         ? fallbackIconPath
         : undefined;
-    const opts = {
-      width: spec.width,
-      height: spec.height,
-      minWidth: 640,
-      minHeight: 480,
-      useContentSize: spec.frame,
-      frame: spec.frame,
-      fullscreen: spec.fullscreen,
-      fullscreenable: true,
-      resizable: process.platform === 'darwin' ? true : spec.mode === 'windowed' || spec.floating,
-      movable: process.platform === 'darwin' ? true : spec.mode === 'windowed' || spec.floating,
-      show: false,
-      backgroundColor: '#23160d',
-      autoHideMenuBar: true,
-      icon: resolvedIcon,
-      title: 'SUMIKOTO',
-      webPreferences: {
-        preload: path.join(electronDir, 'preload.cjs'),
-        contextIsolation: true,
-        nodeIntegration: false,
-        backgroundThrottling: false,
-      },
-    };
-    if (spec.bounds) {
+    const opts = isMac
+      ? {
+          width:
+            spec.mode === 'windowed'
+              ? Math.max(640, Math.min(spec.width, workArea.width - 40))
+              : spec.floating && spec.bounds
+                ? spec.bounds.width
+                : workArea.width,
+          height:
+            spec.mode === 'windowed'
+              ? Math.max(480, Math.min(spec.height, workArea.height - 40))
+              : spec.floating && spec.bounds
+                ? spec.bounds.height
+                : workArea.height,
+          minWidth: 640,
+          minHeight: 480,
+          useContentSize: false,
+          frame: true,
+          titleBarStyle: 'hiddenInset',
+          trafficLightPosition: { x: 14, y: 12 },
+          fullscreen: false,
+          resizable: true,
+          movable: true,
+          minimizable: true,
+          maximizable: true,
+          fullscreenable: true,
+          show: false,
+          backgroundColor: '#23160d',
+          autoHideMenuBar: true,
+          icon: resolvedIcon,
+          title: 'SUMIKOTO',
+          webPreferences: {
+            preload: path.join(electronDir, 'preload.cjs'),
+            contextIsolation: true,
+            nodeIntegration: false,
+            backgroundThrottling: false,
+          },
+        }
+      : {
+          width: spec.width,
+          height: spec.height,
+          minWidth: 640,
+          minHeight: 480,
+          useContentSize: spec.frame,
+          frame: spec.frame,
+          fullscreen: spec.fullscreen,
+          fullscreenable: true,
+          resizable: spec.mode === 'windowed' || spec.floating,
+          movable: spec.mode === 'windowed' || spec.floating,
+          show: false,
+          backgroundColor: '#23160d',
+          autoHideMenuBar: true,
+          icon: resolvedIcon,
+          title: 'SUMIKOTO',
+          webPreferences: {
+            preload: path.join(electronDir, 'preload.cjs'),
+            contextIsolation: true,
+            nodeIntegration: false,
+            backgroundThrottling: false,
+          },
+        };
+    if (isMac) {
+      if (spec.mode === 'fullscreen' || (spec.mode === 'borderless' && !spec.floating)) {
+        opts.x = workArea.x;
+        opts.y = workArea.y;
+      } else if (spec.floating && spec.bounds) {
+        opts.x = spec.bounds.x;
+        opts.y = spec.bounds.y;
+      } else {
+        opts.x = Math.round(workArea.x + (workArea.width - opts.width) * 0.5);
+        opts.y = Math.round(workArea.y + (workArea.height - opts.height) * 0.5);
+      }
+    } else if (spec.bounds) {
       opts.x = spec.bounds.x;
       opts.y = spec.bounds.y;
     }
 
     const win = new BrowserWindow(opts);
-    if (process.platform !== 'darwin') {
+    if (!isMac) {
       win.removeMenu();
       win.setMenuBarVisibility(false);
     }
@@ -152,7 +208,7 @@ function createWindowManager({
 
     const primary = screen.getPrimaryDisplay();
     const spec = resolveWindowSpec(cfg, primary);
-    currentWindowFrame = spec.frame;
+    currentWindowFrame = process.platform === 'darwin' ? true : spec.frame;
     currentDisplayMode = spec.mode;
     isBorderlessFloating = spec.floating;
 
@@ -162,6 +218,9 @@ function createWindowManager({
     win.once('ready-to-show', () => {
       if (!win.isDestroyed()) {
         win.show();
+        if (process.platform === 'darwin' && spec.mode === 'fullscreen') {
+          win.setFullScreen(true);
+        }
       }
     });
   }
@@ -171,21 +230,23 @@ function createWindowManager({
       displayMode: currentDisplayMode,
       isBorderlessFloating,
       showCustomWindowBar:
-        process.platform === 'darwin' || currentDisplayMode === 'windowed' || isBorderlessFloating,
+        process.platform !== 'darwin' && (currentDisplayMode === 'windowed' || isBorderlessFloating),
     };
   }
 
   async function applyWindowDisplaySpec(payload) {
+    const isMac = process.platform === 'darwin';
     const display = mainWindow
       ? screen.getDisplayMatching(mainWindow.getBounds())
       : screen.getPrimaryDisplay();
     const spec = resolveWindowSpec(payload, display);
+    const workArea = display?.workArea || { x: 0, y: 0, width: 1280, height: 720 };
 
-    if (!mainWindow || spec.frame !== currentWindowFrame) {
+    if (!mainWindow || (!isMac && spec.frame !== currentWindowFrame)) {
       const oldWin = mainWindow;
       const nextWin = createBrowserWinFromSpec(spec);
 
-      currentWindowFrame = spec.frame;
+      currentWindowFrame = isMac ? true : spec.frame;
       currentDisplayMode = spec.mode;
       isBorderlessFloating = spec.floating;
 
@@ -197,7 +258,9 @@ function createWindowManager({
           mainWindow = nextWin;
           if (!nextWin.isDestroyed()) {
             nextWin.show();
-            if (spec.bounds) {
+            if (isMac && spec.mode === 'fullscreen') {
+              nextWin.setFullScreen(true);
+            } else if (spec.bounds) {
               nextWin.setBounds(spec.bounds);
             }
           }
@@ -218,32 +281,41 @@ function createWindowManager({
         });
       });
     } else {
+      const applyNonFsBounds = () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        mainWindow.setResizable(isMac ? true : spec.mode === 'windowed' || spec.floating);
+        mainWindow.setMovable(isMac ? true : spec.mode === 'windowed' || spec.floating);
+        if (spec.mode === 'borderless') {
+          if (isMac && !spec.floating) {
+            mainWindow.setBounds(workArea);
+          } else if (spec.bounds) {
+            mainWindow.setBounds(spec.bounds);
+          }
+        } else {
+          const w = isMac ? Math.max(640, Math.min(spec.width, workArea.width - 40)) : spec.width;
+          const h = isMac ? Math.max(480, Math.min(spec.height, workArea.height - 40)) : spec.height;
+          mainWindow.setContentSize(w, h);
+          mainWindow.center();
+        }
+      };
+
       if (spec.mode === 'fullscreen') {
         mainWindow.setResizable(true);
         if (typeof mainWindow.setFullScreenable === 'function') {
           mainWindow.setFullScreenable(true);
         }
         mainWindow.setFullScreen(true);
-      } else if (spec.mode === 'borderless') {
-        if (mainWindow.isFullScreen()) {
-          mainWindow.setFullScreen(false);
-        }
-        mainWindow.setResizable(spec.floating);
-        mainWindow.setMovable(spec.floating);
-        if (spec.bounds) {
-          mainWindow.setBounds(spec.bounds);
-        }
+      } else if (isMac && mainWindow.isFullScreen()) {
+        mainWindow.once('leave-full-screen', applyNonFsBounds);
+        mainWindow.setFullScreen(false);
       } else {
         if (mainWindow.isFullScreen()) {
           mainWindow.setFullScreen(false);
         }
-        mainWindow.setResizable(true);
-        mainWindow.setMovable(true);
-        mainWindow.setContentSize(spec.width, spec.height);
-        mainWindow.center();
+        applyNonFsBounds();
       }
 
-      currentWindowFrame = spec.frame;
+      currentWindowFrame = isMac ? true : spec.frame;
       currentDisplayMode = spec.mode;
       isBorderlessFloating = spec.floating;
     }
@@ -252,11 +324,18 @@ function createWindowManager({
   }
 
   function minimize() {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.minimize();
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (process.platform === 'darwin' && mainWindow.isFullScreen()) {
+      mainWindow.once('leave-full-screen', () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.minimize();
+        }
+      });
+      mainWindow.setFullScreen(false);
       return true;
     }
-    return false;
+    mainWindow.minimize();
+    return true;
   }
 
   function toggleFullscreen() {
@@ -264,9 +343,10 @@ function createWindowManager({
       return {
         displayMode: currentDisplayMode,
         isBorderlessFloating,
-        showCustomWindowBar: process.platform === 'darwin',
+        showCustomWindowBar: false,
       };
     }
+    const isMac = process.platform === 'darwin';
     const nextFs = !mainWindow.isFullScreen();
     if (nextFs) {
       mainWindow.setResizable(true);
@@ -275,16 +355,25 @@ function createWindowManager({
       }
       mainWindow.setFullScreen(true);
     } else {
-      mainWindow.setFullScreen(false);
-      mainWindow.setResizable(true);
-      mainWindow.setMovable(true);
-      if (process.platform === 'darwin') {
-        const display = screen.getDisplayMatching(mainWindow.getBounds());
-        const wa = display?.workArea || { width: 1280, height: 720 };
-        const w = Math.max(640, Math.min(1280, wa.width - 40));
-        const h = Math.max(480, Math.min(720, wa.height - 40));
-        mainWindow.setContentSize(w, h);
-        mainWindow.center();
+      const resizeToWindow = () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        mainWindow.setResizable(true);
+        mainWindow.setMovable(true);
+        if (isMac) {
+          const display = screen.getDisplayMatching(mainWindow.getBounds());
+          const wa = display?.workArea || { width: 1280, height: 720 };
+          const w = Math.max(640, Math.min(1280, wa.width - 40));
+          const h = Math.max(480, Math.min(720, wa.height - 40));
+          mainWindow.setContentSize(w, h);
+          mainWindow.center();
+        }
+      };
+      if (isMac && mainWindow.isFullScreen()) {
+        mainWindow.once('leave-full-screen', resizeToWindow);
+        mainWindow.setFullScreen(false);
+      } else {
+        mainWindow.setFullScreen(false);
+        resizeToWindow();
       }
     }
     currentDisplayMode = nextFs ? 'fullscreen' : 'windowed';
@@ -292,7 +381,7 @@ function createWindowManager({
     return {
       displayMode: currentDisplayMode,
       isBorderlessFloating: false,
-      showCustomWindowBar: process.platform === 'darwin' || !nextFs,
+      showCustomWindowBar: !isMac && !nextFs,
     };
   }
 

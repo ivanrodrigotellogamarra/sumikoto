@@ -105,6 +105,7 @@ export function useLiveSubtitles({
   );
   const lastVisionModelKeyRef = useRef('');
   const screenAudioCtxRef = useRef<AudioContext | null>(null);
+  const screenSinkAudioRef = useRef<HTMLAudioElement | null>(null);
   const screenPcmProcRef = useRef<ScriptProcessorNode | null>(null);
   const screenPcmMuteGainRef = useRef<GainNode | null>(null);
   const screenPcmAccumRef = useRef<number[]>([]);
@@ -393,6 +394,15 @@ export function useLiveSubtitles({
       screenAudioCtxRef.current.close().catch(() => {});
       screenAudioCtxRef.current = null;
     }
+    if (screenSinkAudioRef.current) {
+      try {
+        screenSinkAudioRef.current.pause();
+        screenSinkAudioRef.current.srcObject = null;
+      } catch {
+        // Ignorar
+      }
+      screenSinkAudioRef.current = null;
+    }
     setScreenSubListeningLive(false);
     setScreenSubRefining(false);
     setScreenSubRefined(false);
@@ -595,6 +605,18 @@ export function useLiveSubtitles({
         const audioOnlyStream = new MediaStream(audioTracks);
         const audioCtx = new AudioContext();
         screenAudioCtxRef.current = audioCtx;
+        if (audioCtx.state === 'suspended') {
+          void audioCtx.resume().catch(() => {});
+        }
+        try {
+          const sinkAudio = document.createElement('audio');
+          sinkAudio.muted = true;
+          sinkAudio.srcObject = audioOnlyStream;
+          void sinkAudio.play().catch(() => {});
+          screenSinkAudioRef.current = sinkAudio;
+        } catch {
+          // Opcional: si falla el elemento sink, seguimos con ScriptProcessorNode
+        }
         const source = audioCtx.createMediaStreamSource(audioOnlyStream);
         const processor = audioCtx.createScriptProcessor(4096, 1, 1);
         const muteGain = audioCtx.createGain();
@@ -606,6 +628,9 @@ export function useLiveSubtitles({
         muteGain.connect(audioCtx.destination);
         const myGen = screenSubGenRef.current;
         const TARGET_CHUNK = 4096;
+        const captureStartedAt = Date.now();
+        let maxObservedRms = 0;
+        let silenceNoticeShown = false;
 
         const drainScreenPcm = async () => {
           if (screenPcmSendingRef.current) return;
@@ -619,7 +644,7 @@ export function useLiveSubtitles({
             ) {
               const batch = screenPcmQueueRef.current.splice(
                 0,
-                Math.min(4, screenPcmQueueRef.current.length),
+                Math.min(2, screenPcmQueueRef.current.length),
               );
               if (batch.length === 0) continue;
               let merged: Int16Array;
@@ -642,6 +667,13 @@ export function useLiveSubtitles({
                 setCallScreenSubsOn(false);
                 showScreenNotice('Subtítulos JP no disponibles · no se detectó faster-whisper.');
                 break;
+              }
+              if (res.reason === 'stt_timeout') {
+                setScreenSubListeningLive(false);
+                showScreenNotice(
+                  'Whisper va lento con este modelo · cambia Oído a «Med (small)» en Ajustes y uso para subtítulos fluidos.',
+                );
+                continue;
               }
               if (res.state === 'hearing_words' && res.partial_text) {
                 recordRecentScreenSubText(res.partial_text);
@@ -696,6 +728,20 @@ export function useLiveSubtitles({
             return;
           }
           const channel = ev.inputBuffer.getChannelData(0);
+          if (!silenceNoticeShown) {
+            let sumSq = 0;
+            for (let i = 0; i < channel.length; i += 1) {
+              sumSq += channel[i] * channel[i];
+            }
+            const rms = Math.sqrt(sumSq / Math.max(1, channel.length));
+            if (rms > maxObservedRms) maxObservedRms = rms;
+            if (Date.now() - captureStartedAt >= 6000 && maxObservedRms < 0.00005) {
+              silenceNoticeShown = true;
+              showScreenNotice(
+                'No llega audio del sistema · reproduce un video con sonido o revisa Grabación de pantalla/audio en macOS.',
+              );
+            }
+          }
           const resampled = downsampleFloat32ToInt16(channel, audioCtx.sampleRate, 16000);
           for (let i = 0; i < resampled.length; i += 1) {
             screenPcmAccumRef.current.push(resampled[i]);

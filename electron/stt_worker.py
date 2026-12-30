@@ -724,7 +724,7 @@ def transcribe_es_ja(
         speech_audio,
         language=chosen,
         initial_prompt=initial_prompt,
-        beam_size=1 if is_peek else 3,
+        beam_size=1 if is_peek else (2 if force_lang == "ja" else 3),
         best_of=1,
         temperature=0.0,
         repetition_penalty=1.08,
@@ -1087,10 +1087,10 @@ class StreamSession:
             self.preroll = deque(maxlen=2)  # ~512 ms para arranque ágil
             self.vad_onset = 0.48
             self.vad_hold = 0.30
-            self.end_silence_ms = 420
-            self.max_samples = SAMPLE_RATE * 4
-            self.first_peek_samples = 8000
-            self.peek_interval = 7500
+            self.end_silence_ms = 480
+            self.max_samples = SAMPLE_RATE * 6
+            self.first_peek_samples = 11200
+            self.peek_interval = 14400
         elif practice_mode:
             self.preroll = deque(maxlen=3)
             self.vad_onset = 0.30
@@ -1525,7 +1525,15 @@ def main():
     }
     sys_ref_buf = SystemAudioRefBuffer()
     sessions["mic"].peek_interval = 12000 if active_quality in ("medium", "deep") else 8500
-    sessions["screen_sub"].peek_interval = 8500 if active_quality in ("medium", "deep") else 6500
+    if active_quality == "fast":
+        sessions["screen_sub"].first_peek_samples = 8000
+        sessions["screen_sub"].peek_interval = 8000
+    elif active_quality == "deep":
+        sessions["screen_sub"].first_peek_samples = 16000
+        sessions["screen_sub"].peek_interval = 28000
+    else:
+        sessions["screen_sub"].first_peek_samples = 11200
+        sessions["screen_sub"].peek_interval = 14400
     sessions["practice"].peek_interval = 9000 if active_quality in ("medium", "deep") else 7000
 
     emit({
@@ -1574,7 +1582,15 @@ def main():
                     config["quality"] = req_quality
                     config["model"] = target_model
                     sessions["mic"].peek_interval = 12000 if req_quality in ("medium", "deep") else 8500
-                    sessions["screen_sub"].peek_interval = 8500 if req_quality in ("medium", "deep") else 6500
+                    if req_quality == "fast":
+                        sessions["screen_sub"].first_peek_samples = 8000
+                        sessions["screen_sub"].peek_interval = 8000
+                    elif req_quality == "deep":
+                        sessions["screen_sub"].first_peek_samples = 16000
+                        sessions["screen_sub"].peek_interval = 28000
+                    else:
+                        sessions["screen_sub"].first_peek_samples = 11200
+                        sessions["screen_sub"].peek_interval = 14400
                     sessions["practice"].peek_interval = 9000 if req_quality in ("medium", "deep") else 7000
                 except Exception as exc:
                     emit({

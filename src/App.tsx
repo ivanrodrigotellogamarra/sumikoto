@@ -235,8 +235,15 @@ export const App: React.FC = () => {
     isBorderlessFloating,
   });
 
+  const isMacDesktop =
+    isDesktop &&
+    typeof navigator !== 'undefined' &&
+    /Mac/i.test(navigator.platform || navigator.userAgent);
+  const mainClasses = isMacDesktop ? `${shellClasses} is-mac-desktop` : shellClasses;
+
   return (
-    <main className={shellClasses} style={{ filter: `brightness(${options.brightness}%)` }}>
+    <main className={mainClasses} style={{ filter: `brightness(${options.brightness}%)` }}>
+      {isMacDesktop ? <div className="mac-titlebar-drag-strip" aria-hidden="true" /> : null}
       {hasWindowBar ? (
         <div className="custom-window-bar" aria-label="Controles de ventana">
           <div className="custom-window-actions">

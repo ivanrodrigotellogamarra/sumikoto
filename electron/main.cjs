@@ -175,7 +175,11 @@ app.whenReady().then(() => {
       {
         label: 'Ventana',
         submenu: [
-          { role: 'minimize', label: 'Minimizar' },
+          {
+            label: 'Minimizar',
+            accelerator: 'CmdOrCtrl+M',
+            click: () => windowManager.minimize(),
+          },
           { role: 'togglefullscreen', label: 'Pantalla completa' },
           { type: 'separator' },
           { role: 'close', label: 'Cerrar ventana' },
