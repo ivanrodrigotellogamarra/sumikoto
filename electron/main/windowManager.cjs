@@ -1,6 +1,24 @@
 const fs = require('fs');
 const path = require('path');
+const { isTrustedLocalUrl } = require('./net.cjs');
 const { parseResolution, resolveWindowSpec } = require('./windowSpec.cjs');
+
+function attachWindowSecurityGuards(win) {
+  if (!win || !win.webContents) return;
+  if (typeof win.webContents.setWindowOpenHandler === 'function') {
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  }
+  win.webContents.on('will-navigate', (event, navUrl) => {
+    if (!isTrustedLocalUrl(navUrl)) {
+      event.preventDefault();
+    }
+  });
+  win.webContents.on('will-redirect', (event, navUrl) => {
+    if (!isTrustedLocalUrl(navUrl)) {
+      event.preventDefault();
+    }
+  });
+}
 
 function createWindowManager({
   BrowserWindow,
@@ -131,6 +149,7 @@ function createWindowManager({
             preload: path.join(electronDir, 'preload.cjs'),
             contextIsolation: true,
             nodeIntegration: false,
+            sandbox: true,
             backgroundThrottling: false,
           },
         }
@@ -154,6 +173,7 @@ function createWindowManager({
             preload: path.join(electronDir, 'preload.cjs'),
             contextIsolation: true,
             nodeIntegration: false,
+            sandbox: true,
             backgroundThrottling: false,
           },
         };
@@ -174,6 +194,7 @@ function createWindowManager({
     }
 
     const win = new BrowserWindow(opts);
+    attachWindowSecurityGuards(win);
     if (!isMac) {
       win.removeMenu();
       win.setMenuBarVisibility(false);
@@ -425,5 +446,6 @@ function createWindowManager({
 }
 
 module.exports = {
+  attachWindowSecurityGuards,
   createWindowManager,
 };

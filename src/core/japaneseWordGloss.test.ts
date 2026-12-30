@@ -224,5 +224,28 @@ describe('buildProgressiveSubtitleSegments', () => {
     });
     const unk = offlineNoHint.find((s) => s.text.includes('鬼'));
     expect(unk?.needsLookup).toBeFalsy();
+
+    // Reading-only dynamic entry (e.g. anime proper noun where only reading is known) renders in kana
+    const dictWithReadingOnly = buildWordGlossDictionary(
+      [makeCard({ kanji: '来た', kana: 'きた', meaningEs: 'vino' })],
+      [],
+      { 呉: { reading: 'くれ', meaningEs: '' } },
+    );
+    const readingOnlyRendered = buildProgressiveSubtitleSegments('呉に来た', dictWithReadingOnly, {
+      isLive: false,
+      allowOnlineLookup: true,
+    });
+    expect(readingOnlyRendered[0].text).toBe('くれ');
+    expect(readingOnlyRendered[0].hasKanji).toBe(false);
+    expect(readingOnlyRendered[0].needsLookup).toBe(false);
+
+    // Mixed kanji/kana kanaHint expands known kanji words before aligning unknown kanji
+    const mixedHint = buildProgressiveSubtitleSegments('鬼殺隊が来た', dict, {
+      isLive: false,
+      kanaHint: 'きさつたいが来た',
+      allowOnlineLookup: true,
+    });
+    expect(mixedHint[0].text).toBe('きさつたい');
+    expect(mixedHint[0].hasKanji).toBe(false);
   });
 });

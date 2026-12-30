@@ -1,5 +1,9 @@
 const JSZip = require('jszip');
 
+const MAX_APKG_ARCHIVE_BYTES = 100 * 1024 * 1024;
+const MAX_APKG_DB_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
+const MAX_APKG_NOTES = 50000;
+
 let sqlJsModulePromise = null;
 
 async function getSqlJs() {
@@ -13,7 +17,49 @@ async function getSqlJs() {
   return sqlJsModulePromise;
 }
 
-async function parseApkgBuffer(buffer, fallbackName = 'Mazo importado') {
+function readZipEntryWithLimit(entry, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    let settled = false;
+    const stream = entry.nodeStream('nodebuffer');
+    stream.on('data', (chunk) => {
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.length;
+      if (total > maxBytes) {
+        settled = true;
+        if (typeof stream.destroy === 'function') stream.destroy();
+        reject(
+          new Error(
+            'El archivo .apkg excede el tamaño máximo permitido al descomprimirse (posible archivo dañado o bomba ZIP).',
+          ),
+        );
+        return;
+      }
+      chunks.push(buf);
+    });
+    stream.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(new Uint8Array(Buffer.concat(chunks)));
+    });
+    stream.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+  });
+}
+
+async function parseApkgBuffer(
+  buffer,
+  fallbackName = 'Mazo importado',
+  { maxUncompressedBytes = MAX_APKG_DB_UNCOMPRESSED_BYTES, maxNotes = MAX_APKG_NOTES } = {},
+) {
+  if (!buffer || buffer.length > MAX_APKG_ARCHIVE_BYTES) {
+    throw new Error('El archivo .apkg excede el tamaño máximo permitido (100 MB).');
+  }
   const zip = await JSZip.loadAsync(buffer);
   const anki21Entry = zip.file('collection.anki21');
   const anki2Entry = zip.file('collection.anki2');
@@ -29,7 +75,7 @@ async function parseApkgBuffer(buffer, fallbackName = 'Mazo importado') {
   }
 
   const entry = anki21Entry || anki2Entry;
-  const dbBytes = await entry.async('uint8array');
+  const dbBytes = await readZipEntryWithLimit(entry, maxUncompressedBytes);
   const SQL = await getSqlJs();
   const db = new SQL.Database(dbBytes);
 
@@ -63,6 +109,11 @@ async function parseApkgBuffer(buffer, fallbackName = 'Mazo importado') {
 
     const notesRes = db.exec('SELECT mid, flds, tags FROM notes');
     if (notesRes && notesRes.length > 0) {
+      if (notesRes[0].values.length > maxNotes) {
+        throw new Error(
+          `El archivo .apkg contiene demasiadas notas (${notesRes[0].values.length}; máximo permitido: ${maxNotes}).`,
+        );
+      }
       for (const row of notesRes[0].values) {
         const mid = String(row[0]);
         const fldsStr = String(row[1] ?? '');
@@ -108,5 +159,8 @@ async function parseApkgBuffer(buffer, fallbackName = 'Mazo importado') {
 }
 
 module.exports = {
+  MAX_APKG_ARCHIVE_BYTES,
+  MAX_APKG_DB_UNCOMPRESSED_BYTES,
+  MAX_APKG_NOTES,
   parseApkgBuffer,
 };

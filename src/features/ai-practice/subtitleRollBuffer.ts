@@ -10,6 +10,7 @@ export const DUPLICATE_FINAL_GUARD_MS = 1500;
 
 export interface SubtitleRollState {
   previousLine: string;
+  previousKanaHint: string;
   lockedPrefix: string;
   lockedKanaHint: string;
   lockedEndedSentence: boolean;
@@ -22,6 +23,7 @@ export interface SubtitleRollState {
 export function createEmptySubtitleRoll(): SubtitleRollState {
   return {
     previousLine: '',
+    previousKanaHint: '',
     lockedPrefix: '',
     lockedKanaHint: '',
     lockedEndedSentence: false,
@@ -96,6 +98,7 @@ export function promoteLockedSentence(state: SubtitleRollState): {
     next: {
       ...state,
       previousLine: state.lockedPrefix,
+      previousKanaHint: state.lockedKanaHint,
       lockedPrefix: '',
       lockedKanaHint: '',
       lockedEndedSentence: false,
@@ -129,6 +132,7 @@ export function applyLivePartial(
     }
     return {
       previousLine: state.lockedPrefix,
+      previousKanaHint: state.lockedKanaHint,
       lockedPrefix: '',
       lockedKanaHint: '',
       lockedEndedSentence: false,
@@ -220,6 +224,7 @@ export function applyFinalClause(
   ) {
     const next: SubtitleRollState = {
       previousLine: state.lockedPrefix,
+      previousKanaHint: state.lockedKanaHint,
       lockedPrefix: clause,
       lockedKanaHint: cleanKana,
       lockedEndedSentence: clauseEnded,

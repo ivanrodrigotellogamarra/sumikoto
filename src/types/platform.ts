@@ -160,7 +160,9 @@ export interface SumikotoDesktopAPI {
   selectScreenSource?: (sourceId: string | null) => Promise<boolean>;
   setSubtitleOverlayVisible?: (visible: boolean) => Promise<boolean>;
   updateSubtitleOverlay?: (payload: SubtitleOverlayPayload) => void;
-  onSubtitleOverlayAction?: (cb: (action: 'prev' | 'next' | 'close') => void) => () => void;
+  onSubtitleOverlayAction?: (
+    cb: (action: 'prev' | 'next' | 'close' | `lookup:${string}`) => void,
+  ) => () => void;
   discoverLocalAi?: (
     customBaseUrl?: string,
   ) => Promise<{ provider: 'ollama' | 'lmstudio'; baseUrl: string; models: string[] }[]>;

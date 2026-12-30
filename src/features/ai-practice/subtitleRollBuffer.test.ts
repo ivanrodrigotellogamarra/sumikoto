@@ -150,8 +150,17 @@ describe('subtitleRollBuffer', () => {
     const promoted = promoteLockedSentence(ready);
     expect(promoted.promoted).toBe(true);
     expect(promoted.next.previousLine).toBe('恋は嘘をつけない');
+    expect(promoted.next.previousKanaHint).toBe('こいはうそをつけない');
     expect(promoted.next.lockedPrefix).toBe('');
     expect(promoted.next.liveTail).toBe('');
     expect(promoted.next.liveStablePrefix).toBe('');
+
+    const rolled = applyFinalClause(ready, '次へ', 'つぎへ', 1200, false);
+    expect(rolled.rolledOver).toBe(true);
+    expect(rolled.next.previousKanaHint).toBe('こいはうそをつけない');
+
+    const partialRolled = applyLivePartial(ready, '次の', 1200);
+    expect(partialRolled.previousLine).toBe('恋は嘘をつけない');
+    expect(partialRolled.previousKanaHint).toBe('こいはうそをつけない');
   });
 });

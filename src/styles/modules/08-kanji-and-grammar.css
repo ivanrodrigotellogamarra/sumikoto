@@ -319,6 +319,7 @@
 }
 
 .is-grammar-screen .kotobako-ink-btn.is-header-action {
+  padding: 0 calc(1.05 * var(--ku));
   white-space: nowrap;
   flex-shrink: 0;
 }

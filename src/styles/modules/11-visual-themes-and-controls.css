@@ -653,9 +653,12 @@
   color: var(--dk-text);
 }
 
+.viewport-shell.theme-dark .ai-hero-sub-ja {
+  color: #d6dde8;
+}
+
 .viewport-shell.theme-dark .ai-sidebar-label,
 .viewport-shell.theme-dark .ai-sessions-empty,
-.viewport-shell.theme-dark .ai-hero-sub-ja,
 .viewport-shell.theme-dark .ai-bubble-es,
 .viewport-shell.theme-dark .ai-model-pop-head,
 .viewport-shell.theme-dark .ai-model-opt-text small,
@@ -1606,12 +1609,43 @@
 
 /* E. Sliders modernos redondeados en OPCIONES (excepto tema Pixel Art) */
 .viewport-shell:not(.theme-pixel) .book-range {
+  box-sizing: border-box;
+  height: 18px;
+  border: 0;
+  background: transparent;
+}
+
+.viewport-shell:not(.theme-pixel) .book-range::-webkit-slider-runnable-track {
+  box-sizing: border-box;
   height: 5px;
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(28, 32, 36, 0.18);
+}
+
+.viewport-shell:not(.theme-pixel) .book-range::-moz-range-track {
+  box-sizing: border-box;
+  height: 5px;
+  border: 0;
   border-radius: 999px;
   background: rgba(28, 32, 36, 0.18);
 }
 
 .viewport-shell:not(.theme-pixel) .book-range::-webkit-slider-thumb {
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #9e2a20;
+  border: 2px solid #fffdf8;
+  box-shadow: 0 2px 6px rgba(158, 42, 32, 0.32);
+  transition: transform 0.12s ease;
+}
+
+.viewport-shell:not(.theme-pixel) .book-range::-moz-range-thumb {
+  box-sizing: border-box;
   width: 15px;
   height: 15px;
   border-radius: 50%;
@@ -1621,21 +1655,29 @@
   transition: transform 0.12s ease;
 }
 
-.viewport-shell:not(.theme-pixel) .book-range::-webkit-slider-thumb:hover {
+.viewport-shell:not(.theme-pixel) .book-range::-webkit-slider-thumb:hover,
+.viewport-shell:not(.theme-pixel) .book-range::-moz-range-thumb:hover {
   background: #b63226;
   transform: scale(1.12);
 }
 
 .viewport-shell.theme-dark .book-range {
-  background: rgba(255, 255, 255, 0.18);
+  background: transparent;
 }
 
-.viewport-shell.theme-dark .book-range::-webkit-slider-thumb {
+.viewport-shell.theme-dark .book-range::-webkit-slider-runnable-track,
+.viewport-shell.theme-dark .book-range::-moz-range-track {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.viewport-shell.theme-dark .book-range::-webkit-slider-thumb,
+.viewport-shell.theme-dark .book-range::-moz-range-thumb {
   background: var(--dk-accent);
   border-color: #1c212b;
 }
 
-.viewport-shell.theme-sakura-warm .book-range::-webkit-slider-thumb {
+.viewport-shell.theme-sakura-warm .book-range::-webkit-slider-thumb,
+.viewport-shell.theme-sakura-warm .book-range::-moz-range-thumb {
   background: #b53855;
 }
 

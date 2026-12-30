@@ -179,7 +179,9 @@ export interface ScreenOverlayPort {
   selectScreenSource(sourceId: string | null): Promise<boolean>;
   setSubtitleOverlayVisible(visible: boolean): Promise<boolean>;
   updateSubtitleOverlay(payload: SubtitleOverlayPayload): void;
-  onSubtitleOverlayAction(cb: (action: 'prev' | 'next' | 'close') => void): () => void;
+  onSubtitleOverlayAction(
+    cb: (action: 'prev' | 'next' | 'close' | `lookup:${string}`) => void,
+  ): () => void;
 }
 
 export interface PlatformServices {

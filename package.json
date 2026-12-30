@@ -73,7 +73,8 @@
       "node_modules/sql.js/dist/sql-wasm.wasm"
     ],
     "asarUnpack": [
-      "electron/stt_worker.py"
+      "electron/stt_worker.py",
+      "electron/stt/**"
     ],
     "afterPack": "scripts/electron-after-pack.cjs",
     "win": {

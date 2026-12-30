@@ -248,22 +248,25 @@ async function lookupSingleJapaneseWord(rawWord) {
     : Promise.resolve('');
 
   const [gt, jishoReading] = await Promise.all([gtransPromise, jishoPromise]);
-  if (!gt || !gt.meaningEs) return null;
-  const cleanedEs = gt.meaningEs.replace(/\s+/g, ' ').trim();
+  let cleanedEs = gt?.meaningEs ? gt.meaningEs.replace(/\s+/g, ' ').trim() : '';
   if (
     !cleanedEs ||
     cleanedEs === word ||
     /^[\u3040-\u30ff\u4e00-\u9faf\s。、！？]+$/.test(cleanedEs)
   ) {
-    return null;
+    cleanedEs = '';
   }
 
   let reading = '';
   if (hasKanji) {
-    reading = jishoReading || hepburnRomajiToHiragana(gt.rm);
+    reading = jishoReading || hepburnRomajiToHiragana(gt?.rm);
     if (!reading || !/[\u3040-\u30ff]/.test(reading)) {
       reading = '';
     }
+  }
+
+  if (!cleanedEs && !reading) {
+    return null;
   }
 
   const entry = reading ? { reading, meaningEs: cleanedEs } : { meaningEs: cleanedEs };

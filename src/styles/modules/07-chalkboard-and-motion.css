@@ -6,9 +6,9 @@
 }
 
 .kotobako-screen.is-pizarron .kotobako-scroll-safe {
-  width: min(calc(64 * var(--ku)), 73cqw);
-  height: min(calc(37.6 * var(--ku)), 69cqh);
-  padding: calc(0.68 * var(--ku)) calc(0.55 * var(--ku)) calc(0.45 * var(--ku));
+  width: min(calc(66 * var(--ku)), 82cqw);
+  height: min(calc(43.5 * var(--ku)), 82cqh);
+  padding: calc(0.55 * var(--ku)) calc(0.55 * var(--ku)) calc(0.4 * var(--ku));
   color: #f5efe0;
 }
 
@@ -91,9 +91,9 @@
 }
 
 .kotobako-screen.is-pizarron .mode-pill-btn {
-  border-color: rgba(245, 239, 224, 0.36);
-  background: rgba(245, 239, 224, 0.06);
-  color: rgba(245, 239, 224, 0.88);
+  border-color: rgba(245, 239, 224, 0.52);
+  background: rgba(245, 239, 224, 0.12);
+  color: #f5efe0;
 }
 
 .kotobako-screen.is-pizarron .mode-pill-btn:hover {
@@ -690,6 +690,11 @@
 }
 
 .viewport-shell.theme-sumie .book-range {
+  background: transparent;
+}
+
+.viewport-shell.theme-sumie .book-range::-webkit-slider-runnable-track,
+.viewport-shell.theme-sumie .book-range::-moz-range-track {
   background: rgba(30, 35, 41, 0.28);
 }
 
@@ -1296,10 +1301,14 @@
   animation: sumiBackdropFade 0.22s ease-out backwards;
 }
 
-/* Salida suave */
+/* Salida suave sin bloquear clics posteriores */
+.modal-transition-shell.is-closing,
+.modal-transition-shell.is-closing * {
+  pointer-events: none !important;
+}
+
 .modal-transition-shell.is-closing {
-  pointer-events: none;
-  animation: sumiModalExit 0.19s cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: sumiModalExit 0.14s cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 /* 1) COMENZAR (Pizarrón) */

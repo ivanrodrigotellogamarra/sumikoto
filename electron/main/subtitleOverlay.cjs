@@ -1,4 +1,5 @@
 const path = require('path');
+const { isTrustedLocalUrl } = require('./net.cjs');
 const { sanitizeOverlayShapeRects } = require('./windowSpec.cjs');
 
 function createSubtitleOverlayManager({
@@ -97,9 +98,22 @@ function createSubtitleOverlayManager({
         preload: path.join(electronDir, 'subtitle_preload.cjs'),
         contextIsolation: true,
         nodeIntegration: false,
+        sandbox: true,
         backgroundThrottling: false,
       },
     });
+
+    if (win.webContents) {
+      if (typeof win.webContents.setWindowOpenHandler === 'function') {
+        win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      }
+      win.webContents.on('will-navigate', (event, navUrl) => {
+        if (!isTrustedLocalUrl(navUrl)) event.preventDefault();
+      });
+      win.webContents.on('will-redirect', (event, navUrl) => {
+        if (!isTrustedLocalUrl(navUrl)) event.preventDefault();
+      });
+    }
 
     win.removeMenu();
     win.setAlwaysOnTop(true, 'screen-saver');

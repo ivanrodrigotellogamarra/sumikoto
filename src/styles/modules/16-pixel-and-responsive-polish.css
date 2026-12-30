@@ -1,0 +1,196 @@
+/* ============================================================
+   SUMIKOTO — Polish: Suspense Fallback, Pixel Art 0px & Responsive <880px
+   ============================================================ */
+
+/* Fallback sutil para modales lazy (evita parpadeo en blanco al abrir por primera vez) */
+.modal-lazy-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgba(245, 236, 218, 0.36);
+  backdrop-filter: blur(2px);
+  pointer-events: none;
+}
+
+.viewport-shell.theme-dark .modal-lazy-fallback {
+  background: rgba(12, 14, 18, 0.42);
+}
+
+.viewport-shell.theme-sakura-warm .modal-lazy-fallback {
+  background: rgba(255, 240, 245, 0.36);
+}
+
+.viewport-shell.theme-indigo-night .modal-lazy-fallback {
+  background: rgba(11, 17, 30, 0.44);
+}
+
+/* ============================================================
+   PIXEL ART — Esquineras 0px consistentes en toda la app
+   (excepto puntos indicadores redondos: #audioLamp / .ai-sub-audio-lamp / .ai-ready-dot)
+   ============================================================ */
+.viewport-shell.theme-pixel .profile-corner-btn,
+.viewport-shell.theme-pixel .menu-profile-dropdown,
+.viewport-shell.theme-pixel .menu-profile-option,
+.viewport-shell.theme-pixel .menu-profile-footer-btn,
+.viewport-shell.theme-pixel .hanko-seal,
+.viewport-shell.theme-pixel .sumie-btn-kanji,
+.viewport-shell.theme-pixel .sumie-srs-badge,
+.viewport-shell.theme-pixel .version-pill,
+.viewport-shell.theme-pixel .footer-theme-select,
+.viewport-shell.theme-pixel .sumi-select-trigger,
+.viewport-shell.theme-pixel .sumi-select-menu,
+.viewport-shell.theme-pixel .sumi-combobox-input,
+.viewport-shell.theme-pixel .sumi-combobox-menu,
+.viewport-shell.theme-pixel .kotobako-ink-btn,
+.viewport-shell.theme-pixel .kotobako-ink-tag,
+.viewport-shell.theme-pixel .mode-pill-btn,
+.viewport-shell.theme-pixel .selector-filter-btn,
+.viewport-shell.theme-pixel .selector-block-card,
+.viewport-shell.theme-pixel .kotobako-range-field,
+.viewport-shell.theme-pixel .kotobako-context-card,
+.viewport-shell.theme-pixel .kotobako-scene-frame,
+.viewport-shell.theme-pixel .srs-status-card,
+.viewport-shell.theme-pixel .srs-status-seal,
+.viewport-shell.theme-pixel .srs-status-subnote,
+.viewport-shell.theme-pixel .srs-status-countdown-box,
+.viewport-shell.theme-pixel .ai-brand-seal,
+.viewport-shell.theme-pixel .ai-rail-icon-btn,
+.viewport-shell.theme-pixel .ai-new-chat-btn,
+.viewport-shell.theme-pixel .ai-side-select,
+.viewport-shell.theme-pixel .ai-side-action-btn,
+.viewport-shell.theme-pixel .ai-side-script-seg,
+.viewport-shell.theme-pixel .ai-seg-btn,
+.viewport-shell.theme-pixel .ai-side-advanced-details,
+.viewport-shell.theme-pixel .ai-side-provider-badge,
+.viewport-shell.theme-pixel .ai-top-back-btn,
+.viewport-shell.theme-pixel .ai-top-config-btn,
+.viewport-shell.theme-pixel .ai-top-deck-pill,
+.viewport-shell.theme-pixel .ai-top-profile-pill,
+.viewport-shell.theme-pixel .ai-mode-pill,
+.viewport-shell.theme-pixel .ai-hero-connect-pill,
+.viewport-shell.theme-pixel .ai-pill-composer,
+.viewport-shell.theme-pixel .ai-composer-anchor .ai-pill-circle-btn,
+.viewport-shell.theme-pixel .ai-pill-send-btn,
+.viewport-shell.theme-pixel .ai-model-pill-btn,
+.viewport-shell.theme-pixel .ai-plus-popover,
+.viewport-shell.theme-pixel .ai-plus-submenu,
+.viewport-shell.theme-pixel .ai-model-popover,
+.viewport-shell.theme-pixel .ai-usage-card,
+.viewport-shell.theme-pixel .ai-usage-bar,
+.viewport-shell.theme-pixel .ai-length-card,
+.viewport-shell.theme-pixel .ai-session-open,
+.viewport-shell.theme-pixel .ai-session-del,
+.viewport-shell.theme-pixel .ai-bubble,
+.viewport-shell.theme-pixel .book-theme-pill {
+  border-radius: 0 !important;
+}
+
+.viewport-shell.theme-pixel .srs-status-heading,
+.viewport-shell.theme-pixel .srs-status-countdown-label,
+.viewport-shell.theme-pixel .srs-status-countdown-value {
+  font-family: 'Jersey15', 'PixelifySans', 'MPLUS2', sans-serif;
+  font-style: normal;
+  letter-spacing: 0.04em;
+}
+
+.viewport-shell.theme-pixel .srs-status-subnote,
+.viewport-shell.theme-pixel .srs-status-desc,
+.viewport-shell.theme-pixel .srs-status-countdown-date {
+  font-family: 'MPLUS2', sans-serif;
+  font-style: normal;
+}
+
+/* Mantener puntos indicadores de audio / estado redondos incluso en Pixel Art (R-04) */
+.viewport-shell.theme-pixel .ai-sub-audio-lamp,
+.viewport-shell.theme-pixel .ai-ready-dot,
+.viewport-shell.theme-pixel .ai-live-dot {
+  border-radius: 50% !important;
+}
+
+/* ============================================================
+   RESPONSIVE — Ventanas angostas (<= 880px) y bajas (<= 740px)
+   ============================================================ */
+.sumie-menu-btn {
+  white-space: nowrap;
+}
+
+.ai-side-action-btn,
+.ai-side-btn-label,
+.ai-side-provider-badge {
+  min-width: 0;
+}
+
+.ai-side-provider-badge {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 112px;
+}
+
+.ai-top-profile-pill {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .ai-studio-shell:not(.is-sidebar-collapsed) .ai-sidebar {
+    width: 224px;
+    min-width: 210px;
+  }
+
+  .ai-topbar {
+    gap: 6px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .ai-topbar-left,
+  .ai-topbar-right {
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .ai-top-deck-pill {
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ai-side-provider-badge {
+    max-width: 82px;
+  }
+
+  .srs-status-body {
+    overflow-y: auto;
+    align-items: flex-start;
+    padding: 12px;
+  }
+
+  .srs-status-card {
+    margin: auto 0;
+    padding: 18px 16px;
+  }
+
+  .sumie-menu-btn {
+    width: auto;
+    min-width: 248px;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}
+
+@media (max-height: 740px) {
+  .menu-center {
+    gap: 10px;
+  }
+
+  .sumie-menu-nav {
+    gap: 7px;
+  }
+
+  .sumie-menu-btn {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+}

@@ -31,7 +31,7 @@ export const OptionsModal: React.FC<OptionsModalProps> = ({
     ? './assets/pixel/bg_options_book.png'
     : './assets/sumie/bg_book_sumie.png';
   const bookDeskBackdrop = isPixel
-    ? './assets/pixel/bg_options_book.png'
+    ? './assets/pixel/bg_menu_pixel.png'
     : './assets/sumie/bg_menu_sumie.png';
   const pageLeftImg = isPixel
     ? './assets/pixel/book_page_left.png'

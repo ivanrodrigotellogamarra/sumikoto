@@ -17,6 +17,7 @@ function nativeUnlimitedRequest(
     signal = undefined,
     timeoutMs = 0,
     maxRedirects = 5,
+    validateRedirectUrl = undefined,
   } = {},
 ) {
   return new Promise((resolve, reject) => {
@@ -68,17 +69,70 @@ function nativeUnlimitedRequest(
         if (loc && [301, 302, 303, 307, 308].includes(status) && maxRedirects > 0) {
           res.resume();
           cleanup();
-          const nextUrl = new URL(loc, rawUrl).toString();
+          let nextUrlObj;
+          try {
+            nextUrlObj = new URL(loc, rawUrl);
+          } catch (err) {
+            if (!settled) {
+              settled = true;
+              reject(err);
+            }
+            return;
+          }
+          if (nextUrlObj.protocol !== 'http:' && nextUrlObj.protocol !== 'https:') {
+            if (!settled) {
+              settled = true;
+              reject(new Error('Redirect protocol blocked by policy'));
+            }
+            return;
+          }
+          const nextUrl = nextUrlObj.toString();
+          if (typeof validateRedirectUrl === 'function' && !validateRedirectUrl(nextUrl)) {
+            if (!settled) {
+              settled = true;
+              reject(new Error('Redirect URL blocked by policy'));
+            }
+            return;
+          }
+          const nextHeaders = { ...headers };
+          if (nextUrlObj.origin !== parsed.origin) {
+            const sensitiveKeys = new Set([
+              'authorization',
+              'x-api-key',
+              'api-key',
+              'proxy-authorization',
+              'cookie',
+            ]);
+            for (const key of Object.keys(nextHeaders)) {
+              if (sensitiveKeys.has(key.toLowerCase())) {
+                delete nextHeaders[key];
+              }
+            }
+          }
           const nextMethod = status === 303 ? 'GET' : method;
           const nextBody = nextMethod === 'GET' ? undefined : body;
           nativeUnlimitedRequest(nextUrl, {
             method: nextMethod,
-            headers,
+            headers: nextHeaders,
             body: nextBody,
             signal,
             timeoutMs,
             maxRedirects: maxRedirects - 1,
-          }).then(resolve, reject);
+            validateRedirectUrl,
+          }).then(
+            (r) => {
+              if (!settled) {
+                settled = true;
+                resolve(r);
+              }
+            },
+            (err) => {
+              if (!settled) {
+                settled = true;
+                reject(err);
+              }
+            },
+          );
           return;
         }
         if (res.socket && timeoutMs <= 0) {
@@ -138,36 +192,162 @@ function nativeUnlimitedRequest(
   });
 }
 
-function readNodeResponseBuffer(res) {
+function readNodeResponseBuffer(res, { maxBytes = 0, truncateOnLimit = false } = {}) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    res.on('data', (c) => chunks.push(c));
-    res.on('end', () => resolve(Buffer.concat(chunks)));
-    res.on('error', reject);
+    let totalBytes = 0;
+    let settled = false;
+    const finishResolve = () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    };
+    const finishReject = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    res.on('data', (c) => {
+      if (settled) return;
+      const bufChunk = Buffer.isBuffer(c) ? c : Buffer.from(c);
+      if (maxBytes > 0 && totalBytes + bufChunk.length > maxBytes) {
+        if (truncateOnLimit) {
+          const remaining = maxBytes - totalBytes;
+          if (remaining > 0) {
+            chunks.push(bufChunk.subarray(0, remaining));
+            totalBytes += remaining;
+          }
+          finishResolve();
+          try {
+            res.destroy();
+          } catch {
+            // Ignorar
+          }
+          return;
+        }
+        finishReject(new Error('Response exceeded maximum allowed size'));
+        try {
+          res.destroy();
+        } catch {
+          // Ignorar
+        }
+        return;
+      }
+      chunks.push(bufChunk);
+      totalBytes += bufChunk.length;
+    });
+    res.on('end', finishResolve);
+    res.on('close', finishResolve);
+    res.on('error', finishReject);
   });
 }
 
-function isPrivateLanHost(hostname) {
-  const host = String(hostname || '')
+function parseIpv4Octets(hostname) {
+  const ipv4 = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!ipv4) return null;
+  const parts = [Number(ipv4[1]), Number(ipv4[2]), Number(ipv4[3]), Number(ipv4[4])];
+  if (parts.some((n) => n < 0 || n > 255)) return null;
+  return parts;
+}
+
+function normalizeHostname(rawHostname) {
+  return String(rawHostname || '')
     .trim()
     .toLowerCase()
-    .replace(/^\[|\]$/g, '');
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '');
+}
+
+function extractMappedIpv4FromIpv6(host) {
+  const dotted = host.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i);
+  if (dotted) return parseIpv4Octets(dotted[1]);
+  const hex = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+  if (hex) {
+    const hi = parseInt(hex[1], 16);
+    const lo = parseInt(hex[2], 16);
+    return [(hi >> 8) & 255, hi & 255, (lo >> 8) & 255, lo & 255];
+  }
+  return null;
+}
+
+function isLinkLocalOrMetadataHost(hostname) {
+  const host = normalizeHostname(hostname);
+  if (!host) return true;
+  if (
+    host === 'metadata.google.internal' ||
+    host === 'metadata.goog' ||
+    host === '0.0.0.0' ||
+    host === '::'
+  ) {
+    return true;
+  }
+  const octets = parseIpv4Octets(host) || extractMappedIpv4FromIpv6(host);
+  if (octets) {
+    const [a, b] = octets;
+    if (a === 169 && b === 254) return true;
+    if (a === 0) return true;
+  }
+  if (/^fe[89ab][0-9a-f]*:/i.test(host)) return true;
+  return false;
+}
+
+function isPrivateLanHost(hostname) {
+  const host = normalizeHostname(hostname);
   if (!host) return false;
   if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
   if (host.endsWith('.local')) return true;
-  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (!ipv4) return false;
-  const a = Number(ipv4[1]);
-  const b = Number(ipv4[2]);
-  const c = Number(ipv4[3]);
-  const d = Number(ipv4[4]);
-  if ([a, b, c, d].some((n) => n < 0 || n > 255)) return false;
-  // Bloquear link-local cloud metadata 169.254.x.x
+  const octets = parseIpv4Octets(host) || extractMappedIpv4FromIpv6(host);
+  if (!octets) return false;
+  const [a, b] = octets;
   if (a === 169 && b === 254) return false;
   if (a === 10) return true;
   if (a === 192 && b === 168) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 127) return true;
   return false;
+}
+
+function isPublicWebUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return false;
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    const host = normalizeHostname(parsed.hostname);
+    if (!host) return false;
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host === 'metadata.google.internal' ||
+      host === 'metadata.goog'
+    ) {
+      return false;
+    }
+    const octets = parseIpv4Octets(host) || extractMappedIpv4FromIpv6(host);
+    if (octets) {
+      const [a, b] = octets;
+      if (a === 0) return false;
+      if (a === 10) return false;
+      if (a === 100 && b >= 64 && b <= 127) return false;
+      if (a === 127) return false;
+      if (a === 169 && b === 254) return false;
+      if (a === 172 && b >= 16 && b <= 31) return false;
+      if (a === 192 && b === 168) return false;
+      if (a >= 224) return false;
+      return true;
+    }
+    if (host.includes(':')) {
+      if (host === '::' || host === '::1') return false;
+      if (/^(?:fc|fd)[0-9a-f]{0,2}:/i.test(host)) return false;
+      if (/^fe[89ab][0-9a-f]*:/i.test(host)) return false;
+      if (/^ff[0-9a-f]{0,2}:/i.test(host)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function isAllowedAiUrl(rawUrl) {
@@ -175,6 +355,7 @@ function isAllowedAiUrl(rawUrl) {
   if (!s) return false;
   try {
     const parsed = new URL(s);
+    if (isLinkLocalOrMetadataHost(parsed.hostname)) return false;
     if (parsed.protocol === 'https:') return true;
     if (parsed.protocol === 'http:') return isPrivateLanHost(parsed.hostname);
     return false;
@@ -185,12 +366,15 @@ function isAllowedAiUrl(rawUrl) {
 
 function isTrustedLocalUrl(url) {
   if (!url || typeof url !== 'string') return false;
-  return (
-    url.startsWith('file://') ||
-    url.startsWith('http://localhost') ||
-    url.startsWith('http://127.0.0.1') ||
-    url.startsWith('http://[::1]')
-  );
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'file:') return true;
+    if (parsed.protocol !== 'http:') return false;
+    const host = normalizeHostname(parsed.hostname);
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  } catch {
+    return false;
+  }
 }
 
 function isChatModelId(id) {
@@ -350,6 +534,7 @@ async function fetchGoogleTts(rawText, rawLang, { timeoutMs = 0 } = {}) {
 module.exports = {
   nativeUnlimitedRequest,
   readNodeResponseBuffer,
+  isPublicWebUrl,
   isAllowedAiUrl,
   isTrustedLocalUrl,
   isChatModelId,

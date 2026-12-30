@@ -1,4 +1,4 @@
-const { nativeUnlimitedRequest, readNodeResponseBuffer } = require('./net.cjs');
+const { isPublicWebUrl, nativeUnlimitedRequest, readNodeResponseBuffer } = require('./net.cjs');
 
 const webSearchCache = new Map();
 const WEB_SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -309,7 +309,7 @@ function extractReadableTextFromHtml(html, queryWords) {
 
 async function fetchSingleReadablePage(rawUrl, queryWords) {
   const url = String(rawUrl || '').trim();
-  if (!/^https?:\/\//i.test(url)) return null;
+  if (!isPublicWebUrl(url)) return null;
   if (/news\.google\.com\/rss\/articles\//i.test(url)) return null;
   try {
     const { res, status, headers, cleanup } = await nativeUnlimitedRequest(url, {
@@ -320,6 +320,7 @@ async function fetchSingleReadablePage(rawUrl, queryWords) {
         Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
       },
       timeoutMs: 6000,
+      validateRedirectUrl: isPublicWebUrl,
     });
     let buf;
     try {
@@ -328,7 +329,10 @@ async function fetchSingleReadablePage(rawUrl, queryWords) {
         res.resume();
         return null;
       }
-      buf = await readNodeResponseBuffer(res);
+      buf = await readNodeResponseBuffer(res, {
+        maxBytes: 512 * 1024,
+        truncateOnLimit: true,
+      });
     } finally {
       cleanup();
     }
@@ -356,7 +360,7 @@ async function readReadablePages(rawUrls, rawQuery) {
     .slice(0, 10);
   const urls = rawUrls
     .map((u) => String(u || '').trim())
-    .filter((u) => /^https?:\/\//i.test(u))
+    .filter((u) => isPublicWebUrl(u))
     .slice(0, 10);
   const results = await Promise.all(urls.map((u) => fetchSingleReadablePage(u, queryWords)));
   return results.filter(Boolean);

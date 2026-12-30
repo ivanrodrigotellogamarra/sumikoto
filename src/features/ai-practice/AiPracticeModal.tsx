@@ -2,31 +2,22 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AI_PROVIDER_PRESETS,
   configureLocalStt,
-  detectProviderFromApiKey,
-  discoverLocalProviders,
   estimateJapaneseMixTokens,
   fetchLiveModelQuota,
-  fetchProviderModels,
-  fetchProviderModelsDetailed,
   formatDurationSec,
   formatShortModelDesc,
   formatSttEngineBadge,
   formatTokenCount,
   formatUsdCost,
   getCatalogModelQuota,
-  getProviderApiKey,
   getSttModelMeta,
   isAiConfigReady,
   loadCachedDynamicGlosses,
   lookupJapaneseWordsBatch,
   lookupSingleJapaneseWordWithAi,
-  probeCustomOpenAiEndpoint,
   probeLocalAiHealth,
   saveCachedDynamicGlosses,
-  smartDetectApiKey,
-  testAiConnection,
   warmupLocalStt,
-  type LocalAiDiscovery,
 } from '../../core/aiProviders';
 import { buildDeckLearningContext, getAnnotatedDisplayText } from '../../core/aiTutor';
 import { soundEngine, type TtsLang } from '../../core/audio';
@@ -62,11 +53,9 @@ import type {
   AiConfig,
   AiLanguageMode,
   AiModelQuotaInfo,
-  AiProviderId,
   AiSttQuality,
   AiTurnMetrics,
   AppOptions,
-  CustomAiProviderEntry,
   CustomDeck,
   PracticeCard,
   Profile,
@@ -77,15 +66,13 @@ import { AiLiveCallView } from './AiLiveCallView';
 import { AiMessageBubble } from './AiMessageBubble';
 import { AiModelSelector, AiPillComposer } from './AiPillComposer';
 import {
-  extractPortFromUrl,
   shortModelLabel,
-  trackFromProvider,
   type AiSubTab,
-  type SetupTrack,
 } from './aiPracticeUtils';
 import { AiSetupWizard } from './AiSetupWizard';
 import { AiSidebar } from './AiSidebar';
 import { useAiChatStream } from './useAiChatStream';
+import { useAiSetupHandlers } from './useAiSetupHandlers';
 import { useLiveSubtitles } from './useLiveSubtitles';
 import { useLiveVoiceCall, type CallPhase, type SendTurnPayload } from './useLiveVoiceCall';
 import { useReadAloud } from './useReadAloud';
@@ -126,19 +113,6 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
   const [aiConfigLoaded, setAiConfigLoaded] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
   const [draftConfig, setDraftConfig] = useState<AiConfig>(DEFAULT_AI_CONFIG);
-  const [detectedProvider, setDetectedProvider] = useState<AiProviderId | null>(null);
-  const [localServers, setLocalServers] = useState<LocalAiDiscovery[]>([]);
-  const [availableModels, setAvailableModels] = useState<string[]>([]);
-  const [scanningLocal, setScanningLocal] = useState(false);
-  const [loadingModels, setLoadingModels] = useState(false);
-  const [setupTrack, setSetupTrack] = useState<SetupTrack>('gemini');
-  const [showApiKey, setShowApiKey] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [testingConn, setTestingConn] = useState(false);
-  const [detectingKey, setDetectingKey] = useState(false);
-  const [refreshingProviderId, setRefreshingProviderId] = useState<AiProviderId | null>(null);
-  const [promptCustomUrl, setPromptCustomUrl] = useState(false);
-  const [connStatus, setConnStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [localReachable, setLocalReachable] = useState<
     'unknown' | 'checking' | 'online' | 'offline'
   >('unknown');
@@ -178,6 +152,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
   const [dynamicGlossMap, setDynamicGlossMap] = useState<Record<string, DynamicWordGloss>>(() =>
     loadCachedDynamicGlosses(),
   );
+  const [unresolvedVersion, setUnresolvedVersion] = useState(0);
   const [modelQuota, setModelQuota] = useState<AiModelQuotaInfo>(() =>
     getCatalogModelQuota(DEFAULT_AI_CONFIG.provider, DEFAULT_AI_CONFIG.model),
   );
@@ -187,6 +162,9 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
   const modelQuotaRef = useRef<AiModelQuotaInfo>(modelQuota);
   const dynamicGlossMapRef = useRef<Record<string, DynamicWordGloss>>(dynamicGlossMap);
   const triedDynamicWordsRef = useRef<Set<string>>(new Set());
+  const resolveUnresolvedWordsRef = useRef<
+    (words: string[], allowOfflineAi?: boolean, forceDictionaryLookup?: boolean) => Promise<void>
+  >(async () => {});
   const parsedDeckCacheRef = useRef<Map<string, ParsedSubtitleDeckResult | null>>(new Map());
   const activeSessionIdRef = useRef<string | null>(null);
   const messagesRef = useRef<AiChatMessageRecord[]>([]);
@@ -487,11 +465,17 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
   showCameraNoticeRef.current = media.showCameraNotice;
 
   // Hook de subtítulos en vivo + historial + overlay + refinador visual
+  const handleOverlayLookupWord = useCallback((word: string) => {
+    void resolveUnresolvedWordsRef.current([word], true, true);
+  }, []);
   const subs = useLiveSubtitles({
     activeProfileId: activeProfile?.id,
     subTab,
     visualTheme: options.visualTheme,
     wordGlossDict,
+    unresolvedWords: triedDynamicWordsRef.current,
+    unresolvedVersion,
+    onLookupWord: handleOverlayLookupWord,
     aiReady,
     aiConfigRef,
     busyRef,
@@ -760,104 +744,130 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     setHoveredWordTip(null);
   }, [subTab, activeSessionId, messages.length]);
 
-  const resolveUnresolvedWords = useCallback(async (words: string[], allowOfflineAi = false) => {
-    const pending = Array.from(
-      new Set(
-        words
-          .map((w) => w.trim())
-          .filter(
-            (w) => w && !dynamicGlossMapRef.current[w] && !triedDynamicWordsRef.current.has(w),
-          ),
-      ),
-    ).slice(0, 16);
-    if (pending.length === 0) return;
+  const resolveUnresolvedWords = useCallback(
+    async (words: string[], allowOfflineAi = false, forceDictionaryLookup = false) => {
+      const pending = Array.from(
+        new Set(
+          words
+            .map((w) => w.trim())
+            .filter(
+              (w) => w && !dynamicGlossMapRef.current[w] && !triedDynamicWordsRef.current.has(w),
+            ),
+        ),
+      ).slice(0, 16);
+      if (pending.length === 0) return;
 
-    const cfgNow = aiConfigRef.current;
-    const isOnline = Boolean(cfgNow.webSearchEnabled);
-    const isLocalProvider = cfgNow.provider === 'ollama' || cfgNow.provider === 'lmstudio';
+      const cfgNow = aiConfigRef.current;
+      const isOnline = Boolean(cfgNow.webSearchEnabled) || forceDictionaryLookup;
+      const isLocalProvider = cfgNow.provider === 'ollama' || cfgNow.provider === 'lmstudio';
 
-    if (!isOnline) {
+      if (!isOnline) {
+        if (
+          allowOfflineAi &&
+          pending.length === 1 &&
+          isLocalProvider &&
+          isAiConfigReady(cfgNow) &&
+          !busyRef.current
+        ) {
+          const word = pending[0];
+          triedDynamicWordsRef.current.add(word);
+          const aiEntry = await lookupSingleJapaneseWordWithAi(cfgNow, word);
+          if (aiEntry) {
+            setDynamicGlossMap((prev) => {
+              const next = { ...prev, [word]: aiEntry };
+              dynamicGlossMapRef.current = next;
+              saveCachedDynamicGlosses(next);
+              return next;
+            });
+            setHoveredWordTip((prev) =>
+              prev?.surface === word
+                ? {
+                    ...prev,
+                    reading: prev.hasKanji ? (aiEntry.reading ?? prev.reading) : undefined,
+                    meaningEs: aiEntry.meaningEs,
+                    isLoading: false,
+                  }
+                : prev,
+            );
+            return;
+          }
+          setUnresolvedVersion((v) => v + 1);
+        }
+        setHoveredWordTip((prev) =>
+          prev?.surface && prev.surface === pending[0] && prev.isLoading
+            ? { ...prev, isLoading: false }
+            : prev,
+        );
+        return;
+      }
+
+      for (const w of pending) {
+        triedDynamicWordsRef.current.add(w);
+      }
+
+      const found = await lookupJapaneseWordsBatch(pending);
+      const additions: Record<string, DynamicWordGloss> = { ...found };
+
       if (
         allowOfflineAi &&
-        pending.length === 1 &&
         isLocalProvider &&
         isAiConfigReady(cfgNow) &&
         !busyRef.current
       ) {
-        const word = pending[0];
-        triedDynamicWordsRef.current.add(word);
-        const aiEntry = await lookupSingleJapaneseWordWithAi(cfgNow, word);
+        const missingKanji = pending
+          .filter((w) => !additions[w] && /[\u4e00-\u9faf々]/.test(w))
+          .slice(0, 3);
+        for (const w of missingKanji) {
+          const aiEntry = await lookupSingleJapaneseWordWithAi(cfgNow, w);
+          if (aiEntry) {
+            additions[w] = aiEntry;
+          }
+        }
+      } else if (
+        allowOfflineAi &&
+        pending.length === 1 &&
+        !additions[pending[0]] &&
+        isAiConfigReady(cfgNow) &&
+        !busyRef.current
+      ) {
+        const aiEntry = await lookupSingleJapaneseWordWithAi(cfgNow, pending[0]);
         if (aiEntry) {
-          setDynamicGlossMap((prev) => {
-            const next = { ...prev, [word]: aiEntry };
-            dynamicGlossMapRef.current = next;
-            saveCachedDynamicGlosses(next);
-            return next;
-          });
-          setHoveredWordTip((prev) =>
-            prev?.surface === word
-              ? {
-                  ...prev,
-                  reading: prev.hasKanji ? (aiEntry.reading ?? prev.reading) : undefined,
-                  meaningEs: aiEntry.meaningEs,
-                  isLoading: false,
-                }
-              : prev,
-          );
-          return;
+          additions[pending[0]] = aiEntry;
         }
       }
-      setHoveredWordTip((prev) =>
-        prev?.surface && prev.surface === pending[0] && prev.isLoading
-          ? { ...prev, isLoading: false }
-          : prev,
-      );
-      return;
-    }
 
-    for (const w of pending) {
-      triedDynamicWordsRef.current.add(w);
-    }
-
-    const found = await lookupJapaneseWordsBatch(pending);
-    const additions: Record<string, DynamicWordGloss> = { ...found };
-
-    if (
-      allowOfflineAi &&
-      pending.length === 1 &&
-      !additions[pending[0]] &&
-      isAiConfigReady(cfgNow) &&
-      !busyRef.current
-    ) {
-      const aiEntry = await lookupSingleJapaneseWordWithAi(cfgNow, pending[0]);
-      if (aiEntry) {
-        additions[pending[0]] = aiEntry;
+      const hasUnresolved = pending.some((w) => !additions[w]);
+      if (hasUnresolved) {
+        setUnresolvedVersion((v) => v + 1);
       }
-    }
 
-    if (Object.keys(additions).length === 0) return;
-    setDynamicGlossMap((prev) => {
-      const next = { ...prev, ...additions };
-      dynamicGlossMapRef.current = next;
-      saveCachedDynamicGlosses(next);
-      return next;
-    });
-    setHoveredWordTip((prev) => {
-      if (!prev?.surface || !additions[prev.surface]) return prev;
-      const hit = additions[prev.surface];
-      return {
-        ...prev,
-        reading: prev.hasKanji ? (hit.reading ?? prev.reading) : undefined,
-        meaningEs: hit.meaningEs,
-        isLoading: false,
-      };
-    });
-  }, []);
+      if (Object.keys(additions).length === 0) return;
+      setDynamicGlossMap((prev) => {
+        const next = { ...prev, ...additions };
+        dynamicGlossMapRef.current = next;
+        saveCachedDynamicGlosses(next);
+        return next;
+      });
+      setHoveredWordTip((prev) => {
+        if (!prev?.surface || !additions[prev.surface]) return prev;
+        const hit = additions[prev.surface];
+        return {
+          ...prev,
+          reading: prev.hasKanji ? (hit.reading ?? prev.reading) : undefined,
+          meaningEs: hit.meaningEs,
+          isLoading: false,
+        };
+      });
+    },
+    [],
+  );
+  resolveUnresolvedWordsRef.current = resolveUnresolvedWords;
 
   useEffect(() => {
-    if (!aiConfig.webSearchEnabled) return;
     const texts: string[] = [];
     if (subs.screenSubCurrent?.text) texts.push(subs.screenSubCurrent.text);
+    if (subs.screenSubCurrent?.lockedPrefix) texts.push(subs.screenSubCurrent.lockedPrefix);
+    if (subs.screenSubCurrent?.previousLine) texts.push(subs.screenSubCurrent.previousLine);
     for (const h of subs.screenSubHistory.slice(-2)) {
       if (h) texts.push(h);
     }
@@ -868,10 +878,9 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
       missing.push(...collectUnresolvedJapaneseWords(segs));
     }
     if (missing.length > 0) {
-      void resolveUnresolvedWords(missing, false);
+      void resolveUnresolvedWords(missing, true, true);
     }
   }, [
-    aiConfig.webSearchEnabled,
     resolveUnresolvedWords,
     subs.screenSubCurrent,
     subs.screenSubHistory,
@@ -1059,8 +1068,21 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
         setConfigOpen(false);
         return;
       }
+      if (subHistoryOpen) {
+        setSubHistoryOpen(false);
+        return;
+      }
       if (plusMenuOpen || modelMenuOpen) {
         closePopovers();
+        return;
+      }
+      const openSidebarDetails = document.querySelectorAll<HTMLDetailsElement>(
+        '.ai-sidebar details.ai-side-advanced-details[open]',
+      );
+      if (openSidebarDetails.length > 0) {
+        openSidebarDetails.forEach((el) => {
+          el.open = false;
+        });
         return;
       }
       if (subTab === 'call') {
@@ -1087,445 +1109,56 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     resetStreamingAndVoice,
     stopCallResources,
     stopChatDictationRef,
+    subHistoryOpen,
     subTab,
   ]);
 
-  const handleScanLocal = useCallback(
-    async (overrideBaseUrl?: string) => {
-      setScanningLocal(true);
-      setConnStatus(null);
-      chatStream.setErrorMsg('');
-      const targetBaseUrl = overrideBaseUrl ?? draftConfig.baseUrl;
-      try {
-        const found = await discoverLocalProviders(targetBaseUrl);
-        setLocalServers(found);
-        if (found[0]) {
-          const chosen = found[0];
-          setDraftConfig((prev) => ({
-            ...prev,
-            provider: chosen.provider,
-            baseUrl: chosen.baseUrl,
-            model: chosen.models[0] || AI_PROVIDER_PRESETS[chosen.provider].defaultModel,
-          }));
-          setAvailableModels(chosen.models);
-          const port = extractPortFromUrl(
-            chosen.baseUrl,
-            chosen.provider === 'lmstudio' ? '1234' : '11434',
-          );
-          setConnStatus({
-            ok: chosen.models.length > 0,
-            message:
-              chosen.models.length > 0
-                ? `Listo: se encontró ${AI_PROVIDER_PRESETS[chosen.provider].name} en el puerto ${port} (${chosen.models.length} modelos).`
-                : `Se encontró ${AI_PROVIDER_PRESETS[chosen.provider].name} en el puerto ${port}, pero aún no tiene modelos descargados.`,
-          });
-        } else {
-          setConnStatus({
-            ok: false,
-            message: 'No se encontró Ollama ni LM Studio abierto en tu PC. Revisa el puerto abajo.',
-          });
-        }
-      } finally {
-        setScanningLocal(false);
-      }
-    },
-    [chatStream, draftConfig.baseUrl],
-  );
-
-  const openConnectModal = useCallback(() => {
-    soundEngine.playHover();
-    closePopovers();
-    const current = aiConfigRef.current;
-    const track = trackFromProvider(current.provider);
-    setDraftConfig({ ...current });
-    setSetupTrack(track);
-    setDetectedProvider(detectProviderFromApiKey(current.apiKey));
-    setShowApiKey(false);
-    setShowAdvanced(false);
-    setConnStatus(null);
-    setConfigOpen(true);
-    if (track === 'local') {
-      void handleScanLocal(current.baseUrl);
-    } else {
-      void discoverLocalProviders(current.localUrlsByProvider?.custom)
-        .then((found) => setLocalServers(found))
-        .catch(() => {});
-    }
-  }, [closePopovers, handleScanLocal]);
-
-  const handleTestConnection = async () => {
-    setTestingConn(true);
-    setConnStatus(null);
-    try {
-      const res = await testAiConnection(draftConfig);
-      setConnStatus({ ok: res.ok, message: res.message });
-      if (
-        draftConfig.provider === aiConfigRef.current.provider &&
-        draftConfig.baseUrl === aiConfigRef.current.baseUrl
-      ) {
-        setLocalReachable(res.ok ? 'online' : 'offline');
-      }
-      if (res.models && res.models.length > 0) {
-        setAvailableModels(res.models);
-        if (!res.models.includes(draftConfig.model)) {
-          setDraftConfig((prev) => ({ ...prev, model: res.models![0] }));
-        }
-      }
-    } finally {
-      setTestingConn(false);
-    }
-  };
-
-  const handlePasteApiKey = async () => {
-    try {
-      const text = (await navigator.clipboard.readText()).trim();
-      if (!text) return;
-      const auto = detectProviderFromApiKey(text);
-      setDetectedProvider(auto);
-      setConnStatus(null);
-      if (auto) {
-        setSetupTrack(trackFromProvider(auto));
-        setDraftConfig((prev) => ({
-          ...prev,
-          apiKey: text,
-          provider: auto,
-          baseUrl: AI_PROVIDER_PRESETS[auto].baseUrl,
-          model: AI_PROVIDER_PRESETS[auto].defaultModel,
-        }));
-      } else {
-        setDraftConfig((prev) => ({ ...prev, apiKey: text }));
-      }
-      soundEngine.playConfirm();
-    } catch {
-      setConnStatus({
-        ok: false,
-        message: 'No se pudo leer el portapapeles. Pega la clave con Ctrl+V.',
-      });
-    }
-  };
-
-  const handleSelectSetupTrack = (track: SetupTrack) => {
-    soundEngine.playHover();
-    setSetupTrack(track);
-    setConnStatus(null);
-    setDetectedProvider(null);
-    if (track === 'gemini') {
-      setDraftConfig((prev) => ({
-        ...prev,
-        provider: 'gemini',
-        baseUrl: AI_PROVIDER_PRESETS.gemini.baseUrl,
-        model: AI_PROVIDER_PRESETS.gemini.defaultModel,
-      }));
-    } else if (track === 'local') {
-      const localPid: 'ollama' | 'lmstudio' =
-        draftConfig.provider === 'lmstudio' ? 'lmstudio' : 'ollama';
-      const nextBaseUrl =
-        draftConfig.provider === localPid
-          ? draftConfig.baseUrl
-          : AI_PROVIDER_PRESETS[localPid].baseUrl;
-      setDraftConfig((prev) => ({
-        ...prev,
-        provider: localPid,
-        baseUrl: nextBaseUrl,
-        model: AI_PROVIDER_PRESETS[localPid].defaultModel,
-      }));
-      void handleScanLocal(nextBaseUrl);
-    } else if (
-      draftConfig.provider === 'gemini' ||
-      draftConfig.provider === 'ollama' ||
-      draftConfig.provider === 'lmstudio'
-    ) {
-      setDraftConfig((prev) => ({
-        ...prev,
-        provider: 'openai',
-        baseUrl: AI_PROVIDER_PRESETS.openai.baseUrl,
-        model: AI_PROVIDER_PRESETS.openai.defaultModel,
-      }));
-    }
-  };
-
-  const handleLoadModels = async () => {
-    setLoadingModels(true);
-    try {
-      const models = await fetchProviderModels(draftConfig);
-      setAvailableModels(models);
-      if (models.length > 0 && !models.includes(draftConfig.model)) {
-        setDraftConfig((prev) => ({ ...prev, model: models[0] }));
-      }
-    } finally {
-      setLoadingModels(false);
-    }
-  };
-
-  const upsertCustomProvider = (entry: CustomAiProviderEntry, selectedModel?: string) => {
-    const nextModel = selectedModel || entry.models[0]?.id || 'default';
-    setDetectedProvider('custom');
-    setSetupTrack(entry.pricingHint === 'local' ? 'local' : 'other');
-    if (entry.models.length > 0) {
-      setAvailableModels(entry.models.map((m) => m.id));
-    }
-    setDraftConfig((prev) => {
-      const existing = prev.customProviders ?? [];
-      const nextList = existing.some((c) => c.id === entry.id)
-        ? existing.map((c) => (c.id === entry.id ? entry : c))
-        : [entry, ...existing];
-      return {
-        ...prev,
-        provider: 'custom',
-        activeCustomProviderId: entry.id,
-        apiKey: entry.apiKey,
-        baseUrl: entry.baseUrl,
-        model: nextModel,
-        customProviders: nextList,
-      };
-    });
-  };
-
-  const handleSmartConnectKey = async (rawKey: string, customUrlOrDomain?: string) => {
-    const clean = rawKey.trim();
-    const urlClean = (customUrlOrDomain || '').trim();
-    if (!clean && !urlClean) return;
-    setDetectingKey(true);
-    setPromptCustomUrl(false);
-    setConnStatus(null);
-    try {
-      const result = await smartDetectApiKey(clean, draftConfig.provider, urlClean || undefined);
-      setConnStatus({ ok: result.ok, message: result.message });
-      if (result.needsCustomUrl) {
-        setPromptCustomUrl(true);
-      }
-      if (result.customProvider) {
-        upsertCustomProvider(result.customProvider, result.selectedModel);
-        if (result.ok) soundEngine.playConfirm();
-        return;
-      }
-      if (result.provider) {
-        const pid = result.provider;
-        setDetectedProvider(pid);
-        setSetupTrack(trackFromProvider(pid));
-        const nextModel = result.selectedModel || AI_PROVIDER_PRESETS[pid].defaultModel;
-        if (result.models.length > 0) {
-          setAvailableModels(result.models.map((m) => m.id));
-        }
-        setDraftConfig((prev) => ({
-          ...prev,
-          provider: pid,
-          activeCustomProviderId: '',
-          apiKey: clean,
-          baseUrl: AI_PROVIDER_PRESETS[pid].baseUrl,
-          model: nextModel,
-          apiKeysByProvider: {
-            ...(prev.apiKeysByProvider ?? {}),
-            [pid]: clean,
-          },
-          modelsByProvider:
-            result.models.length > 0
-              ? {
-                  ...(prev.modelsByProvider ?? {}),
-                  [pid]: result.models,
-                }
-              : prev.modelsByProvider,
-        }));
-        if (result.ok) soundEngine.playConfirm();
-      }
-    } finally {
-      setDetectingKey(false);
-    }
-  };
-
-  const handleConnectCustomProvider = async (
-    urlOrDomain: string,
-    rawKey: string,
-    preferredName?: string,
-  ) => {
-    setDetectingKey(true);
-    setConnStatus(null);
-    try {
-      const result = await probeCustomOpenAiEndpoint(urlOrDomain, rawKey, preferredName);
-      setConnStatus({ ok: result.ok, message: result.message });
-      if (result.customProvider) {
-        upsertCustomProvider(result.customProvider, result.selectedModel);
-        if (result.ok) {
-          setPromptCustomUrl(false);
-          soundEngine.playConfirm();
-        }
-      }
-    } finally {
-      setDetectingKey(false);
-    }
-  };
-
-  const handleRefreshCustomProvider = async (customId: string) => {
-    const target = (draftConfig.customProviders ?? []).find((c) => c.id === customId);
-    if (!target) return;
-    setRefreshingProviderId(`custom:${customId}` as unknown as AiProviderId);
-    setConnStatus(null);
-    try {
-      const result = await probeCustomOpenAiEndpoint(target.baseUrl, target.apiKey, target.name);
-      setConnStatus({ ok: result.ok, message: result.message });
-      if (result.customProvider) {
-        upsertCustomProvider(
-          { ...result.customProvider, id: target.id },
-          draftConfig.activeCustomProviderId === target.id
-            ? draftConfig.model
-            : result.selectedModel,
-        );
-        if (result.ok) soundEngine.playConfirm();
-      }
-    } finally {
-      setRefreshingProviderId(null);
-    }
-  };
-
-  const handleRemoveCustomProvider = (customId: string) => {
-    soundEngine.playCancel();
-    const target = (draftConfig.customProviders ?? []).find((c) => c.id === customId);
-    setDraftConfig((prev) => {
-      const nextList = (prev.customProviders ?? []).filter((c) => c.id !== customId);
-      const removingActive =
-        prev.provider === 'custom' && prev.activeCustomProviderId === customId;
-      return {
-        ...prev,
-        customProviders: nextList,
-        ...(removingActive
-          ? {
-              provider: 'gemini' as const,
-              activeCustomProviderId: '',
-              apiKey: prev.apiKeysByProvider?.gemini ?? '',
-              baseUrl: AI_PROVIDER_PRESETS.gemini.baseUrl,
-              model: AI_PROVIDER_PRESETS.gemini.defaultModel,
-            }
-          : {}),
-      };
-    });
-    setConnStatus({
-      ok: true,
-      message: target ? `${target.name} eliminada.` : 'Empresa eliminada.',
-    });
-  };
-
-  const handleSelectCustomProviderModel = (customId: string, modelId: string) => {
-    const target = (draftConfig.customProviders ?? []).find((c) => c.id === customId);
-    if (!target) return;
-    setSetupTrack(target.pricingHint === 'local' ? 'local' : 'other');
-    setDraftConfig((prev) => ({
-      ...prev,
-      provider: 'custom',
-      activeCustomProviderId: target.id,
-      baseUrl: target.baseUrl,
-      apiKey: target.apiKey,
-      model: modelId,
-    }));
-    setAvailableModels(target.models.map((m) => m.id));
-    setConnStatus({
-      ok: true,
-      message: `Seleccionado: ${target.name} · ${modelId}`,
-    });
-  };
-
-  const handleRefreshProviderModels = async (provider: AiProviderId) => {
-    const key = getProviderApiKey(draftConfig, provider);
-    if (!key) return;
-    setRefreshingProviderId(provider);
-    setConnStatus(null);
-    try {
-      const detailed = await fetchProviderModelsDetailed({
-        ...draftConfig,
-        provider,
-        apiKey: key,
-        baseUrl:
-          draftConfig.provider === provider && draftConfig.baseUrl.trim()
-            ? draftConfig.baseUrl.trim()
-            : AI_PROVIDER_PRESETS[provider].baseUrl,
-      });
-      setDraftConfig((prev) => ({
-        ...prev,
-        modelsByProvider: {
-          ...(prev.modelsByProvider ?? {}),
-          [provider]: detailed,
-        },
-      }));
-      if (draftConfig.provider === provider) {
-        setAvailableModels(detailed.map((m) => m.id));
-      }
-      setConnStatus({
-        ok: true,
-        message: `${AI_PROVIDER_PRESETS[provider].name}: ${detailed.length} modelos actualizados.`,
-      });
-      soundEngine.playConfirm();
-    } catch {
-      setConnStatus({
-        ok: false,
-        message: `No se pudieron cargar los modelos de ${AI_PROVIDER_PRESETS[provider].name}.`,
-      });
-    } finally {
-      setRefreshingProviderId(null);
-    }
-  };
-
-  const handleRemoveProviderKey = (provider: AiProviderId) => {
-    soundEngine.playCancel();
-    setDraftConfig((prev) => {
-      const nextKeys = { ...(prev.apiKeysByProvider ?? {}) };
-      delete nextKeys[provider];
-      return {
-        ...prev,
-        apiKeysByProvider: nextKeys,
-        ...(prev.provider === provider ? { apiKey: '' } : {}),
-      };
-    });
-    setConnStatus({
-      ok: true,
-      message: `Clave de ${AI_PROVIDER_PRESETS[provider].name} eliminada.`,
-    });
-  };
-
-  const handleSelectProviderModel = (provider: AiProviderId, modelId: string) => {
-    const preset = AI_PROVIDER_PRESETS[provider];
-    const isLocalP = preset.isLocal || provider === 'custom';
-    const providerKey = getProviderApiKey(draftConfig, provider);
-    const localHit = localServers.find((s) => s.provider === provider);
-    const baseUrl = isLocalP
-      ? localHit?.baseUrl ||
-        draftConfig.localUrlsByProvider?.[provider as 'ollama' | 'lmstudio' | 'custom'] ||
-        preset.baseUrl
-      : preset.baseUrl;
-    setSetupTrack(trackFromProvider(provider));
-    setDraftConfig((prev) => ({
-      ...prev,
-      provider,
-      activeCustomProviderId: '',
-      model: modelId,
-      baseUrl,
-      apiKey: providerKey,
-    }));
-    const savedModels = draftConfig.modelsByProvider?.[provider];
-    if (savedModels && savedModels.length > 0) {
-      setAvailableModels(savedModels.map((m) => m.id));
-    }
-    setConnStatus({
-      ok: true,
-      message: `Seleccionado: ${preset.name} · ${modelId}`,
-    });
-  };
-
-  const handleSaveConfig = async () => {
-    const nextConfig: AiConfig = {
-      ...draftConfig,
-      apiKeysByProvider: {
-        ...(draftConfig.apiKeysByProvider ?? {}),
-        ...(draftConfig.apiKey.trim() ? { [draftConfig.provider]: draftConfig.apiKey.trim() } : {}),
-      },
-    };
-    sessionPromptRef.current = null;
-    aiConfigRef.current = nextConfig;
-    setAiConfig(nextConfig);
-    setDraftConfig(nextConfig);
-    await saveAiConfig(nextConfig);
-    void probeActiveLocalProvider(nextConfig);
-    soundEngine.playConfirm();
-    setConfigOpen(false);
-  };
+  const {
+    detectedProvider,
+    setDetectedProvider,
+    localServers,
+    availableModels,
+    scanningLocal,
+    loadingModels,
+    setupTrack,
+    setSetupTrack,
+    showApiKey,
+    setShowApiKey,
+    showAdvanced,
+    setShowAdvanced,
+    testingConn,
+    detectingKey,
+    refreshingProviderId,
+    promptCustomUrl,
+    connStatus,
+    setConnStatus,
+    handleScanLocal,
+    openConnectModal,
+    handleTestConnection,
+    handlePasteApiKey,
+    handleSelectSetupTrack,
+    handleLoadModels,
+    handleSmartConnectKey,
+    handleConnectCustomProvider,
+    handleRefreshCustomProvider,
+    handleRemoveCustomProvider,
+    handleSelectCustomProviderModel,
+    handleRefreshProviderModels,
+    handleRemoveProviderKey,
+    handleSelectProviderModel,
+    handleSaveConfig,
+  } = useAiSetupHandlers({
+    aiConfigRef,
+    draftConfig,
+    setDraftConfig,
+    setAiConfig,
+    sessionPromptRef,
+    setConfigOpen,
+    setLocalReachable,
+    probeActiveLocalProvider,
+    closePopovers,
+    onClearError: () => chatStream.setErrorMsg(''),
+  });
 
   const handleNewChat = () => {
     soundEngine.playHover();
@@ -1698,7 +1331,6 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     liveTail?: string,
     liveStablePrefix?: string,
   ): React.ReactNode[] => {
-    const allowOnlineLookup = Boolean(aiConfigRef.current.webSearchEnabled);
     const segments =
       lockedPrefix !== undefined || liveTail !== undefined || liveStablePrefix !== undefined
         ? buildCombinedRollingSubtitleSegments({
@@ -1707,13 +1339,13 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
             liveTail: liveTail ?? '',
             lockedKanaHint: kanaHint,
             dict: wordGlossDict,
-            allowOnlineLookup,
+            allowOnlineLookup: true,
             unresolvedWords: triedDynamicWordsRef.current,
           })
         : buildProgressiveSubtitleSegments(text, wordGlossDict, {
             isLive,
             kanaHint,
-            allowOnlineLookup,
+            allowOnlineLookup: true,
             unresolvedWords: triedDynamicWordsRef.current,
           });
     return segments.map((seg, idx) => {

@@ -26,7 +26,15 @@ contextBridge.exposeInMainWorld('sumikotoOverlay', {
     });
   },
   sendAction: (action) => {
-    if (action === 'prev' || action === 'next' || action === 'close') {
+    if (
+      action === 'prev' ||
+      action === 'next' ||
+      action === 'close' ||
+      (typeof action === 'string' &&
+        action.startsWith('lookup:') &&
+        action.length > 7 &&
+        action.length <= 36)
+    ) {
       ipcRenderer.send('overlay:action', action);
     }
   },

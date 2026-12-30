@@ -150,10 +150,17 @@ describe('electron/main/net.cjs', () => {
     expect(net.isAllowedAiUrl('http://macmini.local:8080/v1')).toBe(true);
     expect(net.isAllowedAiUrl('http://localhost.evil.com/v1')).toBe(false);
     expect(net.isAllowedAiUrl('http://169.254.169.254/latest/meta-data')).toBe(false);
+    expect(net.isAllowedAiUrl('https://169.254.169.254/latest/meta-data')).toBe(false);
+    expect(net.isAllowedAiUrl('https://metadata.google.internal/computeMetadata/v1')).toBe(false);
+    expect(net.isAllowedAiUrl('https://0.0.0.0/v1')).toBe(false);
     expect(net.isAllowedAiUrl('http://example.com')).toBe(false);
 
     expect(net.isTrustedLocalUrl('file:///app/index.html')).toBe(true);
     expect(net.isTrustedLocalUrl('http://localhost:5173')).toBe(true);
+    expect(net.isTrustedLocalUrl('http://127.0.0.1:5173/foo')).toBe(true);
+    expect(net.isTrustedLocalUrl('http://[::1]:5173/')).toBe(true);
+    expect(net.isTrustedLocalUrl('http://localhost.evil.com:5173')).toBe(false);
+    expect(net.isTrustedLocalUrl('http://127.0.0.1.nip.io')).toBe(false);
     expect(net.isTrustedLocalUrl('https://evil.test')).toBe(false);
 
     expect(net.isChatModelId('qwen2.5:7b')).toBe(true);
@@ -163,6 +170,130 @@ describe('electron/main/net.cjs', () => {
     expect(net.extractLocalPort('http://127.0.0.1:1234/v1')).toBe(1234);
     expect(net.extractLocalPort('http://localhost:11434')).toBe(11434);
     expect(net.extractLocalPort('https://example.com:443')).toBeNull();
+  });
+
+  it('blocks private, loopback, metadata, mapped-IPv6, and non-HTTP URLs in isPublicWebUrl', () => {
+    const netFull = require(path.join(mainDir, 'net.cjs')) as {
+      isPublicWebUrl: (rawUrl: string) => boolean;
+    };
+    expect(netFull.isPublicWebUrl('https://es.wikipedia.org/wiki/Jap%C3%B3n')).toBe(true);
+    expect(netFull.isPublicWebUrl('http://93.184.216.34/')).toBe(true);
+    expect(netFull.isPublicWebUrl('file:///etc/passwd')).toBe(false);
+    expect(netFull.isPublicWebUrl('javascript:alert(1)')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://localhost:1234/v1/models')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://127.0.0.1:8080/')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://10.0.0.1/admin')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://172.16.5.4/')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://192.168.1.1/')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://100.64.0.1/')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://169.254.169.254/latest/meta-data/')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://0.0.0.0/')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://metadata.google.internal/')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://router.local/')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://[::1]/')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://[fe80::1]/')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://[fd00::1]/')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://[::ffff:127.0.0.1]/')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://[::ffff:7f00:1]/')).toBe(false);
+    expect(netFull.isPublicWebUrl('http://[::ffff:169.254.169.254]/')).toBe(false);
+  });
+
+  it('strips sensitive auth headers on cross-origin redirects, enforces validateRedirectUrl, and caps response bytes', async () => {
+    const http = await import('node:http');
+    const netFull = require(path.join(mainDir, 'net.cjs')) as {
+      nativeUnlimitedRequest: (
+        url: string,
+        opts?: Record<string, unknown>,
+      ) => Promise<{
+        res: import('node:http').IncomingMessage;
+        status: number;
+        cleanup: () => void;
+      }>;
+      readNodeResponseBuffer: (
+        res: import('node:http').IncomingMessage,
+        opts?: { maxBytes?: number; truncateOnLimit?: boolean },
+      ) => Promise<Buffer>;
+    };
+
+    let receivedHeaders: Record<string, string | string[] | undefined> = {};
+    const targetServer = http.createServer((req, res) => {
+      receivedHeaders = req.headers;
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('0123456789ABCDEF');
+    });
+    const redirectServer = http.createServer((req, res) => {
+      const targetPort = (targetServer.address() as import('node:net').AddressInfo).port;
+      if (req.url === '/hop') {
+        res.writeHead(302, { Location: `http://127.0.0.1:${targetPort}/final` });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('ok');
+    });
+
+    await new Promise<void>((resolve) => targetServer.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => redirectServer.listen(0, '127.0.0.1', resolve));
+    try {
+      const redirPort = (redirectServer.address() as import('node:net').AddressInfo).port;
+      const { res, cleanup } = await netFull.nativeUnlimitedRequest(
+        `http://127.0.0.1:${redirPort}/hop`,
+        {
+          headers: {
+            Authorization: 'Bearer sk-secret',
+            'X-Api-Key': 'key-123',
+            Cookie: 'sid=abc',
+            'X-Safe': 'keep-me',
+          },
+        },
+      );
+      const truncated = await netFull.readNodeResponseBuffer(res, {
+        maxBytes: 6,
+        truncateOnLimit: true,
+      });
+      cleanup();
+      expect(truncated.toString('utf8')).toBe('012345');
+      expect(receivedHeaders.authorization).toBeUndefined();
+      expect(receivedHeaders['x-api-key']).toBeUndefined();
+      expect(receivedHeaders.cookie).toBeUndefined();
+      expect(receivedHeaders['x-safe']).toBe('keep-me');
+
+      await expect(
+        netFull.nativeUnlimitedRequest(`http://127.0.0.1:${redirPort}/hop`, {
+          validateRedirectUrl: () => false,
+        }),
+      ).rejects.toThrow('Redirect URL blocked by policy');
+
+      const { res: res2, cleanup: cleanup2 } = await netFull.nativeUnlimitedRequest(
+        `http://127.0.0.1:${(targetServer.address() as import('node:net').AddressInfo).port}/big`,
+      );
+      await expect(
+        netFull.readNodeResponseBuffer(res2, { maxBytes: 4 }),
+      ).rejects.toThrow('Response exceeded maximum allowed size');
+      cleanup2();
+    } finally {
+      targetServer.close();
+      redirectServer.close();
+    }
+  });
+});
+
+describe('electron/main/apkgParser.cjs Zip-Bomb protection', () => {
+  it('rejects archives whose uncompressed collection.anki21 exceeds maxUncompressedBytes', async () => {
+    const JSZip = (await import('jszip')).default;
+    const apkgParser = require(path.join(mainDir, 'apkgParser.cjs')) as {
+      parseApkgBuffer: (
+        buf: Buffer,
+        fallbackName?: string,
+        opts?: { maxUncompressedBytes?: number; maxNotes?: number },
+      ) => Promise<unknown>;
+    };
+    const zip = new JSZip();
+    zip.file('collection.anki21', Buffer.alloc(4096, 0x41));
+    const archiveBuf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    await expect(
+      apkgParser.parseApkgBuffer(archiveBuf, 'Bomb', { maxUncompressedBytes: 512 }),
+    ).rejects.toThrow(/excede el tamaño máximo permitido/);
   });
 });
 
@@ -174,6 +305,39 @@ describe('electron/main/jaDict.cjs', () => {
     expect(jaDict.hepburnRomajiToHiragana('shimbun')).toBe('しんぶん');
     expect(jaDict.hepburnRomajiToHiragana('konnichiwa')).toBe('こんにちわ');
     expect(jaDict.hepburnRomajiToHiragana('123')).toBe('');
+  });
+
+  it('returns reading-only entries when translation is unchanged but reading exists', async () => {
+    const jaDictFull = require(path.join(mainDir, 'jaDict.cjs')) as {
+      lookupSingleJapaneseWord: (
+        rawWord: string,
+      ) => Promise<{ reading?: string; meaningEs: string } | null>;
+    };
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('translate.googleapis.com')) {
+        return {
+          ok: true,
+          json: async () => [[['呉霧', '呉霧', null, null]]],
+        } as Response;
+      }
+      if (url.includes('jisho.org')) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: [{ japanese: [{ word: '呉霧', reading: 'くれぎり' }] }],
+          }),
+        } as Response;
+      }
+      return { ok: false, json: async () => ({}) } as Response;
+    }) as typeof fetch;
+    try {
+      const entry = await jaDictFull.lookupSingleJapaneseWord('呉霧');
+      expect(entry).toEqual({ reading: 'くれぎり', meaningEs: '' });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });
 

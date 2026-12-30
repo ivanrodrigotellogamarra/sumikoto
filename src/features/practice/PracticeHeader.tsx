@@ -7,6 +7,7 @@ import type { CardPhase, PracticeView } from './practiceUtils';
 export interface PracticeHeaderProps {
   isSrsMode: boolean;
   view: PracticeView;
+  canReturnToSelector?: boolean;
   activeDeckName: string;
   sourceCardsCount: number;
   isAdaptiveMode: boolean;
@@ -38,6 +39,7 @@ export interface PracticeHeaderProps {
 export const PracticeHeader: React.FC<PracticeHeaderProps> = ({
   isSrsMode,
   view,
+  canReturnToSelector = false,
   activeDeckName,
   sourceCardsCount,
   isAdaptiveMode,
@@ -76,7 +78,7 @@ export const PracticeHeader: React.FC<PracticeHeaderProps> = ({
             onBack();
           }}
         >
-          ← Atrás
+          {canReturnToSelector ? '← Selección' : '← Atrás'}
         </button>
 
         <div className="kotobako-ink-title-wrap">

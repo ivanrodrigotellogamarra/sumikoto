@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { parseApkgBuffer } = require('./apkgParser.cjs');
+const { parseApkgBuffer, MAX_APKG_ARCHIVE_BYTES } = require('./apkgParser.cjs');
 const { lookupJapaneseWordsBatch } = require('./jaDict.cjs');
 const {
   discoverLocalProviders,
@@ -413,8 +413,20 @@ function registerIpcHandlers({
     try {
       let buffer = null;
       if (payload?.filePath && fs.existsSync(payload.filePath)) {
-        buffer = fs.readFileSync(payload.filePath);
-      } else if (payload?.base64) {
+        const cleanPath = String(payload.filePath);
+        if (path.extname(cleanPath).toLowerCase() !== '.apkg') {
+          return { ok: false, error: 'Solo se permiten archivos con extensión .apkg.' };
+        }
+        const st = fs.statSync(cleanPath);
+        if (!st.isFile() || st.size > MAX_APKG_ARCHIVE_BYTES) {
+          return { ok: false, error: 'El archivo .apkg excede el tamaño máximo permitido (100 MB).' };
+        }
+        buffer = fs.readFileSync(cleanPath);
+      } else if (typeof payload?.base64 === 'string' && payload.base64.length > 0) {
+        const estBytes = Math.floor((payload.base64.length * 3) / 4);
+        if (estBytes > MAX_APKG_ARCHIVE_BYTES) {
+          return { ok: false, error: 'El archivo .apkg excede el tamaño máximo permitido (100 MB).' };
+        }
         buffer = Buffer.from(payload.base64, 'base64');
       } else {
         return { ok: false, error: 'No se recibió ningún archivo .apkg.' };
@@ -529,10 +541,16 @@ function registerIpcHandlers({
         statusText,
         headers: resHeaders,
         cleanup,
-      } = await nativeUnlimitedRequest(rawUrl, { method, headers, body, timeoutMs });
+      } = await nativeUnlimitedRequest(rawUrl, {
+        method,
+        headers,
+        body,
+        timeoutMs,
+        validateRedirectUrl: isAllowedAiUrl,
+      });
       let buf;
       try {
-        buf = await readNodeResponseBuffer(res);
+        buf = await readNodeResponseBuffer(res, { maxBytes: 25 * 1024 * 1024 });
       } finally {
         cleanup();
       }
@@ -806,12 +824,16 @@ function registerIpcHandlers({
         body,
         signal: controller.signal,
         timeoutMs,
+        validateRedirectUrl: isAllowedAiUrl,
       });
 
       if (status < 200 || status >= 300) {
         let errBuf = Buffer.alloc(0);
         try {
-          errBuf = await readNodeResponseBuffer(res);
+          errBuf = await readNodeResponseBuffer(res, {
+            maxBytes: 1024 * 1024,
+            truncateOnLimit: true,
+          });
         } catch {
           // Ignorar
         } finally {

@@ -39,6 +39,9 @@ export interface UseLiveSubtitlesParams {
   subTab: AiSubTab;
   visualTheme: VisualTheme;
   wordGlossDict: WordGlossDictionary;
+  unresolvedWords?: ReadonlySet<string>;
+  unresolvedVersion?: number;
+  onLookupWord?: (word: string) => void;
   aiReady: boolean;
   aiConfigRef: React.MutableRefObject<AiConfig>;
   busyRef: React.MutableRefObject<boolean>;
@@ -66,6 +69,9 @@ export function useLiveSubtitles({
   subTab,
   visualTheme,
   wordGlossDict,
+  unresolvedWords,
+  unresolvedVersion = 0,
+  onLookupWord,
   aiReady,
   aiConfigRef,
   busyRef,
@@ -105,6 +111,7 @@ export function useLiveSubtitles({
     liveStablePrefix?: string;
     liveTail?: string;
     previousLine?: string;
+    previousKanaHint?: string;
     kanaHint?: string;
   } | null>(null);
   const [screenSubHistory, setScreenSubHistory] = useState<string[]>([]);
@@ -163,6 +170,7 @@ export function useLiveSubtitles({
     liveStablePrefix?: string;
     liveTail?: string;
     previousLine?: string;
+    previousKanaHint?: string;
     kanaHint?: string;
   } | null>(null);
   const lastLiveKanaRef = useRef('');
@@ -569,6 +577,7 @@ export function useLiveSubtitles({
           liveStablePrefix: '',
           liveTail: '',
           previousLine: next.previousLine,
+          previousKanaHint: next.previousKanaHint || undefined,
         };
         setScreenSubCurrent(screenSubCurrentRef.current);
         if (markVerified) {
@@ -668,6 +677,7 @@ export function useLiveSubtitles({
                 liveStablePrefix: r.liveStablePrefix,
                 liveTail: r.liveTail,
                 previousLine: r.previousLine || undefined,
+                previousKanaHint: r.previousKanaHint || undefined,
                 kanaHint: r.lockedKanaHint || undefined,
               };
               setScreenSubCurrent(screenSubCurrentRef.current);
@@ -700,6 +710,7 @@ export function useLiveSubtitles({
               liveStablePrefix: r.liveStablePrefix,
               liveTail: r.liveTail,
               previousLine: r.previousLine || undefined,
+              previousKanaHint: r.previousKanaHint || undefined,
               kanaHint: r.lockedKanaHint || undefined,
             };
             setScreenSubCurrent(screenSubCurrentRef.current);
@@ -944,6 +955,7 @@ export function useLiveSubtitles({
                   liveStablePrefix: nextRoll.liveStablePrefix,
                   liveTail: nextRoll.liveTail,
                   previousLine: nextRoll.previousLine || undefined,
+                  previousKanaHint: nextRoll.previousKanaHint || undefined,
                   kanaHint: nextRoll.lockedKanaHint || undefined,
                 };
                 setScreenSubCurrent(screenSubCurrentRef.current);
@@ -987,6 +999,7 @@ export function useLiveSubtitles({
                     liveStablePrefix: '',
                     liveTail: '',
                     previousLine: nextRoll.previousLine || undefined,
+                    previousKanaHint: nextRoll.previousKanaHint || undefined,
                     kanaHint: nextRoll.lockedKanaHint || undefined,
                   };
                   setScreenSubViewOffset(0);
@@ -1156,12 +1169,17 @@ export function useLiveSubtitles({
         setScreenSubViewOffset((v) => Math.min(Math.max(0, screenSubHistory.length - 1), v + 1));
       } else if (action === 'next') {
         setScreenSubViewOffset((v) => Math.max(0, v - 1));
+      } else if (typeof action === 'string' && action.startsWith('lookup:')) {
+        const word = action.slice(7).trim();
+        if (word && onLookupWord) {
+          onLookupWord(word);
+        }
       }
     });
     return () => {
       off?.();
     };
-  }, [screenSubHistory.length]);
+  }, [onLookupWord, screenSubHistory.length]);
 
   // Sincronizar en vivo subtítulos pre-segmentados hacia la ventana flotante sobre videos
   useEffect(() => {
@@ -1177,7 +1195,6 @@ export function useLiveSubtitles({
         : (screenSubCurrent?.text ?? '');
     const isPartialLive =
       screenSubViewOffset === 0 && Boolean(screenSubCurrent && !screenSubCurrent.isFinal);
-    const allowOnlineLookup = Boolean(aiConfigRef.current.webSearchEnabled);
     const segments = !text
       ? []
       : screenSubViewOffset === 0
@@ -1188,17 +1205,21 @@ export function useLiveSubtitles({
             liveTail: screenSubCurrent?.liveTail ?? (!screenSubCurrent?.isFinal ? text : ''),
             lockedKanaHint: screenSubCurrent?.kanaHint,
             dict: wordGlossDict,
-            allowOnlineLookup,
+            allowOnlineLookup: true,
+            unresolvedWords,
           })
         : buildProgressiveSubtitleSegments(text, wordGlossDict, {
             isLive: false,
-            allowOnlineLookup,
+            allowOnlineLookup: true,
+            unresolvedWords,
           });
     const previousText = screenSubViewOffset === 0 ? (screenSubCurrent?.previousLine ?? '') : '';
     const previousSegments = previousText
       ? buildProgressiveSubtitleSegments(previousText, wordGlossDict, {
           isLive: false,
-          allowOnlineLookup,
+          kanaHint: screenSubCurrent?.previousKanaHint,
+          allowOnlineLookup: true,
+          unresolvedWords,
         })
       : [];
     const aiStatusLabel =
@@ -1248,6 +1269,8 @@ export function useLiveSubtitles({
     screenSubRefining,
     screenSubRefined,
     overlayStatusNote,
+    unresolvedVersion,
+    unresolvedWords,
     visualTheme,
     wordGlossDict,
   ]);

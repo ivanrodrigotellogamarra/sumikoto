@@ -3,7 +3,6 @@ import { MainMenu, type MenuActionId } from './components/MainMenu';
 import { SakuraCanvas } from './components/SakuraCanvas';
 import type { ChapterId } from './components/modals/OptionsModal';
 import { loadCustomDecks, loadOptions, loadProfilesState } from './core/storage';
-import { KOTOBAKO_WORDS } from './data/kotobakoWords';
 import { computeShellAppearance, useAppOptions } from './hooks/useAppOptions';
 import { useProfiles } from './hooks/useProfiles';
 import { useSrsClock } from './hooks/useSrsClock';
@@ -41,9 +40,8 @@ const SrsStatusModal = lazy(() =>
   import('./components/modals/SrsStatusModal').then((m) => ({ default: m.SrsStatusModal })),
 );
 
-const BUILTIN_CARDS: PracticeCard[] = KOTOBAKO_WORDS as PracticeCard[];
-
 export const App: React.FC = () => {
+  const [builtinCards, setBuiltinCards] = useState<PracticeCard[]>([]);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [isClosingModal, setIsClosingModal] = useState(false);
   const [initialOptionsChapter, setInitialOptionsChapter] = useState<ChapterId | undefined>(
@@ -99,7 +97,7 @@ export const App: React.FC = () => {
 
   const { srsNowTick, allProfileCardIds, timeSrsSummary } = useSrsClock(
     activeProfile,
-    BUILTIN_CARDS,
+    builtinCards,
     customDecks,
   );
 
@@ -111,10 +109,12 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     (async () => {
-      const [profilesState, loadedOptions] = await Promise.all([
+      const [profilesState, loadedOptions, wordsMod] = await Promise.all([
         loadProfilesState(),
         loadOptions(),
+        import('./data/kotobakoWords'),
       ]);
+      setBuiltinCards(wordsMod.KOTOBAKO_WORDS as PracticeCard[]);
 
       const initialProfile = profilesState.profiles.find(
         (p) => p.id === profilesState.activeProfileId,
@@ -167,7 +167,7 @@ export const App: React.FC = () => {
       setIsTimeSrsSession(false);
       setInitialOptionsChapter(undefined);
       setIsClosingModal(false);
-    }, 190);
+    }, 140);
   }, [mustCreateProfile, options.disableTextAnimation]);
 
   const openMenuAction = useCallback(
@@ -323,7 +323,7 @@ export const App: React.FC = () => {
           activeProfileId={activeProfileId}
           options={options}
           timeSrsSummary={timeSrsSummary}
-          isKeyboardBlocked={activeModal !== null || mustCreateProfile}
+          isKeyboardBlocked={(activeModal !== null && !isClosingModal) || mustCreateProfile}
           onMenuAction={openMenuAction}
           onSelectProfile={(profileId) => {
             void handleSelectProfile(profileId);
@@ -348,12 +348,12 @@ export const App: React.FC = () => {
               isClosingModal ? 'is-closing' : ''
             }`}
           >
-            <Suspense fallback={null}>
+            <Suspense fallback={<div className="modal-lazy-fallback" aria-busy="true" />}>
               {visibleModal === 'profiles' ? (
               <ProfilesModal
                 profiles={profiles}
                 activeProfileId={activeProfileId}
-                totalBuiltinCount={BUILTIN_CARDS.length}
+                totalBuiltinCount={builtinCards.length}
                 options={options}
                 mandatory={mustCreateProfile}
                 onClose={closeModalWithAnimation}
@@ -391,7 +391,7 @@ export const App: React.FC = () => {
               <ProgressModal
                 activeProfile={activeProfile}
                 profiles={profiles}
-                builtinCards={BUILTIN_CARDS}
+                builtinCards={builtinCards}
                 customDecks={customDecks}
                 options={options}
                 onClose={closeModalWithAnimation}
@@ -414,7 +414,7 @@ export const App: React.FC = () => {
             {visibleModal === 'practice' ? (
               <PracticeModal
                 activeProfile={activeProfile}
-                builtinCards={BUILTIN_CARDS}
+                builtinCards={builtinCards}
                 customDecks={customDecks}
                 activeDeckId={activeDeckId}
                 options={options}
@@ -438,7 +438,7 @@ export const App: React.FC = () => {
             {visibleModal === 'kanji' ? (
               <KanjiModal
                 activeProfile={activeProfile}
-                builtinCards={BUILTIN_CARDS}
+                builtinCards={builtinCards}
                 customDecks={customDecks}
                 activeDeckId={activeDeckId}
                 options={options}
@@ -450,7 +450,7 @@ export const App: React.FC = () => {
             {visibleModal === 'grammar' ? (
               <GrammarModal
                 activeProfile={activeProfile}
-                builtinCards={BUILTIN_CARDS}
+                builtinCards={builtinCards}
                 customDecks={customDecks}
                 activeDeckId={activeDeckId}
                 options={options}
@@ -462,7 +462,7 @@ export const App: React.FC = () => {
             {visibleModal === 'ai_practice' ? (
               <AiPracticeModal
                 activeProfile={activeProfile}
-                builtinCards={BUILTIN_CARDS}
+                builtinCards={builtinCards}
                 customDecks={customDecks}
                 activeDeckId={activeDeckId}
                 options={options}
@@ -499,7 +499,7 @@ export const App: React.FC = () => {
             {visibleModal === 'import' ? (
               <ImportDeckModal
                 activeProfile={activeProfile}
-                builtinCount={BUILTIN_CARDS.length}
+                builtinCount={builtinCards.length}
                 customDecks={customDecks}
                 options={options}
                 onClose={closeModalWithAnimation}

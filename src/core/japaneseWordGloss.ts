@@ -944,7 +944,7 @@ function addEntry(
   const s = surface.trim();
   const r = reading.trim() || s;
   const m = cleanMeaningEs(meaningEs);
-  if (!s || !m) return;
+  if (!s || (!m && (!KANJI_RE.test(s) || r === s))) return;
   if (EXCLUDED_STANDALONE.has(s)) return;
   if (s.length === 1 && !KANJI_RE.test(s) && !KATAKANA_RE.test(s)) return;
   if (!dict.has(s)) {
@@ -1242,10 +1242,10 @@ export function buildWordGlossDictionary(
   // 4. Caché dinámico resuelto automáticamente (Jisho / Translate / IA offline)
   if (dynamicGlosses) {
     for (const [surface, entry] of Object.entries(dynamicGlosses)) {
-      if (!entry || !entry.meaningEs) continue;
+      if (!entry || (!entry.meaningEs && !entry.reading)) continue;
       const reading = entry.reading || surface;
-      addEntry(bySurface, maxLenRef, surface, reading, entry.meaningEs);
-      if (reading !== surface && KANJI_RE.test(surface)) {
+      addEntry(bySurface, maxLenRef, surface, reading, entry.meaningEs || '');
+      if (entry.meaningEs && reading !== surface && KANJI_RE.test(surface)) {
         registerKanaToKanji(k2k, surface, reading, entry.meaningEs, 3);
       }
     }
@@ -1605,9 +1605,18 @@ function toNormHiragana(raw: string): string {
 export function alignUnknownKanjiToKana(
   segments: GlossedTextSegment[],
   kanaHint: string,
+  dict?: WordGlossDictionary,
 ): Map<number, string> {
   const result = new Map<number, string>();
-  const hintKana = toNormHiragana((kanaHint || '').trim());
+  const rawHint = (kanaHint || '').trim();
+  if (!rawHint) return result;
+  const expandedHint =
+    dict && KANJI_RE.test(rawHint)
+      ? segmentAnnotatedJapanese(rawHint, dict, 'kana')
+          .map((s) => s.text)
+          .join('')
+      : rawHint;
+  const hintKana = toNormHiragana(expandedHint);
   if (!hintKana) return result;
 
   const unknowns: number[] = [];
@@ -1739,8 +1748,19 @@ export function buildProgressiveSubtitleSegments(
   }
 
   const segs = segmentAnnotatedJapanese(text, dict, 'kanji');
-  const kanaMap = options.kanaHint ? alignUnknownKanjiToKana(segs, options.kanaHint) : new Map();
+  const kanaMap = options.kanaHint
+    ? alignUnknownKanjiToKana(segs, options.kanaHint, dict)
+    : new Map<number, string>();
   return segs.map((seg, idx) => {
+    if (seg.hasKanji && seg.reading && !seg.meaningEs) {
+      return {
+        text: seg.reading,
+        hasKanji: false,
+        isWord: false,
+        needsLookup: false,
+        isLiveKana: false,
+      };
+    }
     if (seg.hasKanji && seg.needsLookup && !seg.reading && !seg.meaningEs) {
       const fallbackKana = kanaMap.get(idx);
       if (fallbackKana) {

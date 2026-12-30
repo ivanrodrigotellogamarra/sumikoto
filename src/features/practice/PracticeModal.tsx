@@ -1064,6 +1064,7 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
         <PracticeHeader
           isSrsMode={isSrsMode}
           view={view}
+          canReturnToSelector={view === 'session' && !isSrsMode && options.showWordSelector}
           activeDeckName={activeDeckName}
           sourceCardsCount={sourceCards.length}
           isAdaptiveMode={isAdaptiveMode}
@@ -1086,6 +1087,10 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
           voiceActive={voiceActive}
           onBack={() => {
             clearAdvanceTimer();
+            if (view === 'session' && !isSrsMode && options.showWordSelector) {
+              setView('selector');
+              return;
+            }
             onClose();
           }}
           onOpenSelector={() => {

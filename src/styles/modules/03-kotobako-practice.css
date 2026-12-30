@@ -30,14 +30,14 @@
 .kotobako-scroll-safe {
   position: relative;
   z-index: 2;
-  width: min(calc(56.8 * var(--ku)), 80cqw);
-  height: min(calc(35.8 * var(--ku)), 74cqh);
+  width: min(calc(61 * var(--ku)), 87cqw);
+  height: min(calc(44.5 * var(--ku)), 86cqh);
   margin: auto;
   top: 50%;
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
-  padding: calc(1.1 * var(--ku)) calc(0.3 * var(--ku)) calc(0.6 * var(--ku));
+  padding: calc(0.75 * var(--ku)) calc(0.35 * var(--ku)) calc(0.45 * var(--ku));
   color: #2b180c;
 }
 
@@ -1373,7 +1373,7 @@
 
 .kotobako-pad-hint {
   position: absolute;
-  inset: auto 8px 6px 8px;
+  inset: auto 10px 10px 10px;
   text-align: center;
   font-size: calc(0.72 * var(--ku));
   font-weight: 700;

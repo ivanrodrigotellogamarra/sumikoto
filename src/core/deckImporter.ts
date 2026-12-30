@@ -363,22 +363,16 @@ export function parseJsonDeck(
     const category = stripHtmlAndAnkiNoise(str('category', 'tag', 'pos')) || 'Personalizado';
     const nuanceEs = stripHtmlAndAnkiNoise(str('nuanceEs', 'nuance', 'note')) || undefined;
     const grammarNoteEs = stripHtmlAndAnkiNoise(str('grammarNoteEs', 'grammarNote')) || undefined;
-    const customImageDataUrl =
-      typeof item.customImageDataUrl === 'string' && item.customImageDataUrl.trim()
-        ? item.customImageDataUrl.trim()
-        : undefined;
-    const customAudioDataUrl =
-      typeof item.customAudioDataUrl === 'string' && item.customAudioDataUrl.trim()
-        ? item.customAudioDataUrl.trim()
-        : undefined;
+    const customImageDataUrl = sanitizeMediaDataUrl(item.customImageDataUrl, 'image');
+    const customAudioDataUrl = sanitizeMediaDataUrl(item.customAudioDataUrl, 'audio');
     const customAudioName =
       typeof item.customAudioName === 'string' && item.customAudioName.trim()
         ? item.customAudioName.trim()
         : undefined;
-    const customSentenceAudioDataUrl =
-      typeof item.customSentenceAudioDataUrl === 'string' && item.customSentenceAudioDataUrl.trim()
-        ? item.customSentenceAudioDataUrl.trim()
-        : undefined;
+    const customSentenceAudioDataUrl = sanitizeMediaDataUrl(
+      item.customSentenceAudioDataUrl,
+      'audio',
+    );
     const customSentenceAudioName =
       typeof item.customSentenceAudioName === 'string' && item.customSentenceAudioName.trim()
         ? item.customSentenceAudioName.trim()
@@ -432,6 +426,26 @@ export function parseJsonDeck(
   });
 
   return { name, description, cards, grammarPoints };
+}
+
+const IMAGE_DATA_URL_RE =
+  /^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=\s]+$/i;
+const AUDIO_DATA_URL_RE =
+  /^data:audio\/(?:mpeg|mp3|wav|x-wav|ogg|webm|mp4|aac|flac);base64,[A-Za-z0-9+/=\s]+$/i;
+const MAX_IMAGE_DATA_URL_LEN = 8 * 1024 * 1024;
+const MAX_AUDIO_DATA_URL_LEN = 12 * 1024 * 1024;
+
+export function sanitizeMediaDataUrl(
+  raw: unknown,
+  kind: 'image' | 'audio',
+): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const maxLen = kind === 'image' ? MAX_IMAGE_DATA_URL_LEN : MAX_AUDIO_DATA_URL_LEN;
+  if (trimmed.length > maxLen) return undefined;
+  const re = kind === 'image' ? IMAGE_DATA_URL_RE : AUDIO_DATA_URL_RE;
+  return re.test(trimmed) ? trimmed : undefined;
 }
 
 export function createDeckCsvTemplate(): string {

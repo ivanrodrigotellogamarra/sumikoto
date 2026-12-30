@@ -206,6 +206,37 @@ describe('parseJsonDeck and templates', () => {
     expect(parsed.cards[0].customAudioName).toBe('mizu.mp3');
     expect(parsed.grammarPoints).toHaveLength(1);
     expect(parsed.grammarPoints?.[0].id).toBe('g-1');
+
+    const unsafeJson = JSON.stringify({
+      name: 'Unsafe',
+      words: [
+        {
+          id: 'u-1',
+          kanji: '火',
+          kana: 'ひ',
+          meaningEs: 'fuego',
+          customImageDataUrl: 'data:image/svg+xml;base64,PHN2Zy8+',
+          customAudioDataUrl: 'javascript:alert(1)',
+          customSentenceAudioDataUrl: 'https://evil.example/a.mp3',
+        },
+        {
+          id: 'u-2',
+          kanji: '風',
+          kana: 'かぜ',
+          meaningEs: 'viento',
+          customImageDataUrl: 'data:text/html;base64,PGh0bWw+',
+          customAudioDataUrl: 'data:audio/mp3;base64,QUJD',
+          customSentenceAudioDataUrl: 'data:audio/wav;base64,REVF',
+        },
+      ],
+    });
+    const sanitized = parseJsonDeck(unsafeJson, 'Fallback');
+    expect(sanitized.cards[0].customImageDataUrl).toBeUndefined();
+    expect(sanitized.cards[0].customAudioDataUrl).toBeUndefined();
+    expect(sanitized.cards[0].customSentenceAudioDataUrl).toBeUndefined();
+    expect(sanitized.cards[1].customImageDataUrl).toBeUndefined();
+    expect(sanitized.cards[1].customAudioDataUrl).toBe('data:audio/mp3;base64,QUJD');
+    expect(sanitized.cards[1].customSentenceAudioDataUrl).toBe('data:audio/wav;base64,REVF');
   });
 
   it('round-trips CSV template, JSON template, and exportDeckToJson', () => {

@@ -35,7 +35,7 @@ describe('theme.css modular manifest', () => {
       importedNames.push(m![1]);
     }
 
-    expect(importedNames).toHaveLength(14);
+    expect(importedNames).toHaveLength(16);
     const numbers = importedNames.map((n) => Number(n.slice(0, 2)));
     for (let i = 0; i < numbers.length; i += 1) {
       expect(numbers[i]).toBe(i + 1);

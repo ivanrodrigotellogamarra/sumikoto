@@ -2,6 +2,10 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none';"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title></title>
     <style>
@@ -808,6 +812,7 @@
         let isCardHovered = false;
         let pendingOverlayPayload = null;
         let activeHoveredWordText = '';
+        const requestedOverlayLookups = new Set();
         let lastRenderedPrevText = '';
         let lastRenderedPrevSig = '';
         const usesNativeShape = Boolean(
@@ -970,6 +975,18 @@
             meaningEl.textContent = seg.meaningEs;
             tooltipEl.appendChild(meaningEl);
           } else if (seg.needsLookup) {
+            if (
+              seg.text &&
+              api &&
+              typeof api.sendAction === 'function' &&
+              !requestedOverlayLookups.has(seg.text)
+            ) {
+              if (requestedOverlayLookups.size >= 256) {
+                requestedOverlayLookups.clear();
+              }
+              requestedOverlayLookups.add(seg.text);
+              api.sendAction('lookup:' + seg.text);
+            }
             const loadingEl = document.createElement('span');
             loadingEl.className = 'sub-tooltip-meaning';
             loadingEl.textContent = 'Buscando…';
