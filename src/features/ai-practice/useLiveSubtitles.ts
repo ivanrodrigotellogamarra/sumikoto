@@ -70,9 +70,19 @@ export function useLiveSubtitles({
   stopSystemEchoRefCapture,
   startSystemEchoRefCapture,
 }: UseLiveSubtitlesParams) {
+  const SUB_HISTORY_RECORD_KEY = 'sumikoto_sub_history_record_v1';
   const [callScreenSubsOn, setCallScreenSubsOn] = useState(false);
   const [callScreenAiContextOn, setCallScreenAiContextOn] = useState(true);
   const [callScreenReadEsSubsOn, setCallScreenReadEsSubsOn] = useState(true);
+  const [callSubHistoryRecordOn, setCallSubHistoryRecordOn] = useState<boolean>(() => {
+    try {
+      const raw = window.localStorage.getItem(SUB_HISTORY_RECORD_KEY);
+      if (raw === '0' || raw === 'false') return false;
+      return true;
+    } catch {
+      return true;
+    }
+  });
   const [screenSubCurrent, setScreenSubCurrent] = useState<{
     text: string;
     isFinal: boolean;
@@ -89,6 +99,11 @@ export function useLiveSubtitles({
   const callScreenSubsOnRef = useRef(false);
   const callScreenAiContextOnRef = useRef(true);
   const callScreenReadEsSubsOnRef = useRef(true);
+  const callSubHistoryRecordOnRef = useRef(callSubHistoryRecordOn);
+  const pendingRefineRef = useRef<{ finalText: string; prevLinesBeforeFinal: string[] } | null>(
+    null,
+  );
+  const lastVisionModelKeyRef = useRef('');
   const screenAudioCtxRef = useRef<AudioContext | null>(null);
   const screenPcmProcRef = useRef<ScriptProcessorNode | null>(null);
   const screenPcmMuteGainRef = useRef<GainNode | null>(null);
@@ -112,12 +127,25 @@ export function useLiveSubtitles({
   const screenVisionUnsupportedRef = useRef(false);
 
   useEffect(() => {
-    callScreenAiContextOnRef.current = callScreenAiContextOn;
-  }, [callScreenAiContextOn]);
-
-  useEffect(() => {
     callScreenReadEsSubsOnRef.current = callScreenReadEsSubsOn;
   }, [callScreenReadEsSubsOn]);
+
+  useEffect(() => {
+    callSubHistoryRecordOnRef.current = callSubHistoryRecordOn;
+  }, [callSubHistoryRecordOn]);
+
+  const toggleSubHistoryRecord = useCallback(() => {
+    setCallSubHistoryRecordOn((prev) => {
+      const next = !prev;
+      callSubHistoryRecordOnRef.current = next;
+      try {
+        window.localStorage.setItem(SUB_HISTORY_RECORD_KEY, next ? '1' : '0');
+      } catch {
+        // Ignorar si localStorage no está disponible
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -144,6 +172,7 @@ export function useLiveSubtitles({
   }, [activeProfileId]);
 
   const abortSubtitleRefiner = useCallback(() => {
+    pendingRefineRef.current = null;
     subtitleRefineGenRef.current += 1;
     if (subtitleRefineAbortRef.current) {
       subtitleRefineAbortRef.current.abort();
@@ -151,6 +180,13 @@ export function useLiveSubtitles({
     }
     setScreenSubRefining(false);
   }, []);
+
+  useEffect(() => {
+    callScreenAiContextOnRef.current = callScreenAiContextOn;
+    if (!callScreenAiContextOn) {
+      abortSubtitleRefiner();
+    }
+  }, [abortSubtitleRefiner, callScreenAiContextOn]);
 
   const mergeAndSyncScreenContext = useCallback(
     (newWords: string[] = [], recentLinesOverride?: string[]) => {
@@ -206,6 +242,7 @@ export function useLiveSubtitles({
 
   const appendPersistedSubtitleLine = useCallback(
     (textJa: string) => {
+      if (!callSubHistoryRecordOnRef.current) return;
       const clean = textJa.trim();
       if (!clean) return;
       const nowIso = new Date().toISOString();
@@ -367,6 +404,8 @@ export function useLiveSubtitles({
     activeSubSessionIdRef.current = null;
     screenContextWordsRef.current = [];
     lastScreenScanLumaRef.current = null;
+    screenVisionUnsupportedRef.current = false;
+    pendingRefineRef.current = null;
     screenSubCurrentRef.current = null;
     screenSubHistoryRef.current = [];
     recentScreenSubEntriesRef.current = [];
@@ -384,10 +423,165 @@ export function useLiveSubtitles({
     }
   }, []);
 
+  const runSubtitleRefine = useCallback(
+    (finalText: string, prevLinesBeforeFinal: string[]) => {
+      const cfgNow = aiConfigRef.current;
+      if (
+        !callScreenAiContextOnRef.current ||
+        !isAiConfigReady(cfgNow) ||
+        busyRef.current ||
+        !callActiveRef.current ||
+        !callScreenSubsOnRef.current
+      ) {
+        return;
+      }
+      const modelKey = `${cfgNow.provider}|${cfgNow.model}`;
+      if (lastVisionModelKeyRef.current !== modelKey) {
+        lastVisionModelKeyRef.current = modelKey;
+        screenVisionUnsupportedRef.current = false;
+      }
+      if (subtitleRefineAbortRef.current !== null) {
+        pendingRefineRef.current = { finalText, prevLinesBeforeFinal };
+        return;
+      }
+      const refineCtrl = new AbortController();
+      subtitleRefineAbortRef.current = refineCtrl;
+      const myRefineGen = ++subtitleRefineGenRef.current;
+      setScreenSubRefining(true);
+      void (async () => {
+        try {
+          let frame: {
+            base64: string;
+            mimeType: string;
+            luma?: Uint8Array | null;
+          } | null = null;
+          if (callScreenOnRef.current && !screenVisionUnsupportedRef.current) {
+            const readEsNow = callScreenReadEsSubsOnRef.current;
+            frame = await captureLiveTrackFrame(
+              screenStreamRef.current,
+              screenVideoRef.current,
+              screenCanvasRef,
+              readEsNow ? 768 : 512,
+              {
+                quality: readEsNow ? 0.78 : 0.72,
+                lumaScratchRef: screenLumaCanvasRef,
+              },
+            );
+            if (frame?.luma) {
+              lastScreenScanLumaRef.current = frame.luma;
+            }
+          }
+          if (
+            refineCtrl.signal.aborted ||
+            myRefineGen !== subtitleRefineGenRef.current ||
+            !callScreenSubsOnRef.current ||
+            !callActiveRef.current
+          ) {
+            return;
+          }
+          const refined = await refineJapaneseSubtitleWithVision(cfgNow, {
+            rawSubtitleJa: finalText,
+            recentLines: prevLinesBeforeFinal,
+            contextWords: screenContextWordsRef.current.slice(0, 14),
+            imageBase64: frame?.base64,
+            imageMimeType: frame?.mimeType,
+            signal: refineCtrl.signal,
+            useEsSubtitles: callScreenReadEsSubsOnRef.current,
+            onVisionUnsupported: () => {
+              screenVisionUnsupportedRef.current = true;
+            },
+          });
+          if (
+            refineCtrl.signal.aborted ||
+            myRefineGen !== subtitleRefineGenRef.current ||
+            !callScreenSubsOnRef.current ||
+            !callActiveRef.current
+          ) {
+            return;
+          }
+          lastScreenRefineAtRef.current = Date.now();
+          if (refined?.contextWords?.length) {
+            mergeAndSyncScreenContext(refined.contextWords);
+          }
+          if (refined?.discard) {
+            const pruned = screenSubHistoryRef.current.filter((h) => h !== finalText);
+            screenSubHistoryRef.current = pruned;
+            setScreenSubHistory(pruned);
+            syncPersistedSubtitleRefine(finalText, null);
+            if (
+              screenSubCurrentRef.current?.isFinal &&
+              screenSubCurrentRef.current.text === finalText
+            ) {
+              const fallbackPrev = pruned[pruned.length - 1] ?? '';
+              screenSubCurrentRef.current = fallbackPrev
+                ? { text: fallbackPrev, isFinal: true }
+                : null;
+              setScreenSubCurrent(screenSubCurrentRef.current);
+              setScreenSubRefined(false);
+            }
+            mergeAndSyncScreenContext([], pruned);
+          } else if (refined?.changed && refined.refinedJa) {
+            const updatedJa = refined.refinedJa.trim();
+            recordRecentScreenSubText(updatedJa);
+            if (
+              screenSubCurrentRef.current?.isFinal &&
+              screenSubCurrentRef.current.text === finalText
+            ) {
+              screenSubCurrentRef.current = { text: updatedJa, isFinal: true };
+              setScreenSubCurrent({ text: updatedJa, isFinal: true });
+              setScreenSubRefined(true);
+            }
+            const updatedHist = [...screenSubHistoryRef.current];
+            const matchIdx = updatedHist.lastIndexOf(finalText);
+            if (matchIdx >= 0) {
+              updatedHist[matchIdx] = updatedJa;
+              screenSubHistoryRef.current = updatedHist;
+              setScreenSubHistory(updatedHist);
+              syncPersistedSubtitleRefine(finalText, updatedJa);
+              mergeAndSyncScreenContext([], updatedHist);
+            }
+          }
+        } finally {
+          if (subtitleRefineAbortRef.current === refineCtrl) {
+            subtitleRefineAbortRef.current = null;
+          }
+          const nextPending = pendingRefineRef.current;
+          pendingRefineRef.current = null;
+          if (
+            nextPending &&
+            !refineCtrl.signal.aborted &&
+            callScreenSubsOnRef.current &&
+            callScreenAiContextOnRef.current &&
+            callActiveRef.current
+          ) {
+            runSubtitleRefine(nextPending.finalText, nextPending.prevLinesBeforeFinal);
+          } else if (myRefineGen === subtitleRefineGenRef.current) {
+            setScreenSubRefining(false);
+          }
+        }
+      })();
+    },
+    [
+      aiConfigRef,
+      busyRef,
+      callActiveRef,
+      callScreenOnRef,
+      mergeAndSyncScreenContext,
+      recordRecentScreenSubText,
+      screenCanvasRef,
+      screenLumaCanvasRef,
+      screenStreamRef,
+      screenVideoRef,
+      syncPersistedSubtitleRefine,
+    ],
+  );
+
   const startScreenAudioCapture = useCallback(
     (stream: MediaStream) => {
       stopSystemEchoRefCapture();
       stopScreenAudioCapture();
+      screenVisionUnsupportedRef.current = false;
+      pendingRefineRef.current = null;
       const audioTracks = stream.getAudioTracks();
       if (audioTracks.length === 0) {
         callScreenSubsOnRef.current = false;
@@ -423,9 +617,24 @@ export function useLiveSubtitles({
               callScreenSubsOnRef.current &&
               callActiveRef.current
             ) {
-              const chunk = screenPcmQueueRef.current.shift();
-              if (!chunk) continue;
-              const b64 = int16ToBase64(chunk);
+              const batch = screenPcmQueueRef.current.splice(
+                0,
+                Math.min(4, screenPcmQueueRef.current.length),
+              );
+              if (batch.length === 0) continue;
+              let merged: Int16Array;
+              if (batch.length === 1) {
+                merged = batch[0];
+              } else {
+                const totalLen = batch.reduce((acc, item) => acc + item.length, 0);
+                merged = new Int16Array(totalLen);
+                let off = 0;
+                for (const item of batch) {
+                  merged.set(item, off);
+                  off += item.length;
+                }
+              }
+              const b64 = int16ToBase64(merged);
               const res = await pushSttStreamChunk(b64, 'jp_only', false, 'screen_sub');
               if (myGen !== screenSubGenRef.current || !callScreenSubsOnRef.current) break;
               if (!res) {
@@ -460,122 +669,7 @@ export function useLiveSubtitles({
                   setScreenSubHistory(nextHistory);
                   appendPersistedSubtitleLine(finalText);
                   mergeAndSyncScreenContext([], nextHistory);
-
-                  const cfgNow = aiConfigRef.current;
-                  if (
-                    callScreenAiContextOnRef.current &&
-                    isAiConfigReady(cfgNow) &&
-                    !busyRef.current &&
-                    callActiveRef.current
-                  ) {
-                    abortSubtitleRefiner();
-                    const refineCtrl = new AbortController();
-                    subtitleRefineAbortRef.current = refineCtrl;
-                    const myRefineGen = subtitleRefineGenRef.current;
-                    setScreenSubRefining(true);
-                    void (async () => {
-                      try {
-                        let frame: {
-                          base64: string;
-                          mimeType: string;
-                          luma?: Uint8Array | null;
-                        } | null = null;
-                        if (callScreenOnRef.current && !screenVisionUnsupportedRef.current) {
-                          const readEsNow = callScreenReadEsSubsOnRef.current;
-                          frame = await captureLiveTrackFrame(
-                            screenStreamRef.current,
-                            screenVideoRef.current,
-                            screenCanvasRef,
-                            readEsNow ? 768 : 512,
-                            {
-                              quality: readEsNow ? 0.78 : 0.72,
-                              lumaScratchRef: screenLumaCanvasRef,
-                            },
-                          );
-                          if (frame?.luma) {
-                            lastScreenScanLumaRef.current = frame.luma;
-                          }
-                        }
-                        if (
-                          refineCtrl.signal.aborted ||
-                          myRefineGen !== subtitleRefineGenRef.current ||
-                          !callScreenSubsOnRef.current ||
-                          !callActiveRef.current
-                        ) {
-                          return;
-                        }
-                        const refined = await refineJapaneseSubtitleWithVision(cfgNow, {
-                          rawSubtitleJa: finalText,
-                          recentLines: prevLinesBeforeFinal,
-                          contextWords: screenContextWordsRef.current.slice(0, 14),
-                          imageBase64: frame?.base64,
-                          imageMimeType: frame?.mimeType,
-                          signal: refineCtrl.signal,
-                          useEsSubtitles: callScreenReadEsSubsOnRef.current,
-                          onVisionUnsupported: () => {
-                            screenVisionUnsupportedRef.current = true;
-                          },
-                        });
-                        if (
-                          refineCtrl.signal.aborted ||
-                          myRefineGen !== subtitleRefineGenRef.current ||
-                          !callScreenSubsOnRef.current ||
-                          !callActiveRef.current
-                        ) {
-                          return;
-                        }
-                        lastScreenRefineAtRef.current = Date.now();
-                        if (refined?.contextWords?.length) {
-                          mergeAndSyncScreenContext(refined.contextWords);
-                        }
-                        if (refined?.discard) {
-                          const pruned = screenSubHistoryRef.current.filter((h) => h !== finalText);
-                          screenSubHistoryRef.current = pruned;
-                          setScreenSubHistory(pruned);
-                          syncPersistedSubtitleRefine(finalText, null);
-                          if (
-                            screenSubCurrentRef.current?.isFinal &&
-                            screenSubCurrentRef.current.text === finalText
-                          ) {
-                            const fallbackPrev = pruned[pruned.length - 1] ?? '';
-                            screenSubCurrentRef.current = fallbackPrev
-                              ? { text: fallbackPrev, isFinal: true }
-                              : null;
-                            setScreenSubCurrent(screenSubCurrentRef.current);
-                            setScreenSubRefined(false);
-                          }
-                          mergeAndSyncScreenContext([], pruned);
-                        } else if (refined?.changed && refined.refinedJa) {
-                          const updatedJa = refined.refinedJa.trim();
-                          recordRecentScreenSubText(updatedJa);
-                          if (
-                            screenSubCurrentRef.current?.isFinal &&
-                            screenSubCurrentRef.current.text === finalText
-                          ) {
-                            screenSubCurrentRef.current = { text: updatedJa, isFinal: true };
-                            setScreenSubCurrent({ text: updatedJa, isFinal: true });
-                            setScreenSubRefined(true);
-                          }
-                          const updatedHist = [...screenSubHistoryRef.current];
-                          const matchIdx = updatedHist.lastIndexOf(finalText);
-                          if (matchIdx >= 0) {
-                            updatedHist[matchIdx] = updatedJa;
-                            screenSubHistoryRef.current = updatedHist;
-                            setScreenSubHistory(updatedHist);
-                            syncPersistedSubtitleRefine(finalText, updatedJa);
-                            mergeAndSyncScreenContext([], updatedHist);
-                          }
-                        }
-                      } finally {
-                        if (subtitleRefineAbortRef.current === refineCtrl) {
-                          subtitleRefineAbortRef.current = null;
-                        }
-                        if (myRefineGen === subtitleRefineGenRef.current) {
-                          setScreenSubRefining(false);
-                        }
-                      }
-                    })();
-                  }
+                  runSubtitleRefine(finalText, prevLinesBeforeFinal);
                 }
               } else {
                 setScreenSubListeningLive(false);
@@ -621,23 +715,15 @@ export function useLiveSubtitles({
       }
     },
     [
-      abortSubtitleRefiner,
-      aiConfigRef,
       appendPersistedSubtitleLine,
-      busyRef,
       callActiveRef,
       callPhaseRef,
-      callScreenOnRef,
       mergeAndSyncScreenContext,
       recordRecentScreenSubText,
-      screenCanvasRef,
-      screenLumaCanvasRef,
-      screenStreamRef,
-      screenVideoRef,
+      runSubtitleRefine,
       showScreenNotice,
       stopScreenAudioCapture,
       stopSystemEchoRefCapture,
-      syncPersistedSubtitleRefine,
     ],
   );
 
@@ -748,6 +834,12 @@ export function useLiveSubtitles({
 
     const runVisualScan = async (forceInitial: boolean) => {
       if (cancelled || busyRef.current || subtitleRefineAbortRef.current !== null) return;
+      const cfgScan = aiConfigRef.current;
+      const scanModelKey = `${cfgScan.provider}|${cfgScan.model}`;
+      if (lastVisionModelKeyRef.current !== scanModelKey) {
+        lastVisionModelKeyRef.current = scanModelKey;
+        screenVisionUnsupportedRef.current = false;
+      }
       if (screenVisionUnsupportedRef.current) return;
       if (!forceInitial && Date.now() - lastScreenRefineAtRef.current < 10000) return;
 
@@ -824,6 +916,8 @@ export function useLiveSubtitles({
     setCallScreenAiContextOn,
     callScreenReadEsSubsOn,
     setCallScreenReadEsSubsOn,
+    callSubHistoryRecordOn,
+    toggleSubHistoryRecord,
     screenSubCurrent,
     screenSubCurrentRef,
     screenSubHistory,

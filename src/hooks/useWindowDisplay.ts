@@ -106,15 +106,16 @@ export function useWindowDisplay(params: { onDisplayModeToggle: (mode: DisplayMo
     }
   }, []);
 
-  // F11 toggles fullscreen cleanly inside Electron desktop
+  // F11 (y Ctrl+Cmd+F en macOS) toggles fullscreen cleanly inside Electron desktop
   useEffect(() => {
-    const onF11 = (e: KeyboardEvent) => {
-      if (e.key !== 'F11' || !getPlatform().window.isDesktop) return;
+    const onFullscreenKey = (e: KeyboardEvent) => {
+      const isMacFsShortcut = e.metaKey && e.ctrlKey && e.key.toLowerCase() === 'f';
+      if ((e.key !== 'F11' && !isMacFsShortcut) || !getPlatform().window.isDesktop) return;
       e.preventDefault();
       toggleFullscreen().catch(() => {});
     };
-    window.addEventListener('keydown', onF11);
-    return () => window.removeEventListener('keydown', onF11);
+    window.addEventListener('keydown', onFullscreenKey);
+    return () => window.removeEventListener('keydown', onFullscreenKey);
   }, [toggleFullscreen]);
 
   return {

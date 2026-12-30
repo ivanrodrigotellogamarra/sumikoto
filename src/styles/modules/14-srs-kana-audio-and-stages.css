@@ -1206,6 +1206,19 @@
   color: #6b4b32;
 }
 
+.subhist-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.subhist-btn.is-record-on {
+  border-color: rgba(47, 118, 63, 0.55);
+  background: rgba(68, 152, 86, 0.14);
+  color: #21572d;
+}
+
 /* Botones autónomos de Historial de Subtítulos y Mazo generado (independientes de --ku/.kotobako-screen) */
 .subhist-btn {
   display: inline-flex;
@@ -1758,6 +1771,12 @@
   background: rgba(201, 61, 48, 0.24);
   border-color: rgba(224, 92, 78, 0.65);
   color: #ffd9d4;
+}
+
+.viewport-shell.theme-dark .subhist-btn.is-record-on {
+  background: rgba(74, 168, 96, 0.18);
+  border-color: rgba(114, 214, 136, 0.45);
+  color: #a9efb8;
 }
 
 .viewport-shell.theme-dark .subhist-btn.is-primary {

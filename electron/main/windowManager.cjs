@@ -97,8 +97,9 @@ function createWindowManager({
       useContentSize: spec.frame,
       frame: spec.frame,
       fullscreen: spec.fullscreen,
-      resizable: spec.mode === 'windowed' || spec.floating,
-      movable: spec.mode === 'windowed' || spec.floating,
+      fullscreenable: true,
+      resizable: process.platform === 'darwin' ? true : spec.mode === 'windowed' || spec.floating,
+      movable: process.platform === 'darwin' ? true : spec.mode === 'windowed' || spec.floating,
       show: false,
       backgroundColor: '#23160d',
       autoHideMenuBar: true,
@@ -121,6 +122,19 @@ function createWindowManager({
       win.removeMenu();
       win.setMenuBarVisibility(false);
     }
+    win.on('enter-full-screen', () => {
+      if (mainWindow === win) {
+        currentDisplayMode = 'fullscreen';
+        isBorderlessFloating = false;
+      }
+    });
+    win.on('leave-full-screen', () => {
+      if (mainWindow === win && currentDisplayMode === 'fullscreen') {
+        currentDisplayMode = 'windowed';
+        win.setResizable(true);
+        win.setMovable(true);
+      }
+    });
     win.on('closed', () => {
       if (mainWindow === win) {
         mainWindow = null;
@@ -156,7 +170,8 @@ function createWindowManager({
     return {
       displayMode: currentDisplayMode,
       isBorderlessFloating,
-      showCustomWindowBar: currentDisplayMode === 'windowed' || isBorderlessFloating,
+      showCustomWindowBar:
+        process.platform === 'darwin' || currentDisplayMode === 'windowed' || isBorderlessFloating,
     };
   }
 
@@ -204,6 +219,10 @@ function createWindowManager({
       });
     } else {
       if (spec.mode === 'fullscreen') {
+        mainWindow.setResizable(true);
+        if (typeof mainWindow.setFullScreenable === 'function') {
+          mainWindow.setFullScreenable(true);
+        }
         mainWindow.setFullScreen(true);
       } else if (spec.mode === 'borderless') {
         if (mainWindow.isFullScreen()) {
@@ -242,17 +261,39 @@ function createWindowManager({
 
   function toggleFullscreen() {
     if (!mainWindow || mainWindow.isDestroyed()) {
-      return { displayMode: currentDisplayMode, isBorderlessFloating, showCustomWindowBar: false };
+      return {
+        displayMode: currentDisplayMode,
+        isBorderlessFloating,
+        showCustomWindowBar: process.platform === 'darwin',
+      };
     }
     const nextFs = !mainWindow.isFullScreen();
-    mainWindow.setFullScreen(nextFs);
-    currentDisplayMode = nextFs ? 'fullscreen' : 'windowed';
-    isBorderlessFloating = false;
-    if (!nextFs) {
+    if (nextFs) {
+      mainWindow.setResizable(true);
+      if (typeof mainWindow.setFullScreenable === 'function') {
+        mainWindow.setFullScreenable(true);
+      }
+      mainWindow.setFullScreen(true);
+    } else {
+      mainWindow.setFullScreen(false);
       mainWindow.setResizable(true);
       mainWindow.setMovable(true);
+      if (process.platform === 'darwin') {
+        const display = screen.getDisplayMatching(mainWindow.getBounds());
+        const wa = display?.workArea || { width: 1280, height: 720 };
+        const w = Math.max(640, Math.min(1280, wa.width - 40));
+        const h = Math.max(480, Math.min(720, wa.height - 40));
+        mainWindow.setContentSize(w, h);
+        mainWindow.center();
+      }
     }
-    return getDisplayState();
+    currentDisplayMode = nextFs ? 'fullscreen' : 'windowed';
+    isBorderlessFloating = false;
+    return {
+      displayMode: currentDisplayMode,
+      isBorderlessFloating: false,
+      showCustomWindowBar: process.platform === 'darwin' || !nextFs,
+    };
   }
 
   function setFullscreen(value) {

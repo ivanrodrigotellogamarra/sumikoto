@@ -111,6 +111,7 @@ describe('buildOnDemandProgressContext', () => {
   it('returns empty string for empty or unrelated casual prompts', () => {
     expect(buildOnDemandProgressContext('   ', cards, srsMap)).toBe('');
     expect(buildOnDemandProgressContext('hola, cómo estás hoy?', cards, srsMap)).toBe('');
+    expect(buildOnDemandProgressContext('¿Qué tan difícil es el japonés?', cards, srsMap)).toBe('');
   });
 
   it('includes real profile counts and word lists when asked about progress', () => {
@@ -178,6 +179,8 @@ describe('buildTutorSystemPrompt', () => {
     });
     expect(esOnly).toContain('FULL ESPAÑOL');
     expect(esOnly).toContain('RESP:');
+    expect(esOnly).not.toContain('En proceso=');
+    expect(esOnly).not.toContain('Dominadas=');
 
     const jpOnly = buildTutorSystemPrompt({
       deckName: 'Básico',

@@ -590,50 +590,61 @@ def transcribe_es_ja(
         apply_preemphasis=(force_lang != "ja"),
     )
 
-    if force_lang == "ja":
-        vad_opts = fw_vad.VadOptions(
-            threshold=0.44,
-            min_speech_duration_ms=130,
-            min_silence_duration_ms=300,
-            speech_pad_ms=260,
-        )
+    if force_lang == "ja" and is_peek:
+        if cleaned_audio.size < 1600:
+            return {
+                "ok": True,
+                "text": "",
+                "ignored": True,
+                "reason": "no_speech_vad",
+                "ms": int((time.perf_counter() - t0) * 1000),
+            }
+        speech_audio = cleaned_audio
     else:
-        vad_opts = fw_vad.VadOptions(
-            threshold=0.22,
-            min_speech_duration_ms=95,
-            min_silence_duration_ms=420,
-            speech_pad_ms=300,
-        )
-    ts = fw_vad.get_speech_timestamps(cleaned_audio, vad_opts)
-    if not ts:
-        return {
-            "ok": True,
-            "text": "",
-            "ignored": True,
-            "reason": "no_speech_vad",
-            "ms": int((time.perf_counter() - t0) * 1000),
-        }
+        if force_lang == "ja":
+            vad_opts = fw_vad.VadOptions(
+                threshold=0.44,
+                min_speech_duration_ms=130,
+                min_silence_duration_ms=300,
+                speech_pad_ms=260,
+            )
+        else:
+            vad_opts = fw_vad.VadOptions(
+                threshold=0.22,
+                min_speech_duration_ms=95,
+                min_silence_duration_ms=420,
+                speech_pad_ms=300,
+            )
+        ts = fw_vad.get_speech_timestamps(cleaned_audio, vad_opts)
+        if not ts:
+            return {
+                "ok": True,
+                "text": "",
+                "ignored": True,
+                "reason": "no_speech_vad",
+                "ms": int((time.perf_counter() - t0) * 1000),
+            }
 
-    collected = fw_vad.collect_chunks(cleaned_audio, ts)
-    if isinstance(collected, tuple):
-        collected = collected[0]
-    if isinstance(collected, list):
-        speech_audio = (
-            np.concatenate(collected).astype(np.float32)
-            if collected
-            else np.zeros((0,), dtype=np.float32)
-        )
-    else:
-        speech_audio = np.asarray(collected, dtype=np.float32)
+        collected = fw_vad.collect_chunks(cleaned_audio, ts)
+        if isinstance(collected, tuple):
+            collected = collected[0]
+        if isinstance(collected, list):
+            speech_audio = (
+                np.concatenate(collected).astype(np.float32)
+                if collected
+                else np.zeros((0,), dtype=np.float32)
+            )
+        else:
+            speech_audio = np.asarray(collected, dtype=np.float32)
 
-    if speech_audio.size < 1600:
-        return {
-            "ok": True,
-            "text": "",
-            "ignored": True,
-            "reason": "no_speech_vad",
-            "ms": int((time.perf_counter() - t0) * 1000),
-        }
+        if speech_audio.size < 1600:
+            return {
+                "ok": True,
+                "text": "",
+                "ignored": True,
+                "reason": "no_speech_vad",
+                "ms": int((time.perf_counter() - t0) * 1000),
+            }
 
     if force_lang == "ja":
         chosen = "ja"
@@ -1073,12 +1084,13 @@ class StreamSession:
         self.confirmed_preview = ""
         self.confirmed_lang = ""
         if subtitle_mode:
-            self.vad_onset = 0.50
-            self.vad_hold = 0.32
-            self.end_silence_ms = 650
-            self.max_samples = SAMPLE_RATE * 7
-            self.first_peek_samples = 14000
-            self.peek_interval = 14000
+            self.preroll = deque(maxlen=2)  # ~512 ms para arranque ágil
+            self.vad_onset = 0.48
+            self.vad_hold = 0.30
+            self.end_silence_ms = 420
+            self.max_samples = SAMPLE_RATE * 4
+            self.first_peek_samples = 8000
+            self.peek_interval = 7500
         elif practice_mode:
             self.preroll = deque(maxlen=3)
             self.vad_onset = 0.30
@@ -1091,8 +1103,8 @@ class StreamSession:
             self.preroll = deque(maxlen=4)  # ~1 s para no cortar inicios suaves o lejanos
             self.vad_onset = 0.28
             self.vad_hold = 0.20
-            self.end_silence_ms = 1250  # tolera pausas/habla entrecortada sin cortar la frase
-            self.max_samples = SAMPLE_RATE * 18
+            self.end_silence_ms = 1750  # tolera pausas naturales al hablar largo
+            self.max_samples = SAMPLE_RATE * 45
             self.first_peek_samples = 12500
             self.peek_interval = 8000
 
@@ -1274,15 +1286,26 @@ class StreamSession:
                 "ms": res.get("ms", 0),
             }
 
+        is_call_mic = (not self.subtitle_mode) and (not self.practice_mode)
+        eff_peek_interval = (
+            max(self.peek_interval, SAMPLE_RATE * 2)
+            if (is_call_mic and self.total_samples >= SAMPLE_RATE * 6)
+            else self.peek_interval
+        )
         if (
             self.total_samples >= self.first_peek_samples
-            and (self.total_samples - self.last_peek_samples) >= self.peek_interval
+            and (self.total_samples - self.last_peek_samples) >= eff_peek_interval
         ):
             self.last_peek_samples = self.total_samples
             full_audio = np.concatenate(self.speech_chunks).astype(np.float32)
+            peek_audio = (
+                full_audio[-SAMPLE_RATE * 6 :]
+                if (is_call_mic and full_audio.size > SAMPLE_RATE * 6)
+                else full_audio
+            )
             if use_echo_cancel and (sys_ref_buf is not None):
                 is_echo, _corr = is_pc_audio_echo(
-                    full_audio,
+                    peek_audio,
                     sys_ref_buf,
                     is_full_utterance=True,
                 )
@@ -1301,7 +1324,7 @@ class StreamSession:
             peek = transcribe_es_ja(
                 wm,
                 fw_vad,
-                full_audio,
+                peek_audio,
                 hint_lang=hint_lang,
                 deck_words_ja=eff_deck_words,
                 is_peek=True,
@@ -1502,7 +1525,7 @@ def main():
     }
     sys_ref_buf = SystemAudioRefBuffer()
     sessions["mic"].peek_interval = 12000 if active_quality in ("medium", "deep") else 8500
-    sessions["screen_sub"].peek_interval = 16000 if active_quality in ("medium", "deep") else 11000
+    sessions["screen_sub"].peek_interval = 8500 if active_quality in ("medium", "deep") else 6500
     sessions["practice"].peek_interval = 9000 if active_quality in ("medium", "deep") else 7000
 
     emit({
@@ -1551,7 +1574,7 @@ def main():
                     config["quality"] = req_quality
                     config["model"] = target_model
                     sessions["mic"].peek_interval = 12000 if req_quality in ("medium", "deep") else 8500
-                    sessions["screen_sub"].peek_interval = 16000 if req_quality in ("medium", "deep") else 11000
+                    sessions["screen_sub"].peek_interval = 8500 if req_quality in ("medium", "deep") else 6500
                     sessions["practice"].peek_interval = 9000 if req_quality in ("medium", "deep") else 7000
                 except Exception as exc:
                     emit({

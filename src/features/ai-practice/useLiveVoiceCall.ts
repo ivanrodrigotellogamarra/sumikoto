@@ -911,7 +911,7 @@ export function useLiveVoiceCall({
           }
           if (pcmAccumRef.current.length >= TARGET_CHUNK) {
             const slice = Int16Array.from(pcmAccumRef.current.splice(0, TARGET_CHUNK));
-            if (pcmQueueRef.current.length < 16) {
+            if (pcmQueueRef.current.length < 48) {
               pcmQueueRef.current.push(slice);
             }
             void drainPcmStreamQueueRef.current?.();

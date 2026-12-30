@@ -1974,6 +1974,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
             callScreenAiContextOn={subs.callScreenAiContextOn}
             callScreenReadEsSubsOn={subs.callScreenReadEsSubsOn}
             callSubOverlayOn={subs.callSubOverlayOn}
+            callSubHistoryRecordOn={subs.callSubHistoryRecordOn}
             screenSubCurrent={subs.screenSubCurrent}
             screenSubHistory={subs.screenSubHistory}
             screenSubViewOffset={subs.screenSubViewOffset}
@@ -2019,6 +2020,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
             onToggleReadEsSubs={() => subs.setCallScreenReadEsSubsOn((v) => !v)}
             onToggleAiContextSubs={() => subs.setCallScreenAiContextOn((v) => !v)}
             onToggleSubOverlay={() => subs.setCallSubOverlayOn((v) => !v)}
+            onToggleSubHistoryRecord={subs.toggleSubHistoryRecord}
             onStepSubBack={() =>
               subs.setScreenSubViewOffset((o) => Math.min(subs.screenSubHistory.length, o + 1))
             }
@@ -2083,6 +2085,8 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
           onDeleteLine={subs.deleteSubtitleLine}
           onSaveDeck={onSaveCustomDeck}
           onPracticeDeck={onPracticeCustomDeck}
+          historyRecordEnabled={subs.callSubHistoryRecordOn}
+          onToggleHistoryRecord={subs.toggleSubHistoryRecord}
           onOpenConnectAi={() => {
             setSubHistoryOpen(false);
             openConnectModal();

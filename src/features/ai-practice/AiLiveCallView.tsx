@@ -48,6 +48,7 @@ export interface AiLiveCallViewProps {
   callScreenAiContextOn: boolean;
   callScreenReadEsSubsOn: boolean;
   callSubOverlayOn: boolean;
+  callSubHistoryRecordOn?: boolean;
   screenSubCurrent: { text: string; isFinal: boolean } | null;
   screenSubHistory: string[];
   screenSubViewOffset: number;
@@ -86,6 +87,7 @@ export interface AiLiveCallViewProps {
   onToggleReadEsSubs: () => void;
   onToggleAiContextSubs: () => void;
   onToggleSubOverlay: () => void;
+  onToggleSubHistoryRecord?: () => void;
   onStepSubBack: () => void;
   onStepSubForward: () => void;
   onCopySubtitle: (text: string) => void;
@@ -127,6 +129,7 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
   callScreenAiContextOn,
   callScreenReadEsSubsOn,
   callSubOverlayOn,
+  callSubHistoryRecordOn = true,
   screenSubCurrent,
   screenSubHistory,
   screenSubViewOffset,
@@ -165,6 +168,7 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
   onToggleReadEsSubs,
   onToggleAiContextSubs,
   onToggleSubOverlay,
+  onToggleSubHistoryRecord,
   onStepSubBack,
   onStepSubForward,
   onCopySubtitle,
@@ -496,6 +500,24 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
             >
               Contexto IA
             </button>
+            {onToggleSubHistoryRecord ? (
+              <button
+                type="button"
+                className={`ai-sub-overlay-btn ${callSubHistoryRecordOn ? 'is-on' : ''}`}
+                aria-pressed={callSubHistoryRecordOn}
+                title={
+                  callSubHistoryRecordOn
+                    ? 'Guardando subtítulos en el historial (clic para desactivar)'
+                    : 'Guardado de historial desactivado (clic para activar)'
+                }
+                onClick={() => {
+                  soundEngine.playHover();
+                  onToggleSubHistoryRecord();
+                }}
+              >
+                {callSubHistoryRecordOn ? 'Historial ON' : 'Historial OFF'}
+              </button>
+            ) : null}
             {typeof window !== 'undefined' && window.sumikotoAPI?.setSubtitleOverlayVisible ? (
               <button
                 type="button"

@@ -28,6 +28,8 @@ interface SubtitleHistoryModalProps {
   onDeleteLine: (sessionId: string, lineId: string) => void;
   onSaveDeck?: (deck: CustomDeck) => Promise<void>;
   onPracticeDeck?: (deckId: string) => Promise<void>;
+  historyRecordEnabled?: boolean;
+  onToggleHistoryRecord?: () => void;
   onOpenConnectAi: () => void;
   onClose: () => void;
 }
@@ -56,6 +58,8 @@ export const SubtitleHistoryModal: React.FC<SubtitleHistoryModalProps> = ({
   onDeleteLine,
   onSaveDeck,
   onPracticeDeck,
+  historyRecordEnabled = true,
+  onToggleHistoryRecord,
   onOpenConnectAi,
   onClose,
 }) => {
@@ -203,16 +207,36 @@ export const SubtitleHistoryModal: React.FC<SubtitleHistoryModalProps> = ({
               con las palabras escuchadas
             </small>
           </div>
-          <button
-            type="button"
-            className="subhist-btn is-close"
-            onClick={() => {
-              soundEngine.playCancel();
-              onClose();
-            }}
-          >
-            Cerrar ×
-          </button>
+          <div className="subhist-head-actions">
+            {onToggleHistoryRecord ? (
+              <button
+                type="button"
+                className={`subhist-btn ${historyRecordEnabled ? 'is-record-on' : ''}`}
+                aria-pressed={historyRecordEnabled}
+                title={
+                  historyRecordEnabled
+                    ? 'Los subtítulos nuevos se guardan automáticamente (clic para pausar)'
+                    : 'No se están guardando subtítulos nuevos (clic para activar)'
+                }
+                onClick={() => {
+                  soundEngine.playHover();
+                  onToggleHistoryRecord();
+                }}
+              >
+                {historyRecordEnabled ? 'Guardado: ON' : 'Guardado: OFF'}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="subhist-btn is-close"
+              onClick={() => {
+                soundEngine.playCancel();
+                onClose();
+              }}
+            >
+              Cerrar ×
+            </button>
+          </div>
         </header>
 
         <div className="subhist-body">

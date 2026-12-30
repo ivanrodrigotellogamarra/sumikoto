@@ -172,6 +172,15 @@ app.whenReady().then(() => {
           { role: 'selectAll', label: 'Seleccionar todo' },
         ],
       },
+      {
+        label: 'Ventana',
+        submenu: [
+          { role: 'minimize', label: 'Minimizar' },
+          { role: 'togglefullscreen', label: 'Pantalla completa' },
+          { type: 'separator' },
+          { role: 'close', label: 'Cerrar ventana' },
+        ],
+      },
     ];
     Menu.setApplicationMenu(Menu.buildFromTemplate(macTemplate));
   }

@@ -664,9 +664,10 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         self.assertEqual(wm_ja_in_es.last_transcribe_kwargs["language"], "ja")
 
         sub_s = stt_worker.StreamSession(subtitle_mode=True)
-        self.assertEqual(sub_s.vad_onset, 0.50)
-        self.assertEqual(sub_s.vad_hold, 0.32)
-        self.assertEqual(sub_s.max_samples, SR * 7)
+        self.assertEqual(sub_s.vad_onset, 0.48)
+        self.assertEqual(sub_s.vad_hold, 0.30)
+        self.assertEqual(sub_s.end_silence_ms, 420)
+        self.assertEqual(sub_s.max_samples, SR * 4)
 
         prac_s = stt_worker.StreamSession(practice_mode=True)
         self.assertEqual(prac_s.vad_onset, 0.30)
@@ -674,7 +675,8 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
 
         mic_s = stt_worker.StreamSession()
         self.assertEqual(mic_s.vad_onset, 0.28)
-        self.assertEqual(mic_s.end_silence_ms, 1250)
+        self.assertEqual(mic_s.end_silence_ms, 1750)
+        self.assertEqual(mic_s.max_samples, SR * 45)
 
         chunk = make_sine(440.0, 4096 / float(SR), amp=0.1)
         quiet = np.zeros((4096,), dtype=np.float32)
@@ -714,6 +716,39 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         self.assertTrue(r4["word_detected"])
         self.assertEqual(r4["text"], "Hola Sumikoto")
         self.assertFalse(mic_s.in_speech)
+
+    def test_stream_session_long_call_peek_windows_to_6s(self):
+        mic_s = stt_worker.StreamSession()
+        seen_sizes = []
+
+        class RecordingWhisperModel(FakeWhisperModel):
+            def transcribe(self, audio, **kwargs):
+                seen_sizes.append(int(audio.size))
+                return super().transcribe(audio, **kwargs)
+
+        wm = RecordingWhisperModel(
+            segments=[FakeSegment("Esto es una prueba larga")],
+            detect_result=("es", 0.95, [("es", 0.95), ("ja", 0.02)]),
+        )
+        fw_vad = FakeFwVad()
+        vad = FakeVadModel(np.array([0.9], dtype=np.float32))
+        chunk = make_sine(440.0, 1.0, amp=0.1)
+
+        # Feed 20s of continuous speech (> old 18s cutoff, < new 45s cap)
+        last_res = None
+        for _ in range(20):
+            last_res = mic_s.push_chunk(chunk, vad, wm, fw_vad, "es_only", [])
+            self.assertNotEqual(last_res["state"], "final")
+        self.assertTrue(mic_s.in_speech)
+        self.assertTrue(any(sz <= SR * 6 for sz in seen_sizes))
+
+        # Finalize receives full 20s audio
+        seen_sizes.clear()
+        final_res = mic_s.push_chunk(
+            np.zeros((0,), dtype=np.float32), vad, wm, fw_vad, "es_only", [], finalize=True
+        )
+        self.assertEqual(final_res["state"], "final")
+        self.assertGreaterEqual(seen_sizes[0], SR * 19)
 
     def test_stream_session_blocks_subtitle_echo(self):
         mic_s = stt_worker.StreamSession()

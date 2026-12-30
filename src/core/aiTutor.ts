@@ -125,10 +125,10 @@ function hasSafeKanaMatch(text: string, needle: string): boolean {
 }
 
 const PROGRESS_QUERY_RE =
-  /\b(en proceso|aprendiendo|no s[eé]|desconocid\w*|dif[ií]cil\w*|dominad\w*|progreso|mazo|cu[aá]ntas? palabras|qu[eé] palabras|cu[aá]les palabras|me s[eé]|repas[oa] srs|nivel\s*\d|bloque)\b/i;
+  /\b(en proceso|mis\s+palabras|mi\s+progreso|progreso\s+(?:en\s+el\s+|del\s+)?mazo|(?:palabras?|tarjetas?|vocabulario)\s+(?:dif[ií]cil\w*|dominad\w*|desconocid\w*|aprendid\w*|en\s+proceso|que\s+no\s+s[eé]|que\s+me\s+s[eé])|(?:dif[ií]cil\w*|dominad\w*|desconocid\w*)\s+(?:tengo|del\s+mazo|en\s+(?:mi|el)\s+mazo)|(?:cu[aá]ntas?|qu[eé]|cu[aá]les)\s+(?:palabras?|tarjetas?)\s+(?:tengo|llevo|domin\w*|aprend\w*|dif[ií]cil\w*|desconocid\w*|en\s+proceso|me\s+s[eé]|no\s+s[eé])|mazo|repas[oa]\s+srs|nivel\s*\d|bloque\s*\d)\b/i;
 
 const WORD_STATUS_QUERY_RE =
-  /\b(palabra|significa|estado de|conozco|s[eé]|sab[eé]\w*|estudi[eéa]\w*|vist[ao]s?|aprend[iío]\w*|domin[eo]\w*|dif[ií]cil\w*|mazo|nivel|srs|repas[oa]\w*|progreso|cu[aá]nt\w*|lista|c[oó]mo se dice)\b/i;
+  /\b(palabra|significa|estado de|ya\s+conozco|conozco\s+|me\s+s[eé]\s+|mazo|nivel\s*\d|srs|repas[oa]\s+srs|mi\s+progreso|c[oó]mo\s+se\s+dice)\b/i;
 
 /**
  * Inyección dinámica bajo demanda: si el usuario pregunta explícitamente por su progreso
@@ -360,8 +360,7 @@ export function buildTutorSystemPrompt(params: {
       audioGateRule,
       cameraRule,
       screenRule,
-      totalSummaryLine,
-      'NO menciones estadísticas ni palabras del mazo a menos que el usuario te pregunte explícitamente por ellas; si pregunta, usa únicamente los datos reales proporcionados.',
+      'Si el usuario pregunta por su progreso o palabras del mazo y se adjunta [ESTADO REAL ACTUAL DEL PERFIL], responde usando únicamente esos datos reales; si no preguntó por su mazo, no menciones estadísticas ni palabras aprendidas.',
       depthInstruction,
       esTask,
       'FORMATO EXACTO (texto plano, 100 % en español, SIN JSON, SIN markdown, empieza SIEMPRE por RESP:):',
