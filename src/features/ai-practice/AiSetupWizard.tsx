@@ -4,6 +4,7 @@ import {
   AI_PROVIDER_PRESETS,
   GEMINI_TTS_VOICES,
   OPENAI_TTS_VOICES,
+  STT_MODEL_CATALOG,
   detectProviderFromApiKey,
   type LocalAiDiscovery,
 } from '../../core/aiProviders';
@@ -532,26 +533,17 @@ export const AiSetupWizard: React.FC<AiSetupWizardProps> = ({
 
           <div className="ai-ns-row">
             <div className="ai-ns-info">
-              <strong>Precisión del oído (Whisper local)</strong>
-              <span>Usa las palabras de tu mazo activo para escuchar mejor español y japonés.</span>
+              <strong>Precisión del oído (STT local ES/JP)</strong>
+              <span>Elige Automático o cualquier modelo local para subtítulos y voz.</span>
             </div>
             <SumiSelect
               className="ai-field-select ai-stt-select"
-              ariaLabel="Precisión del oído (Whisper local)"
+              ariaLabel="Precisión del oído (STT local ES/JP)"
               value={draftConfig.sttQuality}
-              options={[
-                {
-                  value: 'kotoba',
-                  label: 'Kotoba-Whisper v2.0 (especialista JP + auxiliar ES)',
-                },
-                {
-                  value: 'turbo',
-                  label: 'Whisper Large v3 Turbo (ES/JP · MLX GPU en Mac)',
-                },
-                { value: 'medium', label: 'Whisper Small (ES/JP · equilibrado)' },
-                { value: 'fast', label: 'Whisper Base (ES/JP · ligero)' },
-                { value: 'deep', label: 'Whisper Medium (ES/JP · profundo)' },
-              ]}
+              options={STT_MODEL_CATALOG.map((m) => ({
+                value: m.id,
+                label: m.setupLabel,
+              }))}
               onChange={(val) =>
                 onDraftConfigChange((prev) => ({
                   ...prev,

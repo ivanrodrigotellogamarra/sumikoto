@@ -1,5 +1,5 @@
 import React from 'react';
-import { AI_PROVIDER_PRESETS } from '../../core/aiProviders';
+import { AI_PROVIDER_PRESETS, STT_MODEL_CATALOG } from '../../core/aiProviders';
 import { soundEngine } from '../../core/audio';
 import type { AiConfig, AiLanguageMode, AiSttQuality, AiThinkingLevel } from '../../types/app';
 import { IconCallWaves, IconGear, IconMic, IconStop, IconThinking } from './AiIcons';
@@ -363,27 +363,19 @@ export const AiPillComposer: React.FC<AiPillComposerProps> = ({
 
                 <div className="ai-popover-sep" />
 
-                {(
-                  [
-                    ['kotoba', 'Oído: Kotoba v2.0 (JP + ES)'],
-                    ['turbo', 'Oído: Large v3 Turbo (ES/JP)'],
-                    ['medium', 'Oído: Small (ES/JP)'],
-                    ['fast', 'Oído: Base (ES/JP)'],
-                    ['deep', 'Oído: Medium (ES/JP)'],
-                  ] as [AiSttQuality, string][]
-                ).map(([q, label]) => (
+                {STT_MODEL_CATALOG.map((m) => (
                   <button
-                    key={q}
+                    key={m.id}
                     type="button"
                     role="menuitem"
                     className="ai-popover-item"
                     onClick={() => {
                       soundEngine.playHover();
-                      onSelectSttQuality(q);
+                      onSelectSttQuality(m.id);
                     }}
                   >
-                    <span className="ai-pop-check">{aiConfig.sttQuality === q ? '✓' : ''}</span>
-                    <span>{label}</span>
+                    <span className="ai-pop-check">{aiConfig.sttQuality === m.id ? '✓' : ''}</span>
+                    <span>{m.sidebarLabel}</span>
                   </button>
                 ))}
 

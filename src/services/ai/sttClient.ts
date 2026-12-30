@@ -207,29 +207,48 @@ export async function resetSttStream(
   }
 }
 
+export interface SttSetConfigResult {
+  ok: boolean;
+  quality?: AiSttQuality;
+  resolvedQuality?: AiSttQuality;
+  resolved_quality?: AiSttQuality;
+  model?: string;
+  engine?: string;
+  autoSummary?: string;
+  auto_summary?: string;
+  error?: string;
+}
+
+function normalizeSttConfigResult(raw: SttSetConfigResult | null): SttSetConfigResult | null {
+  if (!raw) return null;
+  const resolvedQuality = raw.resolvedQuality ?? raw.resolved_quality;
+  const autoSummary = raw.autoSummary ?? raw.auto_summary;
+  return {
+    ...raw,
+    ...(resolvedQuality ? { resolvedQuality } : {}),
+    ...(autoSummary ? { autoSummary } : {}),
+  };
+}
+
 export async function configureLocalStt(payload: {
   quality?: AiSttQuality;
   deckWordsJa?: string[];
   hintLang?: AiLanguageMode;
-}): Promise<{ ok: boolean; quality?: AiSttQuality; model?: string; error?: string } | null> {
+}): Promise<SttSetConfigResult | null> {
   try {
     if (window.sumikotoAPI?.sttSetConfig) {
-      return await window.sumikotoAPI.sttSetConfig(payload);
+      const res = await window.sumikotoAPI.sttSetConfig(payload);
+      return normalizeSttConfigResult(res);
     }
     if (typeof fetch !== 'undefined') {
       const resp = await fetch('/api/stt-config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(300000),
+        signal: AbortSignal.timeout(600000),
       });
       if (!resp.ok) return null;
-      return (await resp.json()) as {
-        ok: boolean;
-        quality?: AiSttQuality;
-        model?: string;
-        error?: string;
-      };
+      return normalizeSttConfigResult((await resp.json()) as SttSetConfigResult);
     }
   } catch {
     return null;

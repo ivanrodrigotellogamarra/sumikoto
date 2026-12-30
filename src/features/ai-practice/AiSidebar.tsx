@@ -1,6 +1,11 @@
 import React from 'react';
 import { SumiSelect } from '../../components/SumiSelect';
-import { formatDurationSec, formatTokenCount, formatUsdCost } from '../../core/aiProviders';
+import {
+  STT_MODEL_CATALOG,
+  formatDurationSec,
+  formatTokenCount,
+  formatUsdCost,
+} from '../../core/aiProviders';
 import { soundEngine } from '../../core/audio';
 import { formatWordTargetBadge } from '../../core/longResponse';
 import { VISUAL_THEME_META } from '../../core/storage';
@@ -343,15 +348,12 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
             <SumiSelect
               className="ai-side-select"
               value={aiConfig.sttQuality}
-              ariaLabel="Modelo de voz (Whisper)"
-              title="Elegir modelo local de Whisper para subtítulos JP y voz ES/JP"
-              options={[
-                { value: 'kotoba', label: 'Oído: Kotoba v2.0 (JP + ES)' },
-                { value: 'turbo', label: 'Oído: Large v3 Turbo (ES/JP)' },
-                { value: 'medium', label: 'Oído: Small (ES/JP equilibrado)' },
-                { value: 'fast', label: 'Oído: Base (ES/JP ligero)' },
-                { value: 'deep', label: 'Oído: Medium (ES/JP profundo)' },
-              ]}
+              ariaLabel="Modelo de voz (STT local)"
+              title="Elegir modelo local de voz para subtítulos JP y micrófono ES/JP"
+              options={STT_MODEL_CATALOG.map((m) => ({
+                value: m.id,
+                label: m.sidebarLabel,
+              }))}
               onChange={(val) => {
                 soundEngine.playHover();
                 onUpdateAiPrefs({ sttQuality: val as AiSttQuality });

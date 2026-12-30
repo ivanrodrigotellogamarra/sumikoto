@@ -13,6 +13,22 @@ const { normalizeSttChannel } = require('./sttWorker.cjs');
 const { performWebSearch, readReadablePages } = require('./webSearch.cjs');
 const { sanitizeSaveKey } = require('./windowSpec.cjs');
 
+const VALID_STT_QUALITIES = new Set([
+  'auto',
+  'cohere_nano',
+  'cohere',
+  'qwen3_asr',
+  'qwen3_asr_large',
+  'voxtral',
+  'anime_whisper',
+  'kotoba',
+  'parakeet_es',
+  'turbo',
+  'medium',
+  'fast',
+  'deep',
+]);
+
 function registerIpcHandlers({
   ipcMain,
   app,
@@ -267,11 +283,7 @@ function registerIpcHandlers({
 
   ipcMain.handle('stt:setConfig', async (_event, payload) => {
     const quality =
-      payload?.quality === 'fast' ||
-      payload?.quality === 'medium' ||
-      payload?.quality === 'turbo' ||
-      payload?.quality === 'kotoba' ||
-      payload?.quality === 'deep'
+      typeof payload?.quality === 'string' && VALID_STT_QUALITIES.has(payload.quality)
         ? payload.quality
         : undefined;
     const hintLang =
@@ -286,10 +298,18 @@ function registerIpcHandlers({
           .filter(Boolean)
           .slice(0, 40)
       : undefined;
-    return sttWorker.sendSttWorkerRequest(
+    const res = await sttWorker.sendSttWorkerRequest(
       { cmd: 'set_config', quality, hint_lang: hintLang, deck_words_ja: deckWordsJa },
-      300000,
+      600000,
     );
+    if (res && typeof res === 'object') {
+      return {
+        ...res,
+        ...(res.resolved_quality ? { resolvedQuality: res.resolved_quality } : {}),
+        ...(res.auto_summary ? { autoSummary: res.auto_summary } : {}),
+      };
+    }
+    return res;
   });
 
   ipcMain.handle('stt:setScreenContext', async (_event, payload) => {

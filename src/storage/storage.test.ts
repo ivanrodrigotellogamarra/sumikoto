@@ -220,15 +220,29 @@ describe('AiDataRepository', () => {
     });
     const cfg = await repo.loadAiConfig();
     expect(cfg.languageMode).toBe('mixed');
-    expect(cfg.sttQuality).toBe('medium');
+    expect(cfg.sttQuality).toBe('auto');
     expect(cfg.thinkingLevel).toBe('low');
     expect(cfg.speechRate).toBe(1.5);
     expect(cfg.targetResponseWords).toBe(0);
 
-    data.set('ai_config', { sttQuality: 'kotoba' });
-    expect((await repo.loadAiConfig()).sttQuality).toBe('kotoba');
-    data.set('ai_config', { sttQuality: 'turbo' });
-    expect((await repo.loadAiConfig()).sttQuality).toBe('turbo');
+    for (const q of [
+      'auto',
+      'cohere_nano',
+      'cohere',
+      'qwen3_asr',
+      'qwen3_asr_large',
+      'voxtral',
+      'anime_whisper',
+      'kotoba',
+      'parakeet_es',
+      'turbo',
+      'medium',
+      'fast',
+      'deep',
+    ] as const) {
+      data.set('ai_config', { sttQuality: q });
+      expect((await repo.loadAiConfig()).sttQuality).toBe(q);
+    }
 
     const sessions = Array.from({ length: 30 }, (_, i) => ({
       id: `s-${i}`,

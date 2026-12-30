@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
 """
-SUMIKOTO — Worker local persistente de voz con Silero VAD ONNX + MLX Whisper / faster-whisper.
-- Soporta 5 modelos seleccionables en caliente (cmd: "set_config") enfocados en ES + JP:
-    fast   -> base (ES/JP ligero)
-    medium -> small (ES/JP equilibrado)
-    turbo  -> large-v3-turbo (ES/JP · MLX GPU q4 en Apple Silicon)
-    kotoba -> kotoba-whisper-v2.0 (especialista JP + auxiliar ES/JP)
-    deep   -> medium / large-v3-turbo fp16 (ES/JP profunda)
+SUMIKOTO — Worker local persistente de voz con Silero VAD ONNX + MLX Audio / MLX Whisper / ONNX ASR / faster-whisper.
+- Soporta 13 modos seleccionables en caliente (cmd: "set_config") enfocados en ES + JP:
+    auto            -> selector automático según hardware, RAM, caché e idioma
+    cohere_nano     -> Cohere Transcribe 2 Nano (JA + ES · ~540 MB · MLX Audio)
+    cohere          -> Cohere Transcribe 2 2B (JA + ES · ~2.45 GB · MLX Audio)
+    qwen3_asr       -> Qwen3-ASR 0.6B 8-bit (JA + ES · ~964 MB · MLX Audio)
+    qwen3_asr_large -> Qwen3-ASR 1.7B 4-bit (JA + ES · ~1.53 GB · MLX Audio)
+    voxtral         -> Voxtral Mini 4B Realtime 4-bit (JA + ES · ~3.0 GB RAM · MLX Audio)
+    anime_whisper   -> Anime-Whisper (especialista JP anime/juegos + auxiliar ES)
+    kotoba          -> kotoba-whisper-v2.0 (especialista JP + auxiliar ES/JP)
+    parakeet_es     -> Parakeet TDT 0.6B v3 (ES ultrarrápido ONNX + auxiliar JP)
+    turbo           -> large-v3-turbo (ES/JP · MLX GPU q4 en Apple Silicon)
+    medium          -> small (ES/JP equilibrado)
+    fast            -> base (ES/JP ligero)
+    deep            -> medium / large-v3-turbo fp16 (ES/JP profunda)
 - Recibe las palabras prioritarias del mazo activo para guiar a Whisper (initial_prompt).
 - Ignora ruido de fondo, música, golpes e idiomas distintos de español o japonés.
 - Confirmación de prefijo estable LocalAgreement-2 para subtítulos en vivo.
@@ -14,6 +22,7 @@ SUMIKOTO — Worker local persistente de voz con Silero VAD ONNX + MLX Whisper /
 
 import base64
 from collections import deque
+import contextlib
 import gc
 import io
 import json
@@ -45,6 +54,13 @@ QUALITY_TO_MODEL = {
     "medium": "small",
     "turbo": "deepdml/faster-whisper-large-v3-turbo-ct2",
     "kotoba": "kotoba-tech/kotoba-whisper-v2.0-faster",
+    "anime_whisper": "quantumcookie/anime-whisper-ct2-int8",
+    "cohere_nano": "deepdml/faster-whisper-large-v3-turbo-ct2",
+    "cohere": "medium",
+    "qwen3_asr": "deepdml/faster-whisper-large-v3-turbo-ct2",
+    "qwen3_asr_large": "medium",
+    "voxtral": "deepdml/faster-whisper-large-v3-turbo-ct2",
+    "parakeet_es": "small",
     "deep": "medium",
 }
 
@@ -53,11 +69,76 @@ MLX_QUALITY_TO_MODEL = {
     "medium": "mlx-community/whisper-small-mlx",
     "turbo": "mlx-community/whisper-large-v3-turbo-q4",
     "kotoba": "kaiinui/kotoba-whisper-v2.0-mlx",
+    "anime_whisper": "imeipopo18/anime-whisper-mlx",
     "deep": "mlx-community/whisper-large-v3-turbo",
 }
 
-JAPANESE_ONLY_QUALITIES = {"kotoba"}
+MLX_AUDIO_QUALITY_TO_SPEC = {
+    "cohere_nano": {
+        "repo": "mlx-community/cohere-transcribe-2.0-nano-8bit",
+        "family": "cohere_asr_v2",
+    },
+    "cohere": {
+        "repo": "mlx-community/cohere-transcribe-2.0-8bit",
+        "family": "cohere_asr_v2",
+    },
+    "qwen3_asr": {
+        "repo": "mlx-community/Qwen3-ASR-0.6B-8bit",
+        "family": "qwen3_asr",
+    },
+    "qwen3_asr_large": {
+        "repo": "mlx-community/Qwen3-ASR-1.7B-4bit",
+        "family": "qwen3_asr",
+    },
+    "voxtral": {
+        "repo": "mlx-community/Voxtral-Mini-4B-Realtime-2602-4bit",
+        "family": "voxtral_realtime",
+    },
+}
+
+ONNX_ASR_QUALITY_TO_SPEC = {
+    "parakeet_es": {
+        "model": "nemo-parakeet-tdt-0.6b-v3",
+        "repo": "istupakov/parakeet-tdt-0.6b-v3-onnx",
+        "quantization": "int8",
+        "check_file": "encoder-model.int8.onnx",
+    },
+}
+
+ALL_STT_QUALITIES = {"auto"} | set(QUALITY_TO_MODEL.keys())
+JAPANESE_ONLY_QUALITIES = {"kotoba", "anime_whisper"}
+SPANISH_ONLY_QUALITIES = {"parakeet_es"}
+NATIVE_AUTO_LANG_QUALITIES = {
+    "cohere_nano",
+    "cohere",
+    "qwen3_asr",
+    "qwen3_asr_large",
+    "voxtral",
+}
+HEAVY_ON_8GB_QUALITIES = {"voxtral", "cohere", "qwen3_asr_large"}
+
+QUALITY_DISPLAY_LABELS = {
+    "cohere_nano": "Cohere 2 Nano",
+    "cohere": "Cohere 2 (2B)",
+    "qwen3_asr": "Qwen3-ASR 0.6B",
+    "qwen3_asr_large": "Qwen3-ASR 1.7B",
+    "voxtral": "Voxtral 4B RT",
+    "anime_whisper": "Anime-Whisper",
+    "kotoba": "Kotoba v2.0",
+    "parakeet_es": "Parakeet TDT 0.6B",
+    "turbo": "Large v3 Turbo",
+    "medium": "Whisper Small",
+    "fast": "Whisper Base",
+    "deep": "Whisper Medium",
+}
+
 _MLX_AVAILABLE_CACHE = None
+_MLX_AUDIO_AVAILABLE_CACHE = None
+_ONNX_ASR_AVAILABLE_CACHE = None
+
+
+def _is_apple_silicon() -> bool:
+    return sys.platform == "darwin" and platform.machine().lower() in ("arm64", "aarch64")
 
 
 def has_mlx_whisper() -> bool:
@@ -65,7 +146,7 @@ def has_mlx_whisper() -> bool:
     global _MLX_AVAILABLE_CACHE
     if _MLX_AVAILABLE_CACHE is not None:
         return _MLX_AVAILABLE_CACHE
-    if sys.platform != "darwin" or platform.machine().lower() not in ("arm64", "aarch64"):
+    if not _is_apple_silicon():
         _MLX_AVAILABLE_CACHE = False
         return False
     try:
@@ -75,6 +156,210 @@ def has_mlx_whisper() -> bool:
     except Exception:
         _MLX_AVAILABLE_CACHE = False
     return _MLX_AVAILABLE_CACHE
+
+
+def has_mlx_audio() -> bool:
+    """Devuelve True solo en Apple Silicon cuando mlx-audio STT está instalado."""
+    global _MLX_AUDIO_AVAILABLE_CACHE
+    if _MLX_AUDIO_AVAILABLE_CACHE is not None:
+        return _MLX_AUDIO_AVAILABLE_CACHE
+    if not _is_apple_silicon():
+        _MLX_AUDIO_AVAILABLE_CACHE = False
+        return False
+    try:
+        import mlx_audio.stt  # noqa: F401
+
+        _MLX_AUDIO_AVAILABLE_CACHE = True
+    except Exception:
+        _MLX_AUDIO_AVAILABLE_CACHE = False
+    return _MLX_AUDIO_AVAILABLE_CACHE
+
+
+def has_onnx_asr() -> bool:
+    """Devuelve True cuando onnx-asr está instalado (CPU rápido para Parakeet)."""
+    global _ONNX_ASR_AVAILABLE_CACHE
+    if _ONNX_ASR_AVAILABLE_CACHE is not None:
+        return _ONNX_ASR_AVAILABLE_CACHE
+    try:
+        import onnx_asr  # noqa: F401
+
+        _ONNX_ASR_AVAILABLE_CACHE = True
+    except Exception:
+        _ONNX_ASR_AVAILABLE_CACHE = False
+    return _ONNX_ASR_AVAILABLE_CACHE
+
+
+def get_system_ram_gb() -> float:
+    """Obtiene la RAM física total en GB de forma segura en macOS/Linux (fallback 8.0 GB)."""
+    try:
+        if hasattr(os, "sysconf"):
+            pages = os.sysconf("SC_PHYS_PAGES")
+            page_size = os.sysconf("SC_PAGE_SIZE")
+            if pages > 0 and page_size > 0:
+                return round((float(pages) * float(page_size)) / float(1024 ** 3), 2)
+    except Exception:
+        pass
+    return 8.0
+
+
+def clear_mlx_memory():
+    """Libera caché de memoria unificada Metal si mlx.core ya fue importado."""
+    mx = sys.modules.get("mlx.core")
+    if mx is None:
+        return
+    try:
+        if hasattr(mx, "clear_cache"):
+            mx.clear_cache()
+        elif hasattr(mx, "metal") and hasattr(mx.metal, "clear_cache"):
+            mx.metal.clear_cache()
+    except Exception:
+        pass
+
+
+def _hf_repo_cached(repo_id: str) -> bool:
+    if not repo_id or "/" not in repo_id:
+        return False
+    hf_home = os.environ.get("HF_HOME", "").strip()
+    if hf_home:
+        hub_dir = os.path.join(hf_home, "hub")
+    else:
+        hub_dir = os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub")
+    cache_dir = os.path.join(hub_dir, "models--" + repo_id.replace("/", "--"), "snapshots")
+    if not os.path.isdir(cache_dir):
+        return False
+    try:
+        return any(os.path.isdir(os.path.join(cache_dir, d)) for d in os.listdir(cache_dir))
+    except Exception:
+        return False
+
+
+def detect_cached_qualities() -> set:
+    """Detecta qué modelos ya están descargados en la caché local de Hugging Face sin red."""
+    cached = set()
+    for q, spec in MLX_AUDIO_QUALITY_TO_SPEC.items():
+        if _hf_repo_cached(spec["repo"]):
+            cached.add(q)
+    for q, repo in MLX_QUALITY_TO_MODEL.items():
+        if _hf_repo_cached(repo):
+            cached.add(q)
+    for q, spec in ONNX_ASR_QUALITY_TO_SPEC.items():
+        if _hf_repo_cached(spec["repo"]):
+            cached.add(q)
+    for q, model_name in QUALITY_TO_MODEL.items():
+        if "/" in model_name and _hf_repo_cached(model_name):
+            cached.add(q)
+        elif "/" not in model_name:
+            if _hf_repo_cached(f"Systran/faster-whisper-{model_name}"):
+                cached.add(q)
+    return cached
+
+
+def resolve_auto_quality(
+    hint_lang: str = "mixed",
+    has_mlx: bool = False,
+    has_mlx_audio_rt: bool = False,
+    has_onnx_asr_rt: bool = False,
+    ram_gb: float = 8.0,
+    cached_qualities=None,
+):
+    """Selector determinista para el modo 'auto': seguro en 8 GB RAM y enfocado en ES + JP."""
+    cached = set(cached_qualities or ())
+    allow_heavy = float(ram_gb) > 12.0
+    mode = str(hint_lang or "mixed")
+
+    def _allowed(q: str) -> bool:
+        if q in HEAVY_ON_8GB_QUALITIES and not allow_heavy:
+            return False
+        if q in MLX_AUDIO_QUALITY_TO_SPEC and not has_mlx_audio_rt:
+            return False
+        if q in ONNX_ASR_QUALITY_TO_SPEC and not has_onnx_asr_rt:
+            return False
+        return True
+
+    if mode == "jp_only":
+        order = [
+            "anime_whisper",
+            "kotoba",
+            "qwen3_asr_large",
+            "cohere",
+            "qwen3_asr",
+            "cohere_nano",
+            "turbo",
+            "medium",
+        ]
+        default_pick = "kotoba" if has_mlx else ("anime_whisper" if "anime_whisper" in cached else "medium")
+    elif mode == "es_only":
+        order = [
+            "parakeet_es",
+            "cohere_nano",
+            "cohere",
+            "qwen3_asr_large",
+            "turbo",
+            "qwen3_asr",
+            "medium",
+        ]
+        if has_onnx_asr_rt:
+            default_pick = "parakeet_es"
+        elif has_mlx_audio_rt:
+            default_pick = "cohere_nano"
+        elif has_mlx:
+            default_pick = "turbo"
+        else:
+            default_pick = "medium"
+    else:
+        order = [
+            "cohere_nano",
+            "qwen3_asr_large",
+            "cohere",
+            "qwen3_asr",
+            "kotoba",
+            "turbo",
+            "medium",
+        ]
+        if has_mlx_audio_rt:
+            default_pick = "cohere_nano"
+        elif has_mlx:
+            default_pick = "turbo"
+        else:
+            default_pick = "medium"
+
+    for cand in order:
+        if cand in cached and _allowed(cand):
+            label = QUALITY_DISPLAY_LABELS.get(cand, cand)
+            return cand, f"Auto → {label} (en caché)"
+
+    if _allowed(default_pick):
+        label = QUALITY_DISPLAY_LABELS.get(default_pick, default_pick)
+        return default_pick, f"Auto → {label}"
+    return "medium", "Auto → Whisper Small"
+
+
+def normalize_model_lang(raw_lang, text: str = "") -> str:
+    """Normaliza etiquetas de idioma de modelos MLX Audio/ONNX a códigos ISO cortos."""
+    s = str(raw_lang or "").strip().lower()
+    if s in ("ja", "jp", "jpn", "japanese"):
+        return "ja"
+    if s in ("es", "spa", "spanish"):
+        return "es"
+    if s in ("en", "eng", "english"):
+        return "en"
+    if s in ("zh", "zho", "cmn", "chinese", "cantonese"):
+        return "zh"
+    if s in ("ko", "kor", "korean"):
+        return "ko"
+    if s in ("fr", "fra", "french"):
+        return "fr"
+    if s in ("de", "deu", "german"):
+        return "de"
+    if s in ("pt", "por", "portuguese"):
+        return "pt"
+    if s in ("it", "ita", "italian"):
+        return "it"
+    if s and s != "none" and s != "auto":
+        return s[:2]
+    if text and re.search(r"[\u3040-\u30ff\u4e00-\u9faf]", text):
+        return "ja"
+    return "es"
 
 
 class SimpleSegment:
@@ -97,29 +382,32 @@ class MlxWhisperAdapter:
 
         self.repo_id = repo_id
         self.japanese_only = bool(japanese_only)
+        self.spanish_only = False
+        self.native_auto_lang = False
         self.engine_name = "mlx-whisper"
         self._mx = mx
         self._mlx_whisper = mlx_whisper
 
-        if not allow_download:
-            from huggingface_hub import snapshot_download
+        with contextlib.redirect_stdout(sys.stderr):
+            if not allow_download:
+                from huggingface_hub import snapshot_download
 
-            local_path = snapshot_download(repo_id=repo_id, local_files_only=True)
-        else:
-            local_path = repo_id
+                local_path = snapshot_download(repo_id=repo_id, local_files_only=True)
+            else:
+                local_path = repo_id
 
-        self.local_path = local_path
-        self.model = load_model(local_path, dtype=mx.float16)
-        self._tokenizer = get_tokenizer(
-            multilingual=self.model.is_multilingual,
-            num_languages=self.model.num_languages,
-            task="transcribe",
-        )
-        # Pre-poblar caché interna de ModelHolder para evitar recargas en transcribe()
-        holder = mlx_whisper.transcribe.__globals__.get("ModelHolder")
-        if holder is not None:
-            holder.model = self.model
-            holder.model_path = local_path
+            self.local_path = local_path
+            self.model = load_model(local_path, dtype=mx.float16)
+            self._tokenizer = get_tokenizer(
+                multilingual=self.model.is_multilingual,
+                num_languages=self.model.num_languages,
+                task="transcribe",
+            )
+            # Pre-poblar caché interna de ModelHolder para evitar recargas en transcribe()
+            holder = mlx_whisper.transcribe.__globals__.get("ModelHolder")
+            if holder is not None:
+                holder.model = self.model
+                holder.model_path = local_path
 
     def detect_language(self, audio_f32: np.ndarray):
         if self.japanese_only:
@@ -180,7 +468,8 @@ class MlxWhisperAdapter:
         if without_timestamps:
             kwargs["without_timestamps"] = True
 
-        result = self._mlx_whisper.transcribe(audio_arr, **kwargs)
+        with contextlib.redirect_stdout(sys.stderr):
+            result = self._mlx_whisper.transcribe(audio_arr, **kwargs)
         raw_segs = result.get("segments") or []
         segs = []
         for s in raw_segs:
@@ -197,6 +486,189 @@ class MlxWhisperAdapter:
         if not segs and result.get("text"):
             segs.append(SimpleSegment(str(result.get("text", "") or ""), 0.0, 0.0))
         return iter(segs), {"language": language, "engine": self.engine_name}
+
+
+class MlxAudioAsrAdapter:
+    """Adaptador unificado para modelos STT de mlx-audio (Cohere 2, Qwen3-ASR, Voxtral, Parakeet)."""
+
+    def __init__(
+        self,
+        repo_id: str,
+        family: str,
+        allow_download: bool = True,
+        spanish_only: bool = False,
+    ):
+        import mlx.core as mx
+        from mlx_audio.stt.utils import load as mlx_audio_load
+
+        self.repo_id = repo_id
+        self.family = family
+        self.spanish_only = bool(spanish_only)
+        self.japanese_only = False
+        self.native_auto_lang = not self.spanish_only
+        self.engine_name = f"mlx-audio:{family}"
+        self._mx = mx
+
+        with contextlib.redirect_stdout(sys.stderr):
+            if not allow_download:
+                from huggingface_hub import snapshot_download
+
+                local_path = snapshot_download(repo_id=repo_id, local_files_only=True)
+            else:
+                local_path = repo_id
+            self.local_path = local_path
+            self.model = mlx_audio_load(local_path)
+
+    def detect_language(self, audio_f32: np.ndarray):
+        if self.spanish_only:
+            return "es", 1.0, [("es", 1.0)]
+        return "auto", 0.5, [("es", 0.5), ("ja", 0.5)]
+
+    def transcribe(
+        self,
+        audio_f32: np.ndarray,
+        language=None,
+        initial_prompt=None,
+        beam_size=None,
+        best_of=None,
+        temperature=0.0,
+        repetition_penalty=None,
+        no_repeat_ngram_size=None,
+        without_timestamps=True,
+        vad_filter=False,
+        no_speech_threshold=0.6,
+        log_prob_threshold=-1.0,
+        compression_ratio_threshold=2.4,
+        condition_on_previous_text=False,
+        is_peek: bool = False,
+    ):
+        audio_arr = np.asarray(audio_f32, dtype=np.float32)
+        max_toks = 256 if is_peek else 512
+        with contextlib.redirect_stdout(sys.stderr):
+            if self.family == "cohere_asr_v2":
+                lang_arg = language if language in ("ja", "es") else "auto"
+                out = self.model.generate(
+                    audio_arr,
+                    language=lang_arg,
+                    sample_rate=SAMPLE_RATE,
+                    max_tokens=max_toks,
+                    verbose=False,
+                )
+            elif self.family == "qwen3_asr":
+                lang_arg = (
+                    "Japanese"
+                    if language == "ja"
+                    else ("Spanish" if language == "es" else None)
+                )
+                out = self.model.generate(
+                    audio_arr,
+                    language=lang_arg,
+                    max_tokens=max_toks,
+                    temperature=0.0,
+                    verbose=False,
+                )
+            elif self.family == "voxtral_realtime":
+                out = self.model.generate(
+                    self._mx.array(audio_arr),
+                    max_tokens=max_toks,
+                    temperature=0.0,
+                    verbose=False,
+                )
+                clear_mlx_memory()
+            elif self.family == "parakeet":
+                out = self.model.generate(self._mx.array(audio_arr))
+            else:
+                out = self.model.generate(audio_arr)
+
+        text = str(getattr(out, "text", out) or "").strip()
+        raw_lang = getattr(out, "language", None)
+        # Limpiar defensivamente cualquier tag 'language X<asr_text>' residual de Qwen3-ASR
+        if "<asr_text>" in text and text.startswith("language "):
+            tag_lang = text[len("language ") : text.find("<asr_text>")].strip()
+            if tag_lang and not raw_lang:
+                raw_lang = tag_lang
+            text = text[text.find("<asr_text>") + len("<asr_text>") :].strip()
+        if isinstance(raw_lang, list):
+            raw_lang = raw_lang[0] if raw_lang else None
+        norm_lang = (
+            "es"
+            if self.spanish_only
+            else normalize_model_lang(raw_lang, text)
+        )
+        segs = [SimpleSegment(text, 0.0, 0.0)] if text else []
+        return iter(segs), {
+            "language": norm_lang,
+            "raw_language": str(raw_lang) if raw_lang else "",
+            "engine": self.engine_name,
+        }
+
+
+class OnnxAsrAdapter:
+    """Adaptador rápido en CPU vía onnx-asr (Parakeet TDT 0.6B v3 int8 para español)."""
+
+    def __init__(
+        self,
+        model_name: str,
+        repo_id: str,
+        quantization: str = "int8",
+        check_file: str = "encoder-model.int8.onnx",
+        allow_download: bool = True,
+    ):
+        import onnx_asr
+        import onnxruntime as rt
+
+        self.model_name = model_name
+        self.repo_id = repo_id
+        self.engine_name = "onnx-asr"
+        self.spanish_only = True
+        self.japanese_only = False
+        self.native_auto_lang = False
+
+        with contextlib.redirect_stdout(sys.stderr):
+            if not allow_download:
+                from huggingface_hub import try_to_load_from_cache
+
+                cached = try_to_load_from_cache(repo_id=repo_id, filename=check_file)
+                if not isinstance(cached, str) or not os.path.exists(cached):
+                    raise FileNotFoundError(f"ONNX model not cached: {repo_id}")
+            sess_opts = rt.SessionOptions()
+            sess_opts.intra_op_num_threads = CPU_THREADS
+            self.model = onnx_asr.load_model(
+                model_name,
+                quantization=quantization,
+                sess_options=sess_opts,
+            )
+
+    def detect_language(self, audio_f32: np.ndarray):
+        return "es", 1.0, [("es", 1.0)]
+
+    def transcribe(
+        self,
+        audio_f32: np.ndarray,
+        language=None,
+        initial_prompt=None,
+        beam_size=None,
+        best_of=None,
+        temperature=0.0,
+        repetition_penalty=None,
+        no_repeat_ngram_size=None,
+        without_timestamps=True,
+        vad_filter=False,
+        no_speech_threshold=0.6,
+        log_prob_threshold=-1.0,
+        compression_ratio_threshold=2.4,
+        condition_on_previous_text=False,
+        is_peek: bool = False,
+    ):
+        audio_arr = np.asarray(audio_f32, dtype=np.float32)
+        with contextlib.redirect_stdout(sys.stderr):
+            res = self.model.recognize(audio_arr, sample_rate=SAMPLE_RATE)
+        if isinstance(res, list):
+            text = " ".join(str(x or "").strip() for x in res if str(x or "").strip()).strip()
+        else:
+            text = str(res or "").strip()
+        segs = [SimpleSegment(text, 0.0, 0.0)] if text else []
+        return iter(segs), {"language": "es", "engine": self.engine_name}
 
 
 def _longest_common_prefix(a: str, b: str) -> str:
@@ -772,6 +1244,7 @@ def transcribe_es_ja(
     screen_recent_lines=None,
     max_agc_gain: float = 8.0,
     es_helper_wm=None,
+    jp_helper_wm=None,
 ):
     t0 = time.perf_counter()
     if audio_f32.size == 0:
@@ -851,17 +1324,28 @@ def transcribe_es_ja(
                 "ms": int((time.perf_counter() - t0) * 1000),
             }
 
+    native_auto_lang = bool(getattr(wm, "native_auto_lang", False))
+    is_spanish_only = bool(getattr(wm, "spanish_only", False))
+    is_japanese_only = bool(getattr(wm, "japanese_only", False))
+
     if force_lang == "ja":
         chosen = "ja"
         p_ja = 1.0
         p_es = 0.0
         top_prob_f = 1.0
+    elif native_auto_lang:
+        # Cohere 2 / Qwen3-ASR / Voxtral detectan ES/JA nativamente en la misma pasada.
+        chosen = ""
+        p_es = 0.5
+        p_ja = 0.5
+        top_prob_f = 0.5
     else:
-        detect_wm = (
-            es_helper_wm
-            if (getattr(wm, "japanese_only", False) and es_helper_wm is not None)
-            else wm
-        )
+        if is_japanese_only and es_helper_wm is not None:
+            detect_wm = es_helper_wm
+        elif is_spanish_only and (jp_helper_wm is not None or es_helper_wm is not None):
+            detect_wm = jp_helper_wm if jp_helper_wm is not None else es_helper_wm
+        else:
+            detect_wm = wm
         top_lang, top_prob, all_probs = detect_wm.detect_language(speech_audio)
         prob_map = dict(all_probs) if all_probs else {}
         p_es = float(prob_map.get("es", 0.0))
@@ -918,46 +1402,58 @@ def transcribe_es_ja(
         else []
     )
     if force_lang == "ja":
-        # Kotoba-Whisper v2.0 (destilado sin prompt conditioning) omite el primer tramo si recibe initial_prompt.
+        if is_spanish_only and jp_helper_wm is not None:
+            active_wm = jp_helper_wm
+        else:
+            active_wm = wm
+    elif native_auto_lang:
+        active_wm = wm
+    elif chosen == "es" and is_japanese_only and es_helper_wm is not None:
+        active_wm = es_helper_wm
+    elif chosen == "ja" and is_spanish_only and (jp_helper_wm is not None or es_helper_wm is not None):
+        active_wm = jp_helper_wm if jp_helper_wm is not None else es_helper_wm
+    else:
+        active_wm = wm
+
+    active_engine = str(getattr(active_wm, "engine_name", "faster-whisper"))
+    active_is_ja_only = bool(getattr(active_wm, "japanese_only", False))
+    active_is_native_auto = bool(getattr(active_wm, "native_auto_lang", False))
+
+    if force_lang == "ja":
+        # Kotoba v2.0 y Anime-Whisper (destilados sin prompt conditioning) omiten el primer tramo si reciben initial_prompt.
         initial_prompt = (
             None
-            if (likely_music or getattr(wm, "japanese_only", False))
+            if (likely_music or active_is_ja_only or active_is_native_auto)
             else build_subtitle_prompt(
                 deck_words_ja,
                 screen_context_words,
                 screen_recent_lines,
             )
         )
+    elif active_is_native_auto:
+        initial_prompt = None
     else:
         initial_prompt = build_initial_prompt(chosen, deck_words_ja)
 
-    active_wm = (
-        es_helper_wm
-        if (
-            chosen == "es"
-            and getattr(wm, "japanese_only", False)
-            and es_helper_wm is not None
-        )
-        else wm
-    )
-    active_engine = str(getattr(active_wm, "engine_name", "faster-whisper"))
-
-    segments_iter, _info = active_wm.transcribe(
-        speech_audio,
-        language=chosen,
-        initial_prompt=initial_prompt,
-        beam_size=1 if is_peek else (2 if force_lang == "ja" else 3),
-        best_of=1,
-        temperature=0.0,
-        repetition_penalty=1.08,
-        no_repeat_ngram_size=4,
-        without_timestamps=True,
-        vad_filter=False,
-        no_speech_threshold=0.55 if force_lang == "ja" else 0.76,
-        log_prob_threshold=-1.05 if force_lang == "ja" else -1.8,
-        compression_ratio_threshold=2.0 if force_lang == "ja" else 2.3,
-        condition_on_previous_text=False,
-    )
+    tx_kwargs = {
+        "language": chosen if chosen else None,
+        "initial_prompt": initial_prompt,
+        "beam_size": 1 if is_peek else (2 if force_lang == "ja" else 3),
+        "best_of": 1,
+        "temperature": 0.0,
+        "repetition_penalty": 1.08,
+        "no_repeat_ngram_size": 4,
+        "without_timestamps": True,
+        "vad_filter": False,
+        "no_speech_threshold": 0.55 if force_lang == "ja" else 0.76,
+        "log_prob_threshold": -1.05 if force_lang == "ja" else -1.8,
+        "compression_ratio_threshold": 2.0 if force_lang == "ja" else 2.3,
+        "condition_on_previous_text": False,
+    }
+    if active_is_native_auto or active_engine == "onnx-asr":
+        tx_kwargs["is_peek"] = is_peek
+    segments_iter, tx_info = active_wm.transcribe(speech_audio, **tx_kwargs)
+    tx_info = tx_info if isinstance(tx_info, dict) else {}
 
     kept_parts = []
     max_nsp = 0.0
@@ -994,6 +1490,27 @@ def transcribe_es_ja(
                 kept_parts.append(part)
 
     raw_text = ("".join(kept_parts) if force_lang == "ja" else " ".join(kept_parts)).strip()
+    if active_is_native_auto and force_lang != "ja":
+        raw_reported_lang = str(tx_info.get("raw_language") or "").strip().lower()
+        norm_detected = normalize_model_lang(tx_info.get("language") or raw_reported_lang, raw_text)
+        has_ja_chars = bool(re.search(r"[\u3040-\u30ff\u4e00-\u9faf]", raw_text))
+        if (
+            raw_reported_lang
+            and norm_detected not in ("es", "ja")
+            and not has_ja_chars
+        ):
+            return {
+                "ok": True,
+                "text": "",
+                "language": norm_detected,
+                "prob": round(top_prob_f, 3),
+                "ignored": True,
+                "reason": "no_es_ja_words",
+                "engine": active_engine,
+                "ms": int((time.perf_counter() - t0) * 1000),
+            }
+        chosen = "ja" if (has_ja_chars or norm_detected == "ja") else "es"
+
     clean_text = (
         normalize_anime_subtitle_ja(raw_text, avg_logprob=min_alp, no_speech_prob=max_nsp)
         if force_lang == "ja"
@@ -1356,6 +1873,7 @@ class StreamSession:
         screen_recent_lines=None,
         sys_ref_buf=None,
         es_helper_wm=None,
+        jp_helper_wm=None,
     ):
         force_lang = "ja" if (self.subtitle_mode or self.practice_mode) else ""
         use_echo_cancel = (not self.subtitle_mode) and (not self.practice_mode)
@@ -1478,6 +1996,7 @@ class StreamSession:
                 screen_recent_lines=eff_recent_lines,
                 max_agc_gain=max_agc_gain,
                 es_helper_wm=es_helper_wm,
+                jp_helper_wm=jp_helper_wm,
             )
             final_text = str(res.get("text") or "").strip()
             if (
@@ -1569,6 +2088,7 @@ class StreamSession:
                 screen_recent_lines=eff_recent_lines,
                 max_agc_gain=max_agc_gain,
                 es_helper_wm=es_helper_wm,
+                jp_helper_wm=jp_helper_wm,
             )
             if not peek.get("ignored") and peek.get("text"):
                 if (
@@ -1656,7 +2176,49 @@ def load_whisper_model(
     prefer_mlx: bool = True,
 ):
     is_ja_only = quality in JAPANESE_ONLY_QUALITIES
+    is_es_only = quality in SPANISH_ONLY_QUALITIES
 
+    # 1. Parakeet TDT 0.6B v3 (ES ultrarrápido vía onnx-asr CPU int8, o fallback MLX Audio)
+    if quality in ONNX_ASR_QUALITY_TO_SPEC:
+        spec = ONNX_ASR_QUALITY_TO_SPEC[quality]
+        if has_onnx_asr():
+            try:
+                return OnnxAsrAdapter(
+                    spec["model"],
+                    spec["repo"],
+                    quantization=spec.get("quantization", "int8"),
+                    check_file=spec.get("check_file", "encoder-model.int8.onnx"),
+                    allow_download=allow_download,
+                )
+            except Exception:
+                if not allow_download:
+                    raise
+        elif prefer_mlx and has_mlx_audio():
+            try:
+                return MlxAudioAsrAdapter(
+                    "mlx-community/parakeet-tdt-0.6b-v3",
+                    family="parakeet",
+                    allow_download=allow_download,
+                    spanish_only=True,
+                )
+            except Exception:
+                if not allow_download:
+                    raise
+
+    # 2. Cohere Transcribe 2 / Nano, Qwen3-ASR, Voxtral Mini 4B Realtime vía mlx-audio GPU
+    if prefer_mlx and quality in MLX_AUDIO_QUALITY_TO_SPEC and has_mlx_audio():
+        spec = MLX_AUDIO_QUALITY_TO_SPEC[quality]
+        try:
+            return MlxAudioAsrAdapter(
+                spec["repo"],
+                family=spec["family"],
+                allow_download=allow_download,
+            )
+        except Exception:
+            if not allow_download:
+                raise
+
+    # 3. Whisper / Kotoba / Anime-Whisper vía mlx-whisper GPU
     if prefer_mlx and has_mlx_whisper() and quality in MLX_QUALITY_TO_MODEL:
         mlx_repo = MLX_QUALITY_TO_MODEL[quality]
         try:
@@ -1669,7 +2231,15 @@ def load_whisper_model(
             if not allow_download:
                 pass
 
+    # 4. Fallback universal en CPU int8 vía faster-whisper
     from faster_whisper import WhisperModel
+
+    def _tag_fw(wm):
+        wm.japanese_only = is_ja_only
+        wm.spanish_only = is_es_only
+        wm.native_auto_lang = False
+        wm.engine_name = "faster-whisper"
+        return wm
 
     bundled = resolve_bundled_model_dir(model_name)
     if bundled:
@@ -1680,9 +2250,7 @@ def load_whisper_model(
             cpu_threads=CPU_THREADS,
             local_files_only=True,
         )
-        wm.japanese_only = is_ja_only
-        wm.engine_name = "faster-whisper"
-        return wm
+        return _tag_fw(wm)
 
     try:
         wm = WhisperModel(
@@ -1692,9 +2260,7 @@ def load_whisper_model(
             cpu_threads=CPU_THREADS,
             local_files_only=True,
         )
-        wm.japanese_only = is_ja_only
-        wm.engine_name = "faster-whisper"
-        return wm
+        return _tag_fw(wm)
     except Exception:
         if not allow_download:
             raise
@@ -1705,24 +2271,51 @@ def load_whisper_model(
             cpu_threads=CPU_THREADS,
             local_files_only=False,
         )
-        wm.japanese_only = is_ja_only
-        wm.engine_name = "faster-whisper"
-        return wm
+        return _tag_fw(wm)
+
+
+def _model_id_for_loaded(quality: str, engine_name: str) -> str:
+    if engine_name.startswith("mlx-audio:") and quality in MLX_AUDIO_QUALITY_TO_SPEC:
+        return MLX_AUDIO_QUALITY_TO_SPEC[quality]["repo"]
+    if engine_name == "onnx-asr" and quality in ONNX_ASR_QUALITY_TO_SPEC:
+        return ONNX_ASR_QUALITY_TO_SPEC[quality]["repo"]
+    if engine_name == "mlx-whisper" and quality in MLX_QUALITY_TO_MODEL:
+        return MLX_QUALITY_TO_MODEL[quality]
+    return QUALITY_TO_MODEL.get(quality, "small")
 
 
 def boot_models():
     from faster_whisper import vad as fw_vad
 
     vad_model = fw_vad.get_vad_model()
-    # Prioriza modelos ya cacheados: kotoba/turbo si están en disco, luego small/base/medium.
-    boot_order = [
-        ("kotoba", QUALITY_TO_MODEL["kotoba"]),
-        ("turbo", QUALITY_TO_MODEL["turbo"]),
-        ("medium", QUALITY_TO_MODEL["medium"]),
-        ("fast", QUALITY_TO_MODEL["fast"]),
-        ("deep", QUALITY_TO_MODEL["deep"]),
+    cached = detect_cached_qualities()
+    auto_q, auto_reason = resolve_auto_quality(
+        hint_lang="mixed",
+        has_mlx=has_mlx_whisper(),
+        has_mlx_audio_rt=has_mlx_audio(),
+        has_onnx_asr_rt=has_onnx_asr(),
+        ram_gb=get_system_ram_gb(),
+        cached_qualities=cached,
+    )
+    # Solo arrancar instantáneamente con modelos YA cacheados en disco (sin bloquear el inicio).
+    boot_candidates = [auto_q] + [
+        "cohere_nano",
+        "qwen3_asr",
+        "anime_whisper",
+        "kotoba",
+        "turbo",
+        "medium",
+        "fast",
+        "deep",
     ]
-    for quality, model_name in boot_order:
+    seen = set()
+    for quality in boot_candidates:
+        if quality in seen or quality not in QUALITY_TO_MODEL:
+            continue
+        seen.add(quality)
+        if cached and quality not in cached:
+            continue
+        model_name = QUALITY_TO_MODEL[quality]
         try:
             wm = load_whisper_model(
                 model_name,
@@ -1730,19 +2323,27 @@ def boot_models():
                 quality=quality,
                 prefer_mlx=True,
             )
-            return wm, fw_vad, vad_model, quality, model_name
+            return wm, fw_vad, vad_model, quality, model_name, auto_reason
         except Exception:
             continue
     wm = load_whisper_model("small", allow_download=True, quality="medium", prefer_mlx=True)
-    return wm, fw_vad, vad_model, "medium", "small"
+    return wm, fw_vad, vad_model, "medium", "small", "Auto → Whisper Small"
 
 
 def _apply_session_intervals(sessions, quality: str, engine_name: str):
-    if engine_name == "mlx-whisper":
-        sessions["mic"].peek_interval = 10000
-        sessions["screen_sub"].first_peek_samples = 8000
-        sessions["screen_sub"].peek_interval = 11200 if quality == "deep" else 8000
-        sessions["practice"].peek_interval = 7000
+    is_mlx_audio = engine_name.startswith("mlx-audio:")
+    is_onnx = engine_name == "onnx-asr"
+    if engine_name == "mlx-whisper" or is_mlx_audio or is_onnx:
+        if quality in HEAVY_ON_8GB_QUALITIES:
+            sessions["mic"].peek_interval = 14400
+            sessions["screen_sub"].first_peek_samples = 11200
+            sessions["screen_sub"].peek_interval = 12800
+            sessions["practice"].peek_interval = 9600
+        else:
+            sessions["mic"].peek_interval = 10000
+            sessions["screen_sub"].first_peek_samples = 8000
+            sessions["screen_sub"].peek_interval = 11200 if quality == "deep" else 8000
+            sessions["practice"].peek_interval = 7000
         return
     sessions["mic"].peek_interval = 12000 if quality in ("medium", "deep", "turbo") else 8500
     if quality == "fast":
@@ -1751,7 +2352,7 @@ def _apply_session_intervals(sessions, quality: str, engine_name: str):
     elif quality == "deep":
         sessions["screen_sub"].first_peek_samples = 16000
         sessions["screen_sub"].peek_interval = 28000
-    elif quality == "kotoba":
+    elif quality in JAPANESE_ONLY_QUALITIES:
         sessions["screen_sub"].first_peek_samples = 10000
         sessions["screen_sub"].peek_interval = 12000
     else:
@@ -1760,7 +2361,15 @@ def _apply_session_intervals(sessions, quality: str, engine_name: str):
     sessions["practice"].peek_interval = 9000 if quality in ("medium", "deep", "turbo") else 7000
 
 
-def handle_direct_request(wm, fw_vad, req, default_hint: str, default_deck_words, es_helper_wm=None):
+def handle_direct_request(
+    wm,
+    fw_vad,
+    req,
+    default_hint: str,
+    default_deck_words,
+    es_helper_wm=None,
+    jp_helper_wm=None,
+):
     req_id = req.get("id", "")
     audio_b64 = req.get("audio_b64", "")
     mime_type = str(req.get("mime_type", "audio/wav") or "audio/wav")
@@ -1807,6 +2416,7 @@ def handle_direct_request(wm, fw_vad, req, default_hint: str, default_deck_words
             deck_words_ja=deck_words,
             is_peek=False,
             es_helper_wm=es_helper_wm,
+            jp_helper_wm=jp_helper_wm,
         )
         res["id"] = req_id
         return res
@@ -1828,18 +2438,19 @@ def handle_direct_request(wm, fw_vad, req, default_hint: str, default_deck_words
 
 def main():
     try:
-        wm, fw_vad, vad_model, active_quality, active_model = boot_models()
+        wm, fw_vad, vad_model, active_quality, active_model, auto_summary = boot_models()
     except Exception as exc:
         emit({"type": "boot_error", "error": str(exc)})
         sys.exit(1)
 
     es_helper_wm = None
+    jp_helper_wm = None
 
     def ensure_es_helper():
         nonlocal es_helper_wm
         if es_helper_wm is not None:
             return es_helper_wm
-        # Carga un modelo ligero bilingüe ES/JA solo cuando el usuario habla en micrófono con kotoba
+        # Carga un modelo ligero bilingüe ES/JA solo cuando el usuario habla en micrófono con kotoba/anime_whisper
         try:
             es_helper_wm = load_whisper_model(
                 QUALITY_TO_MODEL["fast"],
@@ -1859,9 +2470,39 @@ def main():
                 es_helper_wm = None
         return es_helper_wm
 
+    def ensure_jp_helper():
+        nonlocal jp_helper_wm
+        if jp_helper_wm is not None:
+            return jp_helper_wm
+        # Carga un auxiliar japonés ligero en CPU para que Parakeet (solo ES) siga cubriendo subtítulos/JP.
+        for cand in ("anime_whisper", "kotoba", "medium", "fast"):
+            try:
+                jp_helper_wm = load_whisper_model(
+                    QUALITY_TO_MODEL[cand],
+                    allow_download=False,
+                    quality=cand,
+                    prefer_mlx=False,
+                )
+                return jp_helper_wm
+            except Exception:
+                continue
+        try:
+            jp_helper_wm = load_whisper_model(
+                QUALITY_TO_MODEL["fast"],
+                allow_download=True,
+                quality="fast",
+                prefer_mlx=False,
+            )
+        except Exception:
+            jp_helper_wm = None
+        return jp_helper_wm
+
     active_engine = str(getattr(wm, "engine_name", "faster-whisper"))
+    active_model = _model_id_for_loaded(active_quality, active_engine)
     config = {
-        "quality": active_quality,
+        "quality": "auto",
+        "resolved_quality": active_quality,
+        "auto_summary": auto_summary,
         "model": active_model,
         "engine": active_engine,
         "hint_lang": "mixed",
@@ -1880,9 +2521,14 @@ def main():
     emit({
         "type": "ready",
         "engine": active_engine,
-        "quality": active_quality,
+        "quality": config["quality"],
+        "resolved_quality": config["resolved_quality"],
+        "auto_summary": config["auto_summary"],
         "model": active_model,
         "mlx_available": has_mlx_whisper(),
+        "mlx_audio_available": has_mlx_audio(),
+        "onnx_asr_available": has_onnx_asr(),
+        "ram_gb": get_system_ram_gb(),
         "vad": "silero",
         "cpu_threads": CPU_THREADS,
     })
@@ -1913,42 +2559,80 @@ def main():
             if req.get("hint_lang") in ("jp_only", "mixed", "es_only"):
                 config["hint_lang"] = req["hint_lang"]
             req_quality = req.get("quality")
-            if req_quality in QUALITY_TO_MODEL and req_quality != config["quality"]:
-                target_model = QUALITY_TO_MODEL[req_quality]
+            if req_quality in ALL_STT_QUALITIES:
+                config["quality"] = req_quality
+
+            if config["quality"] == "auto":
+                target_quality, target_summary = resolve_auto_quality(
+                    hint_lang=config["hint_lang"],
+                    has_mlx=has_mlx_whisper(),
+                    has_mlx_audio_rt=has_mlx_audio(),
+                    has_onnx_asr_rt=has_onnx_asr(),
+                    ram_gb=get_system_ram_gb(),
+                    cached_qualities=detect_cached_qualities(),
+                )
+            else:
+                target_quality = config["quality"]
+                target_summary = QUALITY_DISPLAY_LABELS.get(target_quality, target_quality)
+
+            if target_quality in QUALITY_TO_MODEL and target_quality != config["resolved_quality"]:
+                target_model = QUALITY_TO_MODEL[target_quality]
                 try:
+                    # Liberar primero el modelo anterior en 8 GB M1 antes de cargar uno nuevo pesado
+                    old_wm = wm
+                    wm = None
+                    del old_wm
+                    gc.collect()
+                    clear_mlx_memory()
+
                     new_wm = load_whisper_model(
                         target_model,
                         allow_download=True,
-                        quality=req_quality,
+                        quality=target_quality,
                         prefer_mlx=True,
                     )
-                    old_wm = wm
                     wm = new_wm
-                    del old_wm
-                    gc.collect()
-                    config["quality"] = req_quality
-                    config["model"] = (
-                        MLX_QUALITY_TO_MODEL[req_quality]
-                        if getattr(wm, "engine_name", "") == "mlx-whisper"
-                        and req_quality in MLX_QUALITY_TO_MODEL
-                        else target_model
-                    )
+                    config["resolved_quality"] = target_quality
+                    config["auto_summary"] = target_summary
                     config["engine"] = str(getattr(wm, "engine_name", "faster-whisper"))
-                    _apply_session_intervals(sessions, req_quality, config["engine"])
+                    config["model"] = _model_id_for_loaded(target_quality, config["engine"])
+                    _apply_session_intervals(sessions, target_quality, config["engine"])
                 except Exception as exc:
+                    # Intentar restaurar el modelo previo en caché si falló el cambio
+                    if wm is None:
+                        prev_q = config["resolved_quality"]
+                        try:
+                            wm = load_whisper_model(
+                                QUALITY_TO_MODEL[prev_q],
+                                allow_download=False,
+                                quality=prev_q,
+                                prefer_mlx=True,
+                            )
+                        except Exception:
+                            wm, _fv, _vm, prev_q, _mn, _rs = boot_models()
+                            config["resolved_quality"] = prev_q
+                            config["engine"] = str(getattr(wm, "engine_name", "faster-whisper"))
+                            config["model"] = _model_id_for_loaded(prev_q, config["engine"])
                     emit({
                         "id": req_id,
                         "ok": False,
                         "quality": config["quality"],
+                        "resolved_quality": config["resolved_quality"],
+                        "auto_summary": config["auto_summary"],
                         "model": config["model"],
                         "engine": config["engine"],
                         "error": str(exc),
                     })
                     continue
+            else:
+                config["auto_summary"] = target_summary
+
             emit({
                 "id": req_id,
                 "ok": True,
                 "quality": config["quality"],
+                "resolved_quality": config["resolved_quality"],
+                "auto_summary": config["auto_summary"],
                 "model": config["model"],
                 "engine": config["engine"],
                 "deck_words_count": len(config["deck_words_ja"]),
@@ -2023,6 +2707,11 @@ def main():
                     if (channel == "mic" and getattr(wm, "japanese_only", False))
                     else None
                 )
+                jp_helper_for_call = (
+                    ensure_jp_helper()
+                    if getattr(wm, "spanish_only", False)
+                    else None
+                )
                 res = active_session.push_chunk(
                     chunk_f32,
                     vad_model,
@@ -2035,6 +2724,7 @@ def main():
                     screen_recent_lines=[] if channel == "practice" else config["screen_recent_lines"],
                     sys_ref_buf=sys_ref_buf if channel == "mic" else None,
                     es_helper_wm=helper_for_call,
+                    jp_helper_wm=jp_helper_for_call,
                 )
                 if channel == "screen_sub":
                     if res.get("partial_text"):
@@ -2048,6 +2738,7 @@ def main():
             continue
 
         helper_for_direct = ensure_es_helper() if getattr(wm, "japanese_only", False) else None
+        jp_helper_for_direct = ensure_jp_helper() if getattr(wm, "spanish_only", False) else None
         emit(
             handle_direct_request(
                 wm,
@@ -2056,6 +2747,7 @@ def main():
                 config["hint_lang"],
                 config["deck_words_ja"],
                 es_helper_wm=helper_for_direct,
+                jp_helper_wm=jp_helper_for_direct,
             )
         )
 

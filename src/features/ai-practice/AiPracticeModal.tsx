@@ -8,9 +8,11 @@ import {
   fetchLiveModelQuota,
   fetchProviderModels,
   formatDurationSec,
+  formatSttEngineBadge,
   formatTokenCount,
   formatUsdCost,
   getCatalogModelQuota,
+  getSttModelMeta,
   isAiConfigReady,
   loadCachedDynamicGlosses,
   lookupJapaneseWordsBatch,
@@ -181,7 +183,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
   const copiedTimerRef = useRef<number | null>(null);
   const sessionPromptRef = useRef<{ sig: string; prompt: string } | null>(null);
   const lastSttConfigSigRef = useRef('');
-  const lastSttQualityRef = useRef<AiSttQuality>('medium');
+  const lastSttQualityRef = useRef<AiSttQuality>('auto');
 
   const chatFeedRef = useRef<HTMLDivElement | null>(null);
   const callFeedRef = useRef<HTMLDivElement | null>(null);
@@ -896,27 +898,40 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     lastSttQualityRef.current = quality;
 
     let cancelled = false;
-    const labelMap: Record<AiSttQuality, string> = {
-      fast: 'Base',
-      medium: 'Small',
-      turbo: 'Large v3 Turbo',
-      kotoba: 'Kotoba v2.0 (JP)',
-      deep: 'Medium',
-    };
     if (isQualityChange) {
       sttModelSwitchingRef.current = true;
       pcmAccumRef.current = [];
       pcmQueueRef.current = [];
-      setSttLoadingLabel(`Cargando oído (${labelMap[quality]})…`);
+      setSttLoadingLabel(`Cargando oído (${getSttModelMeta(quality).shortLabel})…`);
     }
     void configureLocalStt({
       quality,
       deckWordsJa: sttDeckWordsJa,
       hintLang,
-    }).finally(() => {
-      if (isQualityChange) sttModelSwitchingRef.current = false;
-      if (!cancelled) setSttLoadingLabel('');
-    });
+    })
+      .then((res) => {
+        if (cancelled) return;
+        if (!res) {
+          if (isQualityChange) setSttLoadingLabel('');
+          return;
+        }
+        if (!res.ok) {
+          setSttLoadingLabel(`Error de oído: ${res.error || 'no disponible'}`);
+          return;
+        }
+        const resolvedId = res.resolvedQuality ?? res.resolved_quality ?? quality;
+        const resolvedLabel = getSttModelMeta(resolvedId).shortLabel;
+        const engineBadge = formatSttEngineBadge(res.engine);
+        const suffix = engineBadge ? ` · ${engineBadge}` : '';
+        if (quality === 'auto') {
+          setSttLoadingLabel(`Auto → ${resolvedLabel}${suffix}`);
+        } else {
+          setSttLoadingLabel(`Activo: ${resolvedLabel}${suffix}`);
+        }
+      })
+      .finally(() => {
+        if (isQualityChange) sttModelSwitchingRef.current = false;
+      });
     return () => {
       cancelled = true;
       if (isQualityChange) sttModelSwitchingRef.current = false;

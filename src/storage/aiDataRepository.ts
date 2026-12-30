@@ -1,4 +1,5 @@
 import type { StoragePort } from '../platform/ports';
+import { isAiSttQuality } from '../services/ai/sttCatalog';
 import type {
   AiChatSession,
   AiConfig,
@@ -16,7 +17,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   kokoroUrl: 'http://127.0.0.1:8880',
   scriptDisplay: 'kanji',
   languageMode: 'mixed',
-  sttQuality: 'medium',
+  sttQuality: 'auto',
   thinkingLevel: 'low',
   autoTeachUnknown: true,
   callHandsFree: true,
@@ -48,14 +49,7 @@ export function createAiDataRepository(getStorage: () => StoragePort): AiDataRep
       const languageMode: AiConfig['languageMode'] =
         rawLang === 'jp_only' || rawLang === 'mixed' || rawLang === 'es_only' ? rawLang : 'mixed';
       const rawSttQ = (saved as { sttQuality?: unknown }).sttQuality;
-      const sttQuality: AiConfig['sttQuality'] =
-        rawSttQ === 'fast' ||
-        rawSttQ === 'medium' ||
-        rawSttQ === 'turbo' ||
-        rawSttQ === 'kotoba' ||
-        rawSttQ === 'deep'
-          ? rawSttQ
-          : 'medium';
+      const sttQuality: AiConfig['sttQuality'] = isAiSttQuality(rawSttQ) ? rawSttQ : 'auto';
       const rawThink = (saved as { thinkingLevel?: unknown }).thinkingLevel;
       const thinkingLevel: AiConfig['thinkingLevel'] =
         rawThink === 'low' || rawThink === 'medium' || rawThink === 'high' || rawThink === 'ultra'

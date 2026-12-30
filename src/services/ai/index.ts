@@ -16,6 +16,15 @@ export {
 } from './transport';
 
 export {
+  STT_MODEL_CATALOG,
+  STT_QUALITY_IDS,
+  formatSttEngineBadge,
+  getSttModelMeta,
+  isAiSttQuality,
+  type SttModelMeta,
+} from './sttCatalog';
+
+export {
   configureLocalStt,
   pushSttStreamChunk,
   resetSttStream,

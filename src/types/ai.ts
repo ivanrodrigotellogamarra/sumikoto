@@ -16,7 +16,20 @@ export type AiProviderId =
 export type AiVoiceProvider = 'native' | 'gemini_tts' | 'openai_tts' | 'kokoro_local';
 export type AiScriptDisplay = 'kana' | 'furigana' | 'kanji';
 export type AiLanguageMode = 'jp_only' | 'mixed' | 'es_only';
-export type AiSttQuality = 'fast' | 'medium' | 'turbo' | 'kotoba' | 'deep';
+export type AiSttQuality =
+  | 'auto'
+  | 'cohere_nano'
+  | 'cohere'
+  | 'qwen3_asr'
+  | 'qwen3_asr_large'
+  | 'voxtral'
+  | 'anime_whisper'
+  | 'kotoba'
+  | 'parakeet_es'
+  | 'turbo'
+  | 'medium'
+  | 'fast'
+  | 'deep';
 export type AiThinkingLevel = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface AiResearchTrace {

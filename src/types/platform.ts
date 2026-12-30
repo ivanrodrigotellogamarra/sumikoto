@@ -109,7 +109,17 @@ export interface SumikotoDesktopAPI {
     quality?: AiSttQuality;
     deckWordsJa?: string[];
     hintLang?: AiLanguageMode;
-  }) => Promise<{ ok: boolean; quality?: AiSttQuality; model?: string; error?: string }>;
+  }) => Promise<{
+    ok: boolean;
+    quality?: AiSttQuality;
+    resolvedQuality?: AiSttQuality;
+    resolved_quality?: AiSttQuality;
+    model?: string;
+    engine?: string;
+    autoSummary?: string;
+    auto_summary?: string;
+    error?: string;
+  }>;
   sttSetScreenContext?: (payload: {
     contextWords?: string[];
     recentLines?: string[];

@@ -648,12 +648,195 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
                 "medium": "small",
                 "turbo": "deepdml/faster-whisper-large-v3-turbo-ct2",
                 "kotoba": "kotoba-tech/kotoba-whisper-v2.0-faster",
+                "anime_whisper": "quantumcookie/anime-whisper-ct2-int8",
+                "cohere_nano": "deepdml/faster-whisper-large-v3-turbo-ct2",
+                "cohere": "medium",
+                "qwen3_asr": "deepdml/faster-whisper-large-v3-turbo-ct2",
+                "qwen3_asr_large": "medium",
+                "voxtral": "deepdml/faster-whisper-large-v3-turbo-ct2",
+                "parakeet_es": "small",
                 "deep": "medium",
             },
         )
+        self.assertIn("auto", stt_worker.ALL_STT_QUALITIES)
         self.assertIn("kotoba", stt_worker.MLX_QUALITY_TO_MODEL)
+        self.assertIn("anime_whisper", stt_worker.MLX_QUALITY_TO_MODEL)
         self.assertIn("turbo", stt_worker.MLX_QUALITY_TO_MODEL)
         self.assertIn("kotoba", stt_worker.JAPANESE_ONLY_QUALITIES)
+        self.assertIn("anime_whisper", stt_worker.JAPANESE_ONLY_QUALITIES)
+        self.assertIn("parakeet_es", stt_worker.SPANISH_ONLY_QUALITIES)
+        for q in ("cohere_nano", "cohere", "qwen3_asr", "qwen3_asr_large", "voxtral"):
+            self.assertIn(q, stt_worker.MLX_AUDIO_QUALITY_TO_SPEC)
+            self.assertIn(q, stt_worker.NATIVE_AUTO_LANG_QUALITIES)
+
+        # Auto planner: safe on 8 GB RAM (never auto-selects voxtral/cohere/qwen3_asr_large)
+        pick_8g, _r = stt_worker.resolve_auto_quality(
+            hint_lang="mixed",
+            has_mlx=True,
+            has_mlx_audio_rt=True,
+            has_onnx_asr_rt=True,
+            ram_gb=8.0,
+            cached_qualities={"voxtral", "cohere", "qwen3_asr_large", "turbo"},
+        )
+        self.assertEqual(pick_8g, "turbo")
+
+        pick_8g_cohere, _r = stt_worker.resolve_auto_quality(
+            hint_lang="mixed",
+            has_mlx=True,
+            has_mlx_audio_rt=True,
+            has_onnx_asr_rt=True,
+            ram_gb=8.0,
+            cached_qualities={"cohere_nano", "turbo"},
+        )
+        self.assertEqual(pick_8g_cohere, "cohere_nano")
+
+        pick_16g, _r = stt_worker.resolve_auto_quality(
+            hint_lang="mixed",
+            has_mlx=True,
+            has_mlx_audio_rt=True,
+            has_onnx_asr_rt=True,
+            ram_gb=16.0,
+            cached_qualities={"cohere", "qwen3_asr_large", "cohere_nano"},
+        )
+        self.assertEqual(pick_16g, "cohere_nano")
+
+        pick_16g_no_nano, _r = stt_worker.resolve_auto_quality(
+            hint_lang="mixed",
+            has_mlx=True,
+            has_mlx_audio_rt=True,
+            has_onnx_asr_rt=True,
+            ram_gb=16.0,
+            cached_qualities={"cohere", "qwen3_asr_large"},
+        )
+        self.assertEqual(pick_16g_no_nano, "qwen3_asr_large")
+
+        pick_jp, _r = stt_worker.resolve_auto_quality(
+            hint_lang="jp_only",
+            has_mlx=True,
+            has_mlx_audio_rt=True,
+            has_onnx_asr_rt=True,
+            ram_gb=8.0,
+            cached_qualities={"anime_whisper", "kotoba", "turbo"},
+        )
+        self.assertEqual(pick_jp, "anime_whisper")
+
+        pick_es, _r = stt_worker.resolve_auto_quality(
+            hint_lang="es_only",
+            has_mlx=True,
+            has_mlx_audio_rt=True,
+            has_onnx_asr_rt=True,
+            ram_gb=8.0,
+            cached_qualities={"parakeet_es", "cohere_nano"},
+        )
+        self.assertEqual(pick_es, "parakeet_es")
+
+        pick_cpu, _r = stt_worker.resolve_auto_quality(
+            hint_lang="mixed",
+            has_mlx=False,
+            has_mlx_audio_rt=False,
+            has_onnx_asr_rt=False,
+            ram_gb=8.0,
+            cached_qualities={"medium"},
+        )
+        self.assertEqual(pick_cpu, "medium")
+
+        # normalize_model_lang
+        self.assertEqual(stt_worker.normalize_model_lang("Japanese", ""), "ja")
+        self.assertEqual(stt_worker.normalize_model_lang("Spanish", ""), "es")
+        self.assertEqual(stt_worker.normalize_model_lang("English", ""), "en")
+        self.assertEqual(stt_worker.normalize_model_lang("", "こんにちは"), "ja")
+        self.assertEqual(stt_worker.normalize_model_lang(None, "Hola mundo"), "es")
+
+        # native_auto_lang adapter routing (accepts ES & JA, rejects foreign English)
+        class FakeNativeAutoModel:
+            def __init__(self, text, raw_lang):
+                self.japanese_only = False
+                self.spanish_only = False
+                self.native_auto_lang = True
+                self.engine_name = "mlx-audio:qwen3_asr"
+                self._text = text
+                self._raw_lang = raw_lang
+
+            def transcribe(self, audio, **kwargs):
+                return iter([FakeSegment(self._text)]), {
+                    "language": stt_worker.normalize_model_lang(self._raw_lang, self._text),
+                    "raw_language": self._raw_lang,
+                    "engine": self.engine_name,
+                }
+
+        audio_sample = make_sine(440.0, 0.6, amp=0.1)
+        res_nat_es = stt_worker.transcribe_es_ja(
+            FakeNativeAutoModel("Hola desde Qwen3", "Spanish"),
+            FakeFwVad(),
+            audio_sample,
+            hint_lang="es_only",
+        )
+        self.assertFalse(res_nat_es["ignored"])
+        self.assertEqual(res_nat_es["language"], "es")
+        self.assertEqual(res_nat_es["text"], "Hola desde Qwen3")
+
+        res_nat_ja = stt_worker.transcribe_es_ja(
+            FakeNativeAutoModel("こんにちは", "Japanese"),
+            FakeFwVad(),
+            audio_sample,
+            hint_lang="es_only",
+        )
+        self.assertFalse(res_nat_ja["ignored"])
+        self.assertEqual(res_nat_ja["language"], "ja")
+        self.assertEqual(res_nat_ja["text"], "こんにちは")
+
+        res_nat_en = stt_worker.transcribe_es_ja(
+            FakeNativeAutoModel("Hello there friend", "English"),
+            FakeFwVad(),
+            audio_sample,
+            hint_lang="mixed",
+        )
+        self.assertTrue(res_nat_en["ignored"])
+        self.assertEqual(res_nat_en["reason"], "no_es_ja_words")
+
+        # spanish_only (parakeet_es) routing: ES -> parakeet, JP -> jp_helper_wm
+        class FakeParakeetModel(FakeWhisperModel):
+            def __init__(self):
+                super().__init__(segments=[FakeSegment("Hola con Parakeet")])
+                self.japanese_only = False
+                self.spanish_only = True
+                self.native_auto_lang = False
+                self.engine_name = "onnx-asr"
+                self.transcribe_calls = 0
+
+            def transcribe(self, audio, **kwargs):
+                self.transcribe_calls += 1
+                return super().transcribe(audio, **kwargs)
+
+        parakeet_wm = FakeParakeetModel()
+        jp_helper_es = FakeWhisperModel(
+            segments=[FakeSegment("unused")],
+            detect_result=("es", 0.94, [("es", 0.94), ("ja", 0.03)]),
+        )
+        res_pk_es = stt_worker.transcribe_es_ja(
+            parakeet_wm,
+            FakeFwVad(),
+            audio_sample,
+            hint_lang="mixed",
+            jp_helper_wm=jp_helper_es,
+        )
+        self.assertEqual(res_pk_es["text"], "Hola con Parakeet")
+        self.assertEqual(res_pk_es["engine"], "onnx-asr")
+        self.assertEqual(parakeet_wm.transcribe_calls, 1)
+
+        jp_helper_ja = FakeWhisperModel(
+            segments=[FakeSegment("日本語のテストです")],
+            detect_result=("ja", 0.96, [("ja", 0.96), ("es", 0.02)]),
+        )
+        res_pk_sub = stt_worker.transcribe_es_ja(
+            parakeet_wm,
+            FakeFwVad(),
+            audio_sample,
+            force_lang="ja",
+            jp_helper_wm=jp_helper_ja,
+        )
+        self.assertEqual(res_pk_sub["text"], "日本語のテストです")
+        self.assertEqual(parakeet_wm.transcribe_calls, 1)
 
         # LocalAgreementBuffer: 2 matching passes lock prefix, unstable tail doesn't erase it
         la = stt_worker.LocalAgreementBuffer()
