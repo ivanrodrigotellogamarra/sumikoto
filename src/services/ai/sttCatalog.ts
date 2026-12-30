@@ -137,3 +137,197 @@ export function formatSttEngineBadge(engine?: string): string {
   if (engine === 'faster-whisper') return 'CPU int8';
   return engine;
 }
+
+export type SttModelFamilyId =
+  | 'auto'
+  | 'whisper'
+  | 'cohere'
+  | 'qwen3'
+  | 'anime_whisper'
+  | 'kotoba'
+  | 'parakeet'
+  | 'voxtral';
+
+export type SttTierId = 'fast' | 'medium' | 'high';
+
+export interface SttModelTier {
+  id: SttTierId;
+  label: string;
+  quality: AiSttQuality;
+  detail: string;
+}
+
+export interface SttModelFamilyMeta {
+  id: SttModelFamilyId;
+  label: string;
+  sidebarLabel: string;
+  badge: string;
+  description: string;
+  defaultQuality: AiSttQuality;
+  tiers: readonly SttModelTier[];
+}
+
+export const STT_MODEL_FAMILIES: readonly SttModelFamilyMeta[] = [
+  {
+    id: 'auto',
+    label: 'Automático',
+    sidebarLabel: 'Oído: Automático',
+    badge: 'Auto',
+    description: 'Elige solo el mejor modelo para ES/JP según tu RAM y hardware.',
+    defaultQuality: 'auto',
+    tiers: [],
+  },
+  {
+    id: 'whisper',
+    label: 'Whisper',
+    sidebarLabel: 'Oído: Whisper',
+    badge: 'ES + JP',
+    description: 'Clásico versátil en español y japonés.',
+    defaultQuality: 'turbo',
+    tiers: [
+      {
+        id: 'fast',
+        label: 'Rápido',
+        quality: 'fast',
+        detail: 'Whisper Base · ~145 MB (más ligero)',
+      },
+      {
+        id: 'medium',
+        label: 'Medio',
+        quality: 'medium',
+        detail: 'Whisper Small · ~480 MB (equilibrado)',
+      },
+      {
+        id: 'high',
+        label: 'Alto',
+        quality: 'turbo',
+        detail: 'Whisper Large v3 Turbo · ~464 MB MLX / 850 MB CPU',
+      },
+    ],
+  },
+  {
+    id: 'cohere',
+    label: 'Cohere Transcribe 2',
+    sidebarLabel: 'Oído: Cohere 2',
+    badge: 'JA + ES',
+    description: 'Mínimas alucinaciones en silencio; excelente en JA y ES.',
+    defaultQuality: 'cohere_nano',
+    tiers: [
+      {
+        id: 'fast',
+        label: 'Rápido',
+        quality: 'cohere_nano',
+        detail: 'Nano 450M · ~540 MB (ideal en 8 GB RAM)',
+      },
+      {
+        id: 'high',
+        label: 'Alto',
+        quality: 'cohere',
+        detail: '2B · ~2.4 GB (máxima precisión)',
+      },
+    ],
+  },
+  {
+    id: 'qwen3',
+    label: 'Qwen3-ASR',
+    sidebarLabel: 'Oído: Qwen3-ASR',
+    badge: 'JA + ES',
+    description: 'Sólido en japonés y audio sucio/anime.',
+    defaultQuality: 'qwen3_asr',
+    tiers: [
+      {
+        id: 'fast',
+        label: 'Rápido',
+        quality: 'qwen3_asr',
+        detail: '0.6B · ~960 MB (ideal en 8 GB RAM)',
+      },
+      {
+        id: 'high',
+        label: 'Alto',
+        quality: 'qwen3_asr_large',
+        detail: '1.7B 4-bit · ~1.5 GB',
+      },
+    ],
+  },
+  {
+    id: 'anime_whisper',
+    label: 'Anime-Whisper',
+    sidebarLabel: 'Oído: Anime-Whisper',
+    badge: 'JP anime',
+    description: 'Especialista en diálogos rápidos de anime y juegos (+ auxiliar ES).',
+    defaultQuality: 'anime_whisper',
+    tiers: [],
+  },
+  {
+    id: 'kotoba',
+    label: 'Kotoba v2.0',
+    sidebarLabel: 'Oído: Kotoba v2.0',
+    badge: 'JP real',
+    description: 'Especialista en japonés real hablado (+ auxiliar ES).',
+    defaultQuality: 'kotoba',
+    tiers: [],
+  },
+  {
+    id: 'parakeet',
+    label: 'Parakeet TDT',
+    sidebarLabel: 'Oído: Parakeet TDT',
+    badge: 'Solo ES',
+    description: 'Español ultrarrápido en CPU ONNX (~630 MB) + auxiliar JP.',
+    defaultQuality: 'parakeet_es',
+    tiers: [],
+  },
+  {
+    id: 'voxtral',
+    label: 'Voxtral 4B Realtime',
+    sidebarLabel: 'Oído: Voxtral 4B',
+    badge: '~3 GB',
+    description: 'Streaming JA + ES en 4-bit (~3 GB RAM, pesado en 8 GB).',
+    defaultQuality: 'voxtral',
+    tiers: [],
+  },
+] as const;
+
+const STT_FAMILY_MAP = new Map<SttModelFamilyId, SttModelFamilyMeta>(
+  STT_MODEL_FAMILIES.map((f) => [f.id, f]),
+);
+
+const QUALITY_TO_FAMILY_ID: Record<AiSttQuality, SttModelFamilyId> = {
+  auto: 'auto',
+  fast: 'whisper',
+  medium: 'whisper',
+  turbo: 'whisper',
+  deep: 'whisper',
+  cohere_nano: 'cohere',
+  cohere: 'cohere',
+  qwen3_asr: 'qwen3',
+  qwen3_asr_large: 'qwen3',
+  anime_whisper: 'anime_whisper',
+  kotoba: 'kotoba',
+  parakeet_es: 'parakeet',
+  voxtral: 'voxtral',
+};
+
+export function getSttFamilyById(familyId: SttModelFamilyId): SttModelFamilyMeta {
+  return STT_FAMILY_MAP.get(familyId) ?? STT_MODEL_FAMILIES[0];
+}
+
+export function getSttFamilyForQuality(quality: AiSttQuality): SttModelFamilyMeta {
+  return getSttFamilyById(QUALITY_TO_FAMILY_ID[quality] ?? 'auto');
+}
+
+export function getActiveSttTier(quality: AiSttQuality): SttModelTier | null {
+  const family = getSttFamilyForQuality(quality);
+  if (family.tiers.length === 0) return null;
+  const lookup = quality === 'deep' ? 'turbo' : quality;
+  return family.tiers.find((t) => t.quality === lookup) ?? null;
+}
+
+export function resolveQualityForFamilyChange(
+  familyId: SttModelFamilyId,
+  currentQuality: AiSttQuality,
+): AiSttQuality {
+  if (QUALITY_TO_FAMILY_ID[currentQuality] === familyId) {
+    return currentQuality;
+  }
+  return getSttFamilyById(familyId).defaultQuality;
+}

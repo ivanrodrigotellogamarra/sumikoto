@@ -842,6 +842,34 @@
   min-width: 215px;
 }
 
+.ai-side-script-seg.is-two-cols {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.ai-stt-controls-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 225px;
+  flex-shrink: 0;
+}
+
+.ai-popover-stt-tier-wrap {
+  padding: 4px 4px 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ai-popover-stt-tier-label {
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.72;
+  padding: 0 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 .ai-side-action-btn {
   display: flex;
   align-items: center;

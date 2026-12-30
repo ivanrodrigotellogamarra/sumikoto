@@ -4,12 +4,16 @@ import {
   AI_PROVIDER_PRESETS,
   GEMINI_TTS_VOICES,
   OPENAI_TTS_VOICES,
-  STT_MODEL_CATALOG,
+  STT_MODEL_FAMILIES,
   detectProviderFromApiKey,
+  getActiveSttTier,
+  getSttFamilyForQuality,
+  resolveQualityForFamilyChange,
   type LocalAiDiscovery,
+  type SttModelFamilyId,
 } from '../../core/aiProviders';
 import { soundEngine } from '../../core/audio';
-import type { AiConfig, AiProviderId, AiSttQuality, AiVoiceProvider } from '../../types/app';
+import type { AiConfig, AiProviderId, AiVoiceProvider } from '../../types/app';
 import { IconClose, IconEye, IconRefresh, IconVolumeOn } from './AiIcons';
 import {
   buildLocalBaseUrl,
@@ -72,6 +76,9 @@ export const AiSetupWizard: React.FC<AiSetupWizardProps> = ({
   onTestConnection,
   onSaveConfig,
 }) => {
+  const activeSttFamily = getSttFamilyForQuality(draftConfig.sttQuality);
+  const activeSttTier = getActiveSttTier(draftConfig.sttQuality);
+
   return (
     <div
       className="draw-studio-overlay ai-config-overlay"
@@ -534,23 +541,56 @@ export const AiSetupWizard: React.FC<AiSetupWizardProps> = ({
           <div className="ai-ns-row">
             <div className="ai-ns-info">
               <strong>Precisión del oído (STT local ES/JP)</strong>
-              <span>Elige Automático o cualquier modelo local para subtítulos y voz.</span>
+              <span>{activeSttTier ? activeSttTier.detail : activeSttFamily.description}</span>
             </div>
-            <SumiSelect
-              className="ai-field-select ai-stt-select"
-              ariaLabel="Precisión del oído (STT local ES/JP)"
-              value={draftConfig.sttQuality}
-              options={STT_MODEL_CATALOG.map((m) => ({
-                value: m.id,
-                label: m.setupLabel,
-              }))}
-              onChange={(val) =>
-                onDraftConfigChange((prev) => ({
-                  ...prev,
-                  sttQuality: val as AiSttQuality,
-                }))
-              }
-            />
+            <div className="ai-stt-controls-col">
+              <SumiSelect
+                className="ai-field-select ai-stt-select"
+                ariaLabel="Modelo de oído (STT local ES/JP)"
+                value={activeSttFamily.id}
+                options={STT_MODEL_FAMILIES.map((f) => ({
+                  value: f.id,
+                  label: f.label,
+                  badge: f.badge,
+                }))}
+                onChange={(val) =>
+                  onDraftConfigChange((prev) => ({
+                    ...prev,
+                    sttQuality: resolveQualityForFamilyChange(
+                      val as SttModelFamilyId,
+                      prev.sttQuality,
+                    ),
+                  }))
+                }
+              />
+              {activeSttFamily.tiers.length > 0 ? (
+                <div
+                  className={`ai-side-script-seg ai-side-stt-tier-seg ${
+                    activeSttFamily.tiers.length === 2 ? 'is-two-cols' : ''
+                  }`}
+                  role="group"
+                  aria-label={`Nivel de ${activeSttFamily.label}`}
+                >
+                  {activeSttFamily.tiers.map((tier) => (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      className={`ai-seg-btn ${activeSttTier?.id === tier.id ? 'is-active' : ''}`}
+                      title={tier.detail}
+                      onClick={() => {
+                        soundEngine.playHover();
+                        onDraftConfigChange((prev) => ({
+                          ...prev,
+                          sttQuality: tier.quality,
+                        }));
+                      }}
+                    >
+                      {tier.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </div>
 
           <div className="ai-ns-row">

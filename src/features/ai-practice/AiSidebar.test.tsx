@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { soundEngine } from '../../core/audio';
@@ -117,5 +117,39 @@ describe('AiSidebar', () => {
 
     await user.click(screen.getByRole('button', { name: 'Eliminar sesión' }));
     expect(props.onDeleteSession).toHaveBeenCalledWith('s1');
+  });
+
+  it('shows Whisper tier buttons and hides them for single-variant Auto mode', async () => {
+    const user = userEvent.setup();
+    const whisperProps = makeProps({
+      aiConfig: {
+        ...DEFAULT_AI_CONFIG,
+        sttQuality: 'medium',
+      },
+    });
+    const { rerender } = render(<AiSidebar {...whisperProps} />);
+
+    const tierGroup = screen.getByRole('group', { name: /Nivel de Whisper/i });
+    expect(within(tierGroup).getByRole('button', { name: 'Rápido' })).toBeInTheDocument();
+    expect(within(tierGroup).getByRole('button', { name: 'Medio' })).toBeInTheDocument();
+    expect(within(tierGroup).getByRole('button', { name: 'Alto' })).toBeInTheDocument();
+
+    await user.click(within(tierGroup).getByRole('button', { name: 'Alto' }));
+    expect(whisperProps.onUpdateAiPrefs).toHaveBeenCalledWith({ sttQuality: 'turbo' });
+
+    await user.click(within(tierGroup).getByRole('button', { name: 'Rápido' }));
+    expect(whisperProps.onUpdateAiPrefs).toHaveBeenCalledWith({ sttQuality: 'fast' });
+
+    rerender(
+      <AiSidebar
+        {...makeProps({
+          aiConfig: {
+            ...DEFAULT_AI_CONFIG,
+            sttQuality: 'auto',
+          },
+        })}
+      />,
+    );
+    expect(screen.queryByRole('group', { name: /Nivel de Whisper/i })).not.toBeInTheDocument();
   });
 });

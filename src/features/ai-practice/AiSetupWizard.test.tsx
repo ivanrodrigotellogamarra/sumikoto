@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { soundEngine } from '../../core/audio';
@@ -94,5 +94,29 @@ describe('AiSetupWizard', () => {
     expect(screen.getByDisplayValue('11434')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Buscar Ollama/ }));
     expect(props.onScanLocal).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders Whisper tier buttons in setup wizard and updates draftConfig', async () => {
+    const user = userEvent.setup();
+    const onDraftConfigChange = vi.fn();
+    render(
+      <AiSetupWizard
+        {...makeProps({
+          draftConfig: {
+            ...DEFAULT_AI_CONFIG,
+            sttQuality: 'medium',
+          },
+          onDraftConfigChange,
+        })}
+      />,
+    );
+
+    const tierGroup = screen.getByRole('group', { name: /Nivel de Whisper/i });
+    await user.click(within(tierGroup).getByRole('button', { name: 'Alto' }));
+    expect(onDraftConfigChange).toHaveBeenCalledTimes(1);
+    const updater = onDraftConfigChange.mock.calls[0][0] as (
+      prev: typeof DEFAULT_AI_CONFIG,
+    ) => typeof DEFAULT_AI_CONFIG;
+    expect(updater({ ...DEFAULT_AI_CONFIG, sttQuality: 'medium' }).sttQuality).toBe('turbo');
   });
 });

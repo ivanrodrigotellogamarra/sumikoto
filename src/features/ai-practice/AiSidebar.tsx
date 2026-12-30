@@ -1,10 +1,14 @@
 import React from 'react';
 import { SumiSelect } from '../../components/SumiSelect';
 import {
-  STT_MODEL_CATALOG,
+  STT_MODEL_FAMILIES,
   formatDurationSec,
   formatTokenCount,
   formatUsdCost,
+  getActiveSttTier,
+  getSttFamilyForQuality,
+  resolveQualityForFamilyChange,
+  type SttModelFamilyId,
 } from '../../core/aiProviders';
 import { soundEngine } from '../../core/audio';
 import { formatWordTargetBadge } from '../../core/longResponse';
@@ -14,7 +18,6 @@ import type {
   AiConfig,
   AiLanguageMode,
   AiModelQuotaInfo,
-  AiSttQuality,
   AiThinkingLevel,
   AppOptions,
   CustomDeck,
@@ -89,6 +92,9 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
   onOpenSession,
   onDeleteSession,
 }) => {
+  const activeSttFamily = getSttFamilyForQuality(aiConfig.sttQuality);
+  const activeSttTier = getActiveSttTier(aiConfig.sttQuality);
+
   return (
     <aside className="ai-sidebar" aria-label="Navegación de práctica IA">
       <div className="ai-sidebar-head">
@@ -347,18 +353,48 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
           <div className="ai-side-advanced-body">
             <SumiSelect
               className="ai-side-select"
-              value={aiConfig.sttQuality}
+              value={activeSttFamily.id}
               ariaLabel="Modelo de voz (STT local)"
               title="Elegir modelo local de voz para subtítulos JP y micrófono ES/JP"
-              options={STT_MODEL_CATALOG.map((m) => ({
-                value: m.id,
-                label: m.sidebarLabel,
+              options={STT_MODEL_FAMILIES.map((f) => ({
+                value: f.id,
+                label: f.sidebarLabel,
+                badge: f.badge,
               }))}
               onChange={(val) => {
                 soundEngine.playHover();
-                onUpdateAiPrefs({ sttQuality: val as AiSttQuality });
+                onUpdateAiPrefs({
+                  sttQuality: resolveQualityForFamilyChange(
+                    val as SttModelFamilyId,
+                    aiConfig.sttQuality,
+                  ),
+                });
               }}
             />
+            {activeSttFamily.tiers.length > 0 ? (
+              <div
+                className={`ai-side-script-seg ai-side-stt-tier-seg ${
+                  activeSttFamily.tiers.length === 2 ? 'is-two-cols' : ''
+                }`}
+                role="group"
+                aria-label={`Nivel de ${activeSttFamily.label}`}
+              >
+                {activeSttFamily.tiers.map((tier) => (
+                  <button
+                    key={tier.id}
+                    type="button"
+                    className={`ai-seg-btn ${activeSttTier?.id === tier.id ? 'is-active' : ''}`}
+                    title={tier.detail}
+                    onClick={() => {
+                      soundEngine.playHover();
+                      onUpdateAiPrefs({ sttQuality: tier.quality });
+                    }}
+                  >
+                    {tier.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             {sttLoadingLabel ? <div className="ai-side-stt-status">{sttLoadingLabel}</div> : null}
 
             {onUpdateOptions ? (

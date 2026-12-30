@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   STT_MODEL_CATALOG,
+  STT_MODEL_FAMILIES,
   STT_QUALITY_IDS,
   formatSttEngineBadge,
+  getActiveSttTier,
+  getSttFamilyForQuality,
   getSttModelMeta,
   isAiSttQuality,
+  resolveQualityForFamilyChange,
 } from './sttCatalog';
 
 describe('sttCatalog', () => {
@@ -21,6 +25,39 @@ describe('sttCatalog', () => {
       expect(meta.sidebarLabel.length).toBeGreaterThan(0);
       expect(meta.setupLabel.length).toBeGreaterThan(0);
     }
+  });
+
+  it('groups models into 8 families with expected tiers and preserves active tier on same family', () => {
+    expect(STT_MODEL_FAMILIES).toHaveLength(8);
+    expect(STT_MODEL_FAMILIES[0].id).toBe('auto');
+
+    for (const id of STT_QUALITY_IDS) {
+      const fam = getSttFamilyForQuality(id);
+      expect(fam).toBeDefined();
+    }
+
+    const whisper = STT_MODEL_FAMILIES.find((f) => f.id === 'whisper')!;
+    expect(whisper.tiers.map((t) => [t.label, t.quality])).toEqual([
+      ['Rápido', 'fast'],
+      ['Medio', 'medium'],
+      ['Alto', 'turbo'],
+    ]);
+    expect(getActiveSttTier('deep')?.id).toBe('high');
+
+    const cohere = STT_MODEL_FAMILIES.find((f) => f.id === 'cohere')!;
+    expect(cohere.tiers.map((t) => t.quality)).toEqual(['cohere_nano', 'cohere']);
+
+    const qwen3 = STT_MODEL_FAMILIES.find((f) => f.id === 'qwen3')!;
+    expect(qwen3.tiers.map((t) => t.quality)).toEqual(['qwen3_asr', 'qwen3_asr_large']);
+
+    for (const singleId of ['auto', 'anime_whisper', 'kotoba', 'parakeet', 'voxtral'] as const) {
+      expect(STT_MODEL_FAMILIES.find((f) => f.id === singleId)!.tiers).toEqual([]);
+      expect(getActiveSttTier(singleId === 'parakeet' ? 'parakeet_es' : singleId)).toBeNull();
+    }
+
+    expect(resolveQualityForFamilyChange('whisper', 'fast')).toBe('fast');
+    expect(resolveQualityForFamilyChange('cohere', 'fast')).toBe('cohere_nano');
+    expect(resolveQualityForFamilyChange('whisper', 'cohere')).toBe('turbo');
   });
 
   it('rejects invalid quality values and formats engine badges cleanly', () => {

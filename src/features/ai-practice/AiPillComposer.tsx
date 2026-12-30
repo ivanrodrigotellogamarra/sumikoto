@@ -1,5 +1,11 @@
 import React from 'react';
-import { AI_PROVIDER_PRESETS, STT_MODEL_CATALOG } from '../../core/aiProviders';
+import {
+  AI_PROVIDER_PRESETS,
+  STT_MODEL_FAMILIES,
+  getActiveSttTier,
+  getSttFamilyForQuality,
+  resolveQualityForFamilyChange,
+} from '../../core/aiProviders';
 import { soundEngine } from '../../core/audio';
 import type { AiConfig, AiLanguageMode, AiSttQuality, AiThinkingLevel } from '../../types/app';
 import { IconCallWaves, IconGear, IconMic, IconStop, IconThinking } from './AiIcons';
@@ -227,7 +233,11 @@ export const AiPillComposer: React.FC<AiPillComposerProps> = ({
   onToggleAutoTeachUnknown,
   onToggleChatMic,
   onOpenLiveCall,
-}) => (
+}) => {
+  const activeSttFamily = getSttFamilyForQuality(aiConfig.sttQuality);
+  const activeSttTier = getActiveSttTier(aiConfig.sttQuality);
+
+  return (
   <form
     className={`ai-pill-composer ${isDocked ? 'is-docked' : 'is-hero'} ${chatRecording || chatTranscribing ? 'is-dictating' : ''}`}
     onSubmit={(e) => {
@@ -363,21 +373,54 @@ export const AiPillComposer: React.FC<AiPillComposerProps> = ({
 
                 <div className="ai-popover-sep" />
 
-                {STT_MODEL_CATALOG.map((m) => (
+                {STT_MODEL_FAMILIES.map((f) => (
                   <button
-                    key={m.id}
+                    key={f.id}
                     type="button"
                     role="menuitem"
                     className="ai-popover-item"
                     onClick={() => {
                       soundEngine.playHover();
-                      onSelectSttQuality(m.id);
+                      onSelectSttQuality(
+                        resolveQualityForFamilyChange(f.id, aiConfig.sttQuality),
+                      );
                     }}
                   >
-                    <span className="ai-pop-check">{aiConfig.sttQuality === m.id ? '✓' : ''}</span>
-                    <span>{m.sidebarLabel}</span>
+                    <span className="ai-pop-check">
+                      {activeSttFamily.id === f.id ? '✓' : ''}
+                    </span>
+                    <span>{f.sidebarLabel}</span>
                   </button>
                 ))}
+                {activeSttFamily.tiers.length > 0 ? (
+                  <div className="ai-popover-stt-tier-wrap">
+                    <span className="ai-popover-stt-tier-label">
+                      Nivel · {activeSttFamily.label}
+                    </span>
+                    <div
+                      className={`ai-side-script-seg ai-side-stt-tier-seg ${
+                        activeSttFamily.tiers.length === 2 ? 'is-two-cols' : ''
+                      }`}
+                      role="group"
+                      aria-label={`Nivel de ${activeSttFamily.label}`}
+                    >
+                      {activeSttFamily.tiers.map((tier) => (
+                        <button
+                          key={tier.id}
+                          type="button"
+                          className={`ai-seg-btn ${activeSttTier?.id === tier.id ? 'is-active' : ''}`}
+                          title={tier.detail}
+                          onClick={() => {
+                            soundEngine.playHover();
+                            onSelectSttQuality(tier.quality);
+                          }}
+                        >
+                          {tier.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
 
                 <div className="ai-popover-sep" />
 
@@ -471,4 +514,5 @@ export const AiPillComposer: React.FC<AiPillComposerProps> = ({
       </button>
     ) : null}
   </form>
-);
+  );
+};

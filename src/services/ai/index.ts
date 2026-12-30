@@ -17,11 +17,20 @@ export {
 
 export {
   STT_MODEL_CATALOG,
+  STT_MODEL_FAMILIES,
   STT_QUALITY_IDS,
   formatSttEngineBadge,
+  getActiveSttTier,
+  getSttFamilyById,
+  getSttFamilyForQuality,
   getSttModelMeta,
   isAiSttQuality,
+  resolveQualityForFamilyChange,
+  type SttModelFamilyId,
+  type SttModelFamilyMeta,
   type SttModelMeta,
+  type SttModelTier,
+  type SttTierId,
 } from './sttCatalog';
 
 export {
