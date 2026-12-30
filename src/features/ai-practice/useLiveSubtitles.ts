@@ -687,7 +687,7 @@ export function useLiveSubtitles({
               if (res.reason === 'stt_timeout') {
                 setScreenSubListeningLive(false);
                 showScreenNotice(
-                  'Whisper va lento con este modelo · cambia Oído a «Med (small)» en Ajustes y uso para subtítulos fluidos.',
+                  'El modelo de voz va lento · cambia Oído a «Automático» o «Whisper · Medio» en Ajustes y uso.',
                 );
                 continue;
               }
@@ -754,7 +754,7 @@ export function useLiveSubtitles({
             if (Date.now() - captureStartedAt >= 6000 && maxObservedRms < 0.00005) {
               silenceNoticeShown = true;
               showScreenNotice(
-                'No llega audio del sistema · reproduce un video con sonido o revisa Grabación de pantalla/audio en macOS.',
+                'No llega audio del sistema · reproduce un video con sonido o revisa los permisos de audio/pantalla del sistema.',
               );
             }
           }

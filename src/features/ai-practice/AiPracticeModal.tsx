@@ -923,7 +923,10 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
         const resolvedLabel = getSttModelMeta(resolvedId).shortLabel;
         const engineBadge = formatSttEngineBadge(res.engine);
         const suffix = engineBadge ? ` · ${engineBadge}` : '';
-        if (quality === 'auto') {
+        const fallbackNote = res.fallbackNote ?? res.fallback_note;
+        if (fallbackNote) {
+          setSttLoadingLabel(`${fallbackNote} → ${resolvedLabel}${suffix}`);
+        } else if (quality === 'auto') {
           setSttLoadingLabel(`Auto → ${resolvedLabel}${suffix}`);
         } else {
           setSttLoadingLabel(`Activo: ${resolvedLabel}${suffix}`);

@@ -118,6 +118,8 @@ export interface SumikotoDesktopAPI {
     engine?: string;
     autoSummary?: string;
     auto_summary?: string;
+    fallbackNote?: string;
+    fallback_note?: string;
     error?: string;
   }>;
   sttSetScreenContext?: (payload: {

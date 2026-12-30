@@ -740,6 +740,66 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         )
         self.assertEqual(pick_cpu, "medium")
 
+        # Windows/CPU runtime fallback honesty
+        self.assertEqual(
+            stt_worker.resolve_effective_quality("qwen3_asr", False, False),
+            ("turbo", "Solo Mac MLX"),
+        )
+        self.assertEqual(
+            stt_worker.resolve_effective_quality("cohere", False, False),
+            ("deep", "Solo Mac MLX"),
+        )
+        self.assertEqual(
+            stt_worker.resolve_effective_quality("voxtral", False, False),
+            ("turbo", "Solo Mac MLX"),
+        )
+        self.assertEqual(
+            stt_worker.resolve_effective_quality("parakeet_es", False, False),
+            ("medium", "Requiere onnx-asr"),
+        )
+        self.assertEqual(
+            stt_worker.resolve_effective_quality("parakeet_es", False, True),
+            ("parakeet_es", ""),
+        )
+        self.assertEqual(
+            stt_worker.resolve_effective_quality("anime_whisper", False, False),
+            ("anime_whisper", ""),
+        )
+        self.assertEqual(
+            stt_worker.resolve_effective_quality("kotoba", False, False),
+            ("kotoba", ""),
+        )
+        self.assertEqual(
+            stt_worker.resolve_effective_quality("qwen3_asr", True, False),
+            ("qwen3_asr", ""),
+        )
+
+        # Offline Windows portable build with bundled base/model.bin and empty HF_HOME
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_dir = Path(tmpdir) / "models" / "base"
+            base_dir.mkdir(parents=True)
+            (base_dir / "model.bin").write_bytes(b"ok")
+            empty_hf = Path(tmpdir) / "hf_empty"
+            empty_hf.mkdir()
+            with patch.dict(
+                os.environ,
+                {
+                    "SUMIKOTO_WHISPER_MODELS_DIR": str(Path(tmpdir) / "models"),
+                    "HF_HOME": str(empty_hf),
+                },
+            ):
+                cached_win = stt_worker.detect_cached_qualities()
+                self.assertIn("fast", cached_win)
+                pick_win_offline, _r = stt_worker.resolve_auto_quality(
+                    hint_lang="mixed",
+                    has_mlx=False,
+                    has_mlx_audio_rt=False,
+                    has_onnx_asr_rt=False,
+                    ram_gb=16.0,
+                    cached_qualities=cached_win,
+                )
+                self.assertEqual(pick_win_offline, "fast")
+
         # normalize_model_lang
         self.assertEqual(stt_worker.normalize_model_lang("Japanese", ""), "ja")
         self.assertEqual(stt_worker.normalize_model_lang("Spanish", ""), "es")

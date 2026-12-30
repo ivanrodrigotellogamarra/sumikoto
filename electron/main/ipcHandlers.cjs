@@ -307,6 +307,7 @@ function registerIpcHandlers({
         ...res,
         ...(res.resolved_quality ? { resolvedQuality: res.resolved_quality } : {}),
         ...(res.auto_summary ? { autoSummary: res.auto_summary } : {}),
+        ...(res.fallback_note ? { fallbackNote: res.fallback_note } : {}),
       };
     }
     return res;

@@ -125,6 +125,8 @@ export interface SttPort {
     engine?: string;
     autoSummary?: string;
     auto_summary?: string;
+    fallbackNote?: string;
+    fallback_note?: string;
     error?: string;
   }>;
   setScreenContext(payload: {

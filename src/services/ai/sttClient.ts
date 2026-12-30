@@ -216,6 +216,8 @@ export interface SttSetConfigResult {
   engine?: string;
   autoSummary?: string;
   auto_summary?: string;
+  fallbackNote?: string;
+  fallback_note?: string;
   error?: string;
 }
 
@@ -223,10 +225,12 @@ function normalizeSttConfigResult(raw: SttSetConfigResult | null): SttSetConfigR
   if (!raw) return null;
   const resolvedQuality = raw.resolvedQuality ?? raw.resolved_quality;
   const autoSummary = raw.autoSummary ?? raw.auto_summary;
+  const fallbackNote = raw.fallbackNote ?? raw.fallback_note;
   return {
     ...raw,
     ...(resolvedQuality ? { resolvedQuality } : {}),
     ...(autoSummary ? { autoSummary } : {}),
+    ...(fallbackNote ? { fallbackNote } : {}),
   };
 }
 

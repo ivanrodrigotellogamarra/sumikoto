@@ -190,9 +190,30 @@ def has_onnx_asr() -> bool:
 
 
 def get_system_ram_gb() -> float:
-    """Obtiene la RAM física total en GB de forma segura en macOS/Linux (fallback 8.0 GB)."""
+    """Obtiene la RAM física total en GB de forma segura en Windows/macOS/Linux (fallback 8.0 GB)."""
     try:
-        if hasattr(os, "sysconf"):
+        if sys.platform == "win32":
+            import ctypes
+
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                if stat.ullTotalPhys > 0:
+                    return round(float(stat.ullTotalPhys) / float(1024 ** 3), 2)
+        elif hasattr(os, "sysconf"):
             pages = os.sysconf("SC_PHYS_PAGES")
             page_size = os.sysconf("SC_PAGE_SIZE")
             if pages > 0 and page_size > 0:
@@ -246,12 +267,28 @@ def detect_cached_qualities() -> set:
         if _hf_repo_cached(spec["repo"]):
             cached.add(q)
     for q, model_name in QUALITY_TO_MODEL.items():
-        if "/" in model_name and _hf_repo_cached(model_name):
+        if resolve_bundled_model_dir(model_name):
+            cached.add(q)
+        elif "/" in model_name and _hf_repo_cached(model_name):
             cached.add(q)
         elif "/" not in model_name:
             if _hf_repo_cached(f"Systran/faster-whisper-{model_name}"):
                 cached.add(q)
     return cached
+
+
+def resolve_effective_quality(
+    quality: str,
+    has_mlx_audio_rt: bool = False,
+    has_onnx_asr_rt: bool = False,
+):
+    """Mapea modelos exclusivos de MLX/ONNX a su fallback real en Windows/CPU sin engañar a la UI."""
+    if quality in MLX_AUDIO_QUALITY_TO_SPEC and not has_mlx_audio_rt:
+        fallback_q = "deep" if quality in ("cohere", "qwen3_asr_large") else "turbo"
+        return fallback_q, "Solo Mac MLX"
+    if quality == "parakeet_es" and not has_onnx_asr_rt and not has_mlx_audio_rt:
+        return "medium", "Requiere onnx-asr"
+    return quality, ""
 
 
 def resolve_auto_quality(
@@ -286,6 +323,7 @@ def resolve_auto_quality(
             "cohere_nano",
             "turbo",
             "medium",
+            "fast",
         ]
         default_pick = "kotoba" if has_mlx else ("anime_whisper" if "anime_whisper" in cached else "medium")
     elif mode == "es_only":
@@ -297,6 +335,7 @@ def resolve_auto_quality(
             "turbo",
             "qwen3_asr",
             "medium",
+            "fast",
         ]
         if has_onnx_asr_rt:
             default_pick = "parakeet_es"
@@ -315,6 +354,7 @@ def resolve_auto_quality(
             "kotoba",
             "turbo",
             "medium",
+            "fast",
         ]
         if has_mlx_audio_rt:
             default_pick = "cohere_nano"
@@ -2236,7 +2276,8 @@ def load_whisper_model(
 
     def _tag_fw(wm):
         wm.japanese_only = is_ja_only
-        wm.spanish_only = is_es_only
+        # faster-whisper siempre es multilingüe ES+JP: nunca marcar spanish_only para no cargar auxiliar JP redundante
+        wm.spanish_only = False
         wm.native_auto_lang = False
         wm.engine_name = "faster-whisper"
         return wm
@@ -2326,6 +2367,12 @@ def boot_models():
             return wm, fw_vad, vad_model, quality, model_name, auto_reason
         except Exception:
             continue
+    if resolve_bundled_model_dir("base"):
+        try:
+            wm = load_whisper_model("base", allow_download=False, quality="fast", prefer_mlx=False)
+            return wm, fw_vad, vad_model, "fast", "base", "Auto → Whisper Base (integrado)"
+        except Exception:
+            pass
     wm = load_whisper_model("small", allow_download=True, quality="medium", prefer_mlx=True)
     return wm, fw_vad, vad_model, "medium", "small", "Auto → Whisper Small"
 
@@ -2503,6 +2550,7 @@ def main():
         "quality": "auto",
         "resolved_quality": active_quality,
         "auto_summary": auto_summary,
+        "fallback_note": "",
         "model": active_model,
         "engine": active_engine,
         "hint_lang": "mixed",
@@ -2571,8 +2619,13 @@ def main():
                     ram_gb=get_system_ram_gb(),
                     cached_qualities=detect_cached_qualities(),
                 )
+                fallback_note = ""
             else:
-                target_quality = config["quality"]
+                target_quality, fallback_note = resolve_effective_quality(
+                    config["quality"],
+                    has_mlx_audio_rt=has_mlx_audio(),
+                    has_onnx_asr_rt=has_onnx_asr(),
+                )
                 target_summary = QUALITY_DISPLAY_LABELS.get(target_quality, target_quality)
 
             if target_quality in QUALITY_TO_MODEL and target_quality != config["resolved_quality"]:
@@ -2594,6 +2647,7 @@ def main():
                     wm = new_wm
                     config["resolved_quality"] = target_quality
                     config["auto_summary"] = target_summary
+                    config["fallback_note"] = fallback_note
                     config["engine"] = str(getattr(wm, "engine_name", "faster-whisper"))
                     config["model"] = _model_id_for_loaded(target_quality, config["engine"])
                     _apply_session_intervals(sessions, target_quality, config["engine"])
@@ -2619,6 +2673,7 @@ def main():
                         "quality": config["quality"],
                         "resolved_quality": config["resolved_quality"],
                         "auto_summary": config["auto_summary"],
+                        "fallback_note": config["fallback_note"],
                         "model": config["model"],
                         "engine": config["engine"],
                         "error": str(exc),
@@ -2626,6 +2681,7 @@ def main():
                     continue
             else:
                 config["auto_summary"] = target_summary
+                config["fallback_note"] = fallback_note
 
             emit({
                 "id": req_id,
@@ -2633,6 +2689,7 @@ def main():
                 "quality": config["quality"],
                 "resolved_quality": config["resolved_quality"],
                 "auto_summary": config["auto_summary"],
+                "fallback_note": config["fallback_note"],
                 "model": config["model"],
                 "engine": config["engine"],
                 "deck_words_count": len(config["deck_words_ja"]),
