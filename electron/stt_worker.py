@@ -31,6 +31,7 @@ import platform
 import re
 import sys
 import tempfile
+import threading
 import time
 import wave
 
@@ -135,6 +136,7 @@ QUALITY_DISPLAY_LABELS = {
 _MLX_AVAILABLE_CACHE = None
 _MLX_AUDIO_AVAILABLE_CACHE = None
 _ONNX_ASR_AVAILABLE_CACHE = None
+_TRANSFORMERS_ASR_AVAILABLE_CACHE = None
 
 
 def _is_apple_silicon() -> bool:
@@ -187,6 +189,21 @@ def has_onnx_asr() -> bool:
     except Exception:
         _ONNX_ASR_AVAILABLE_CACHE = False
     return _ONNX_ASR_AVAILABLE_CACHE
+
+
+def has_transformers_asr() -> bool:
+    """Devuelve True cuando transformers + torch están disponibles para ASR genérico."""
+    global _TRANSFORMERS_ASR_AVAILABLE_CACHE
+    if _TRANSFORMERS_ASR_AVAILABLE_CACHE is not None:
+        return _TRANSFORMERS_ASR_AVAILABLE_CACHE
+    try:
+        import torch  # noqa: F401
+        import transformers  # noqa: F401
+
+        _TRANSFORMERS_ASR_AVAILABLE_CACHE = True
+    except Exception:
+        _TRANSFORMERS_ASR_AVAILABLE_CACHE = False
+    return _TRANSFORMERS_ASR_AVAILABLE_CACHE
 
 
 def get_system_ram_gb() -> float:
@@ -281,10 +298,15 @@ def resolve_effective_quality(
     quality: str,
     has_mlx_audio_rt: bool = False,
     has_onnx_asr_rt: bool = False,
+    has_mlx: bool = False,
 ):
     """Mapea modelos exclusivos de MLX/ONNX a su fallback real en Windows/CPU sin engañar a la UI."""
     if quality in MLX_AUDIO_QUALITY_TO_SPEC and not has_mlx_audio_rt:
-        fallback_q = "deep" if quality in ("cohere", "qwen3_asr_large") else "turbo"
+        if has_mlx:
+            fallback_q = "deep" if quality in ("cohere", "qwen3_asr_large") else "turbo"
+        else:
+            # En Windows/Linux CPU, large-v3-turbo es ~5.6× más lento que tiempo real; usar small (medium)
+            fallback_q = "medium"
         return fallback_q, "Solo Mac MLX"
     if quality == "parakeet_es" and not has_onnx_asr_rt and not has_mlx_audio_rt:
         return "medium", "Requiere onnx-asr"
@@ -310,6 +332,9 @@ def resolve_auto_quality(
         if q in MLX_AUDIO_QUALITY_TO_SPEC and not has_mlx_audio_rt:
             return False
         if q in ONNX_ASR_QUALITY_TO_SPEC and not has_onnx_asr_rt:
+            return False
+        # En CPU (Windows/Linux sin MLX), evitar turbo/deep en auto para mantener tiempo real
+        if not has_mlx and q in ("turbo", "deep"):
             return False
         return True
 
@@ -527,6 +552,94 @@ class MlxWhisperAdapter:
         return iter(segs), {"language": language, "engine": self.engine_name}
 
 
+def _detect_ct2_device_and_compute():
+    """Auto-detecta CUDA para CTranslate2 (NVIDIA en Windows/Linux) con fallback seguro a CPU int8."""
+    try:
+        import ctranslate2
+
+        if ctranslate2.get_cuda_device_count() > 0:
+            return "cuda", "float16"
+    except Exception:
+        pass
+    return "cpu", "int8"
+
+
+def _get_onnx_preferred_providers(rt_module):
+    """Ordena proveedores GPU disponibles en ONNX Runtime antes de CPUExecutionProvider."""
+    preferred = [
+        "CUDAExecutionProvider",
+        "DmlExecutionProvider",
+        "CoreMLExecutionProvider",
+        "CPUExecutionProvider",
+    ]
+    try:
+        avail = list(rt_module.get_available_providers() or [])
+    except Exception:
+        return None
+    picked = [p for p in preferred if p in avail]
+    return picked if picked else None
+
+
+def _detect_transformers_device():
+    """Auto-detecta CUDA o MPS para Transformers ASR con fallback a CPU."""
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            return 0
+        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            return "mps"
+    except Exception:
+        pass
+    return "cpu"
+
+
+def compute_max_new_tokens(audio_samples: int, is_peek: bool = False) -> int:
+    """Acota el máximo de tokens generados según duración real del audio (evita bucles lentos en todos los motores)."""
+    dur = max(0.0, float(audio_samples) / float(SAMPLE_RATE))
+    if is_peek:
+        return max(36, min(144, int(dur * 20.0) + 28))
+    return max(64, min(240, int(dur * 26.0) + 40))
+
+
+def trim_audio_silence(
+    audio_f32: np.ndarray,
+    sr: int = SAMPLE_RATE,
+    pad_ms: int = 120,
+    rms_thresh: float = 0.0025,
+) -> np.ndarray:
+    """Recorta silencio muerto inicial/final en ventanas de 20 ms conservando padding natural."""
+    arr = np.asarray(audio_f32, dtype=np.float32)
+    frame = max(1, int(sr * 0.02))
+    if arr.size < max(1600, frame * 2):
+        return arr
+
+    n_full = arr.size // frame
+    trimmed_view = arr[: n_full * frame].reshape(n_full, frame)
+    frame_rms = np.sqrt(np.mean(trimmed_view * trimmed_view, axis=1))
+    active = np.nonzero(frame_rms >= float(rms_thresh))[0]
+    has_tail = False
+    if n_full * frame < arr.size:
+        tail = arr[n_full * frame :]
+        if float(np.sqrt(np.mean(tail * tail))) >= float(rms_thresh):
+            has_tail = True
+
+    if active.size == 0 and not has_tail:
+        return arr
+
+    pad_samples = max(0, int(sr * (float(pad_ms) / 1000.0)))
+    first_idx = int(active[0]) if active.size > 0 else n_full
+    start = max(0, first_idx * frame - pad_samples)
+    if has_tail:
+        end = arr.size
+    else:
+        end = min(arr.size, (int(active[-1]) + 1) * frame + pad_samples)
+
+    if end - start < 1600:
+        return arr
+    return arr[start:end]
+
+
 class MlxAudioAsrAdapter:
     """Adaptador unificado para modelos STT de mlx-audio (Cohere 2, Qwen3-ASR, Voxtral, Parakeet)."""
 
@@ -582,7 +695,7 @@ class MlxAudioAsrAdapter:
         is_peek: bool = False,
     ):
         audio_arr = np.asarray(audio_f32, dtype=np.float32)
-        max_toks = 256 if is_peek else 512
+        max_toks = compute_max_new_tokens(audio_arr.size, is_peek=is_peek)
         with contextlib.redirect_stdout(sys.stderr):
             if self.family == "cohere_asr_v2":
                 lang_arg = language if language in ("ja", "es") else "auto"
@@ -617,7 +730,10 @@ class MlxAudioAsrAdapter:
             elif self.family == "parakeet":
                 out = self.model.generate(self._mx.array(audio_arr))
             else:
-                out = self.model.generate(audio_arr)
+                try:
+                    out = self.model.generate(audio_arr)
+                except TypeError:
+                    out = self.model.generate(self._mx.array(audio_arr))
 
         text = str(getattr(out, "text", out) or "").strip()
         raw_lang = getattr(out, "language", None)
@@ -672,11 +788,19 @@ class OnnxAsrAdapter:
                     raise FileNotFoundError(f"ONNX model not cached: {repo_id}")
             sess_opts = rt.SessionOptions()
             sess_opts.intra_op_num_threads = CPU_THREADS
-            self.model = onnx_asr.load_model(
-                model_name,
-                quantization=quantization,
-                sess_options=sess_opts,
-            )
+            providers = _get_onnx_preferred_providers(rt)
+            load_kwargs = {"quantization": quantization, "sess_options": sess_opts}
+            if providers:
+                try:
+                    self.model = onnx_asr.load_model(
+                        model_name,
+                        providers=providers,
+                        **load_kwargs,
+                    )
+                except TypeError:
+                    self.model = onnx_asr.load_model(model_name, **load_kwargs)
+            else:
+                self.model = onnx_asr.load_model(model_name, **load_kwargs)
 
     def detect_language(self, audio_f32: np.ndarray):
         return "es", 1.0, [("es", 1.0)]
@@ -708,6 +832,199 @@ class OnnxAsrAdapter:
             text = str(res or "").strip()
         segs = [SimpleSegment(text, 0.0, 0.0)] if text else []
         return iter(segs), {"language": "es", "engine": self.engine_name}
+
+
+class CustomOnnxAsrAdapter:
+    """Adaptador flexible para cualquier modelo ONNX compatible con onnx-asr (local o repo)."""
+
+    def __init__(
+        self,
+        model_ref: str,
+        is_local: bool = False,
+        spanish_only: bool = False,
+        japanese_only: bool = False,
+    ):
+        import onnx_asr
+        import onnxruntime as rt
+
+        self.model_ref = model_ref
+        self.engine_name = "onnx-asr"
+        self.spanish_only = bool(spanish_only)
+        self.japanese_only = bool(japanese_only)
+        self.native_auto_lang = not (self.spanish_only or self.japanese_only)
+
+        with contextlib.redirect_stdout(sys.stderr):
+            sess_opts = rt.SessionOptions()
+            sess_opts.intra_op_num_threads = CPU_THREADS
+            providers = _get_onnx_preferred_providers(rt)
+            if is_local:
+                try:
+                    if providers:
+                        self.model = onnx_asr.load_model(
+                            model_ref,
+                            path=model_ref,
+                            sess_options=sess_opts,
+                            providers=providers,
+                        )
+                    else:
+                        self.model = onnx_asr.load_model(
+                            model_ref,
+                            path=model_ref,
+                            sess_options=sess_opts,
+                        )
+                except TypeError:
+                    try:
+                        self.model = onnx_asr.load_model(
+                            model_ref,
+                            path=model_ref,
+                            sess_options=sess_opts,
+                        )
+                    except TypeError:
+                        self.model = onnx_asr.load_model(model_ref, sess_options=sess_opts)
+            else:
+                if providers:
+                    try:
+                        self.model = onnx_asr.load_model(
+                            model_ref,
+                            sess_options=sess_opts,
+                            providers=providers,
+                        )
+                    except TypeError:
+                        self.model = onnx_asr.load_model(model_ref, sess_options=sess_opts)
+                else:
+                    self.model = onnx_asr.load_model(model_ref, sess_options=sess_opts)
+
+    def detect_language(self, audio_f32: np.ndarray):
+        if self.japanese_only:
+            return "ja", 1.0, [("ja", 1.0)]
+        if self.spanish_only:
+            return "es", 1.0, [("es", 1.0)]
+        return "auto", 0.5, [("es", 0.5), ("ja", 0.5)]
+
+    def transcribe(
+        self,
+        audio_f32: np.ndarray,
+        language=None,
+        initial_prompt=None,
+        beam_size=None,
+        best_of=None,
+        temperature=0.0,
+        repetition_penalty=None,
+        no_repeat_ngram_size=None,
+        without_timestamps=True,
+        vad_filter=False,
+        no_speech_threshold=0.6,
+        log_prob_threshold=-1.0,
+        compression_ratio_threshold=2.4,
+        condition_on_previous_text=False,
+        is_peek: bool = False,
+    ):
+        audio_arr = np.asarray(audio_f32, dtype=np.float32)
+        with contextlib.redirect_stdout(sys.stderr):
+            res = self.model.recognize(audio_arr, sample_rate=SAMPLE_RATE)
+        if isinstance(res, list):
+            text = " ".join(str(x or "").strip() for x in res if str(x or "").strip()).strip()
+        else:
+            text = str(res or "").strip()
+        norm_lang = (
+            "ja"
+            if self.japanese_only
+            else ("es" if self.spanish_only else normalize_model_lang(language, text))
+        )
+        segs = [SimpleSegment(text, 0.0, 0.0)] if text else []
+        return iter(segs), {"language": norm_lang, "engine": self.engine_name}
+
+
+class TransformersAsrAdapter:
+    """Adaptador universal para modelos ASR de Hugging Face / Transformers (Qwen, SenseVoice, Moonshine, Wav2Vec2, Whisper, etc.)."""
+
+    def __init__(
+        self,
+        model_ref: str,
+        japanese_only: bool = False,
+        spanish_only: bool = False,
+        local_files_only: bool = False,
+    ):
+        from transformers import pipeline
+
+        self.model_ref = model_ref
+        self.engine_name = "transformers-asr"
+        self.japanese_only = bool(japanese_only)
+        self.spanish_only = bool(spanish_only)
+        self.native_auto_lang = not (self.japanese_only or self.spanish_only)
+
+        with contextlib.redirect_stdout(sys.stderr):
+            model_kwargs = {"local_files_only": True} if local_files_only else {}
+            target_device = _detect_transformers_device()
+            try:
+                self.pipe = pipeline(
+                    "automatic-speech-recognition",
+                    model=model_ref,
+                    device=target_device,
+                    model_kwargs=model_kwargs if model_kwargs else None,
+                )
+            except Exception:
+                if target_device == "cpu":
+                    raise
+                self.pipe = pipeline(
+                    "automatic-speech-recognition",
+                    model=model_ref,
+                    device="cpu",
+                    model_kwargs=model_kwargs if model_kwargs else None,
+                )
+
+    def detect_language(self, audio_f32: np.ndarray):
+        if self.japanese_only:
+            return "ja", 1.0, [("ja", 1.0)]
+        if self.spanish_only:
+            return "es", 1.0, [("es", 1.0)]
+        return "auto", 0.5, [("es", 0.5), ("ja", 0.5)]
+
+    def transcribe(
+        self,
+        audio_f32: np.ndarray,
+        language=None,
+        initial_prompt=None,
+        beam_size=None,
+        best_of=None,
+        temperature=0.0,
+        repetition_penalty=None,
+        no_repeat_ngram_size=None,
+        without_timestamps=True,
+        vad_filter=False,
+        no_speech_threshold=0.6,
+        log_prob_threshold=-1.0,
+        compression_ratio_threshold=2.4,
+        condition_on_previous_text=False,
+        is_peek: bool = False,
+    ):
+        audio_arr = np.asarray(audio_f32, dtype=np.float32)
+        payload = {"raw": audio_arr, "sampling_rate": SAMPLE_RATE}
+        max_toks = compute_max_new_tokens(audio_arr.size, is_peek=is_peek)
+        gen_kwargs = {"max_new_tokens": max_toks}
+        if language in ("ja", "es"):
+            gen_kwargs["language"] = language
+        with contextlib.redirect_stdout(sys.stderr):
+            try:
+                out = self.pipe(payload, generate_kwargs=gen_kwargs)
+            except Exception:
+                try:
+                    out = self.pipe(payload, generate_kwargs={"max_new_tokens": max_toks})
+                except Exception:
+                    out = self.pipe(payload)
+        if isinstance(out, dict):
+            text = str(out.get("text", "") or "").strip()
+            raw_lang = out.get("language")
+        else:
+            text = str(out or "").strip()
+            raw_lang = None
+        norm_lang = (
+            "ja"
+            if self.japanese_only
+            else ("es" if self.spanish_only else normalize_model_lang(raw_lang or language, text))
+        )
+        segs = [SimpleSegment(text, 0.0, 0.0)] if text else []
+        return iter(segs), {"language": norm_lang, "engine": self.engine_name}
 
 
 def _longest_common_prefix(a: str, b: str) -> str:
@@ -864,6 +1181,9 @@ ANIME_EXPRESSIVE_RE = re.compile(
     r"(?:あ?は){2,}|(?:ア?ハ){2,}|は{3,}|ふ{3,}|フ{3,}|へ{3,}|わは{2,}|きゃは{2,}|くすくす|ふふっ?|はぁ|はあ+)"
     r"[!！?？…ー〜っッ。、]*$"
 )
+
+PURE_KATAKANA_PEEK_RE = re.compile(r"^[0-9０-９\u30a0-\u30ffー・\s!！?？…]+$")
+MUSIC_VOWEL_STUB_PEEK_RE = re.compile(r"^[あいうえおアイウエオんンー〜っッ!！?？…]+$")
 
 NON_JA_GARBAGE_RE = re.compile(r"[\u0400-\u04ff\uac00-\ud7af\u0e00-\u0e7f\u0600-\u06ff]")
 PROMPT_LIST_SPLIT_RE = re.compile(r"[、,，・\s]+")
@@ -1067,11 +1387,13 @@ def prepare_clean_speech_audio(
     sr: int = SAMPLE_RATE,
     max_agc_gain: float = 8.0,
     apply_preemphasis: bool = True,
+    fast_mode: bool = False,
 ) -> np.ndarray:
     """
     Limpieza inteligente para voz lejana, baja o entrecortada:
     - Quita offset DC.
-    - Aplica pasa-altos suave (~75 Hz) para eliminar zumbidos graves/aire.
+    - En modo normal aplica pasa-altos suave (~75 Hz) para eliminar zumbidos graves/aire.
+    - En fast_mode omite FFT (O(N)) para peeks de subtítulos en vivo de baja latencia.
     - Pre-énfasis ligero (0.25) para realzar consonantes en micrófonos lejanos.
     - AGC adaptativo con limitador suave tanh para levantar voces muy bajas (rms >= 0.0012).
     """
@@ -1080,14 +1402,17 @@ def prepare_clean_speech_audio(
 
     x = (audio - float(np.mean(audio))).astype(np.float32)
 
-    # Pasa-altos vectorizado en frecuencia (rampa coseno suave 55..85 Hz)
-    freqs = np.fft.rfftfreq(x.size, d=1.0 / float(sr))
-    hp = np.ones_like(freqs, dtype=np.float32)
-    low_mask = freqs <= 55.0
-    mid_mask = (freqs > 55.0) & (freqs < 85.0)
-    hp[low_mask] = 0.0
-    hp[mid_mask] = 0.5 * (1.0 - np.cos(np.pi * (freqs[mid_mask] - 55.0) / 30.0))
-    y = np.fft.irfft(np.fft.rfft(x) * hp, n=x.size).astype(np.float32)
+    if fast_mode:
+        y = x
+    else:
+        # Pasa-altos vectorizado en frecuencia (rampa coseno suave 55..85 Hz)
+        freqs = np.fft.rfftfreq(x.size, d=1.0 / float(sr))
+        hp = np.ones_like(freqs, dtype=np.float32)
+        low_mask = freqs <= 55.0
+        mid_mask = (freqs > 55.0) & (freqs < 85.0)
+        hp[low_mask] = 0.0
+        hp[mid_mask] = 0.5 * (1.0 - np.cos(np.pi * (freqs[mid_mask] - 55.0) / 30.0))
+        y = np.fft.irfft(np.fft.rfft(x) * hp, n=x.size).astype(np.float32)
 
     # Pre-énfasis ligero para mejorar nitidez de consonantes a distancia (solo micrófono)
     if apply_preemphasis and y.size > 1:
@@ -1271,6 +1596,106 @@ def compute_chunk_vad_prob(vad_model, chunk_f32: np.ndarray) -> float:
         return 0.0
 
 
+KANA_LIVE_PROMPT = ""
+
+
+def _compute_short_ct2_frames(feat_frames: int, n_mels: int) -> int:
+    """Calcula el largo mínimo seguro (par) del espectrograma Mel para CTranslate2 sin bucles."""
+    f = max(0, int(feat_frames))
+    if int(n_mels) >= 128:
+        # Whisper v3 / large-v3-turbo repite texto si se recorta por debajo de ~10 s
+        nf = min(3000, max(1000, f + 250))
+    else:
+        nf = min(3000, max(300, f + 200))
+    if nf % 2 == 1:
+        nf = min(3000, nf + 1)
+    return int(nf)
+
+
+def _transcribe_short_ct2_fast(
+    wm,
+    audio_f32: np.ndarray,
+    language: str,
+    initial_prompt,
+    is_peek: bool = False,
+    max_new_tokens: int = 96,
+    force_without_timestamps: bool = False,
+):
+    """Decodifica audio corto (<= 10 s) en CTranslate2 evitando el padding fijo de 30 s (~7x-12x más rápido)."""
+    if audio_f32.size == 0 or audio_f32.size > SAMPLE_RATE * 10:
+        return None
+    if not (
+        hasattr(wm, "feature_extractor")
+        and hasattr(wm, "encode")
+        and hasattr(wm, "model")
+        and hasattr(wm, "hf_tokenizer")
+        and hasattr(wm, "get_prompt")
+    ):
+        return None
+    try:
+        from faster_whisper.tokenizer import Tokenizer
+        from faster_whisper.transcribe import pad_or_trim
+
+        feat = wm.feature_extractor(audio_f32)
+        if feat is None or getattr(feat, "ndim", 0) != 2:
+            return None
+        n_mels = int(feat.shape[0])
+        nf = _compute_short_ct2_frames(int(feat.shape[-1]), n_mels)
+        if nf >= 2950:
+            return None
+
+        f_pad = pad_or_trim(feat, nf)
+        lang_code = language if language in ("ja", "es") else "ja"
+        tok = Tokenizer(
+            wm.hf_tokenizer,
+            bool(wm.model.is_multilingual),
+            task="transcribe",
+            language=lang_code,
+        )
+        # En peeks de modelos 80-mel (tiny/base/small) sin timestamps evitamos bucles multi-segmento en el padding;
+        # en finales (is_peek=False) conservamos timestamps salvo en modelos destilados (kotoba/anime).
+        without_ts = bool(force_without_timestamps) or (bool(is_peek) and n_mels < 128)
+        prev_tokens = (
+            tok.encode(" " + str(initial_prompt).strip())
+            if (initial_prompt and str(initial_prompt).strip())
+            else []
+        )
+        prompt = wm.get_prompt(
+            tok,
+            prev_tokens,
+            without_timestamps=without_ts,
+            prefix=None,
+        )
+        enc = wm.encode(f_pad)
+        max_len = min(448, len(prompt) + max(24, int(max_new_tokens)))
+        res = wm.model.generate(
+            enc,
+            [prompt],
+            beam_size=1 if is_peek else 2,
+            max_length=max_len,
+            repetition_penalty=1.08,
+            no_repeat_ngram_size=4,
+            suppress_blank=True,
+            suppress_tokens=[-1],
+            return_no_speech_prob=True,
+            return_scores=True,
+        )[0]
+        raw_ids = list(res.sequences_ids[0]) if res.sequences_ids else []
+        ts_begin = int(getattr(tok, "timestamp_begin", 50364))
+        ids = [tid for tid in raw_ids if tid < ts_begin]
+        txt = tok.decode(ids).strip()
+        if "\ufffd" in txt:
+            txt = txt.split("\ufffd", 1)[0].strip()
+        nsp = float(getattr(res, "no_speech_prob", 0.0) or 0.0)
+        scores = getattr(res, "scores", None)
+        score = float(scores[0] or 0.0) if scores else 0.0
+        avg_lp = score / float(max(1, len(raw_ids) + 1))
+        segs = [SimpleSegment(txt, avg_logprob=avg_lp, no_speech_prob=nsp)] if txt else []
+        return segs, {"language": lang_code, "engine": "faster-whisper"}
+    except Exception:
+        return None
+
+
 def transcribe_es_ja(
     wm,
     fw_vad,
@@ -1284,6 +1709,11 @@ def transcribe_es_ja(
     max_agc_gain: float = 8.0,
     es_helper_wm=None,
     jp_helper_wm=None,
+    locked_lang: str = "",
+    skip_vad: bool = False,
+    fast_audio_clean: bool = False,
+    allow_vocal_over_music: bool = False,
+    session_music_active: bool = False,
 ):
     t0 = time.perf_counter()
     if audio_f32.size == 0:
@@ -1305,9 +1735,10 @@ def transcribe_es_ja(
         SAMPLE_RATE,
         max_agc_gain=max_agc_gain,
         apply_preemphasis=(force_lang != "ja"),
+        fast_mode=fast_audio_clean,
     )
 
-    if force_lang == "ja" and is_peek:
+    if (force_lang == "ja" and is_peek) or skip_vad:
         if cleaned_audio.size < 1600:
             return {
                 "ok": True,
@@ -1320,10 +1751,10 @@ def transcribe_es_ja(
     else:
         if force_lang == "ja":
             vad_opts = fw_vad.VadOptions(
-                threshold=0.44,
+                threshold=0.28,
                 min_speech_duration_ms=130,
                 min_silence_duration_ms=300,
-                speech_pad_ms=260,
+                speech_pad_ms=300,
             )
         else:
             vad_opts = fw_vad.VadOptions(
@@ -1342,17 +1773,27 @@ def transcribe_es_ja(
                 "ms": int((time.perf_counter() - t0) * 1000),
             }
 
-        collected = fw_vad.collect_chunks(cleaned_audio, ts)
-        if isinstance(collected, tuple):
-            collected = collected[0]
-        if isinstance(collected, list):
-            speech_audio = (
-                np.concatenate(collected).astype(np.float32)
-                if collected
-                else np.zeros((0,), dtype=np.float32)
-            )
+        if (
+            force_lang == "ja"
+            and cleaned_audio.size <= SAMPLE_RATE * 7
+            and isinstance(ts[0], dict)
+            and "start" in ts[0]
+            and "end" in ts[-1]
+        ):
+            # StreamSession ya segmentó el turno con VAD; conservar el audio completo evita amputar la 1.ª sílaba.
+            speech_audio = cleaned_audio
         else:
-            speech_audio = np.asarray(collected, dtype=np.float32)
+            collected = fw_vad.collect_chunks(cleaned_audio, ts)
+            if isinstance(collected, tuple):
+                collected = collected[0]
+            if isinstance(collected, list):
+                speech_audio = (
+                    np.concatenate(collected).astype(np.float32)
+                    if collected
+                    else np.zeros((0,), dtype=np.float32)
+                )
+            else:
+                speech_audio = np.asarray(collected, dtype=np.float32)
 
         if speech_audio.size < 1600:
             return {
@@ -1362,6 +1803,8 @@ def transcribe_es_ja(
                 "reason": "no_speech_vad",
                 "ms": int((time.perf_counter() - t0) * 1000),
             }
+
+    speech_audio = trim_audio_silence(speech_audio, SAMPLE_RATE)
 
     native_auto_lang = bool(getattr(wm, "native_auto_lang", False))
     is_spanish_only = bool(getattr(wm, "spanish_only", False))
@@ -1383,6 +1826,16 @@ def transcribe_es_ja(
         p_es = 0.5
         p_ja = 0.5
         top_prob_f = 0.5
+    elif locked_lang in ("es", "ja"):
+        chosen = locked_lang
+        p_es = 1.0 if locked_lang == "es" else 0.0
+        p_ja = 1.0 if locked_lang == "ja" else 0.0
+        top_prob_f = 1.0
+    elif is_peek and hint_lang in ("es_only", "jp_only"):
+        chosen = "ja" if hint_lang == "jp_only" else "es"
+        p_es = 1.0 if chosen == "es" else 0.0
+        p_ja = 1.0 if chosen == "ja" else 0.0
+        top_prob_f = 1.0
     else:
         detect_wm = wm
         top_lang, top_prob, all_probs = detect_wm.detect_language(speech_audio)
@@ -1419,8 +1872,12 @@ def transcribe_es_ja(
             else:
                 chosen = "ja" if p_ja > p_es else "es"
 
-    likely_music = is_likely_music_audio(speech_audio, SAMPLE_RATE) if force_lang == "ja" else False
-    if force_lang == "ja" and likely_music and is_peek:
+    likely_music = (
+        (is_likely_music_audio(speech_audio, SAMPLE_RATE) or bool(session_music_active))
+        if force_lang == "ja"
+        else False
+    )
+    if force_lang == "ja" and likely_music and is_peek and not allow_vocal_over_music:
         return {
             "ok": True,
             "text": "",
@@ -1428,6 +1885,7 @@ def transcribe_es_ja(
             "prob": 1.0,
             "ignored": True,
             "reason": "music_peek",
+            "music_detected": True,
             "ms": int((time.perf_counter() - t0) * 1000),
         }
 
@@ -1454,44 +1912,70 @@ def transcribe_es_ja(
     active_is_native_auto = bool(getattr(active_wm, "native_auto_lang", False))
 
     if force_lang == "ja":
-        # Kotoba v2.0 y Anime-Whisper (destilados sin prompt conditioning) omiten el primer tramo si reciben initial_prompt.
-        initial_prompt = (
-            None
-            if (likely_music or active_is_ja_only or active_is_native_auto)
-            else build_subtitle_prompt(
+        # En peeks en vivo evitamos initial_prompt para no filtrar palabras durante música instrumental;
+        # Kotoba v2.0 y Anime-Whisper tampoco usan prompt conditioning.
+        if likely_music or is_peek or active_is_ja_only or active_is_native_auto:
+            initial_prompt = None
+        else:
+            initial_prompt = build_subtitle_prompt(
                 deck_words_ja,
                 screen_context_words,
                 screen_recent_lines,
             )
-        )
     elif active_is_native_auto or active_is_ja_only:
         initial_prompt = None
     else:
         initial_prompt = build_initial_prompt(chosen, deck_words_ja)
 
-    tx_kwargs = {
-        "language": chosen if chosen else None,
-        "initial_prompt": initial_prompt,
-        "beam_size": 1 if is_peek else (2 if force_lang == "ja" else 3),
-        "best_of": 1,
-        "temperature": 0.0,
-        "repetition_penalty": 1.08,
-        "no_repeat_ngram_size": 4,
-        "without_timestamps": True,
-        "vad_filter": False,
-        "no_speech_threshold": 0.55 if force_lang == "ja" else 0.76,
-        "log_prob_threshold": -1.05 if force_lang == "ja" else -1.8,
-        "compression_ratio_threshold": 2.0 if force_lang == "ja" else 2.3,
-        "condition_on_previous_text": False,
-    }
-    if active_is_native_auto or active_engine == "onnx-asr":
-        tx_kwargs["is_peek"] = is_peek
-    segments_iter, tx_info = active_wm.transcribe(speech_audio, **tx_kwargs)
+    max_new_toks = compute_max_new_tokens(speech_audio.size, is_peek=is_peek)
+    fast_out = None
+    if active_engine == "faster-whisper" and (is_peek or force_lang == "ja"):
+        fast_out = _transcribe_short_ct2_fast(
+            active_wm,
+            speech_audio,
+            chosen or "ja",
+            initial_prompt,
+            is_peek=is_peek,
+            max_new_tokens=max_new_toks,
+            force_without_timestamps=active_is_ja_only,
+        )
+
+    if fast_out is not None:
+        segments_iter, tx_info = fast_out
+    else:
+        tx_kwargs = {
+            "language": chosen if chosen else None,
+            "initial_prompt": initial_prompt,
+            "beam_size": 1 if (is_peek or (force_lang == "ja" and active_engine == "faster-whisper")) else (2 if force_lang == "ja" else 3),
+            "best_of": 1,
+            "temperature": 0.0,
+            "repetition_penalty": 1.08,
+            "no_repeat_ngram_size": 4,
+            "without_timestamps": True,
+            "vad_filter": False,
+            "no_speech_threshold": 0.55 if force_lang == "ja" else 0.76,
+            "log_prob_threshold": -1.05 if force_lang == "ja" else -1.8,
+            "compression_ratio_threshold": 2.0 if force_lang == "ja" else 2.3,
+            "condition_on_previous_text": False,
+        }
+        if active_is_native_auto or active_engine == "onnx-asr":
+            tx_kwargs["is_peek"] = is_peek
+        elif active_engine == "faster-whisper":
+            tx_kwargs["max_new_tokens"] = max_new_toks
+        try:
+            segments_iter, tx_info = active_wm.transcribe(speech_audio, **tx_kwargs)
+        except TypeError:
+            if "max_new_tokens" in tx_kwargs:
+                tx_kwargs.pop("max_new_tokens", None)
+                segments_iter, tx_info = active_wm.transcribe(speech_audio, **tx_kwargs)
+            else:
+                raise
     tx_info = tx_info if isinstance(tx_info, dict) else {}
 
     kept_parts = []
     max_nsp = 0.0
     min_alp = 0.0
+    last_raw_kept = ""
     for seg in segments_iter:
         nsp = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
         alp = float(getattr(seg, "avg_logprob", 0.0) or 0.0)
@@ -1503,17 +1987,29 @@ def transcribe_es_ja(
             if not norm_part or is_prompt_word_list_hallucination(norm_part, prompt_words):
                 continue
             is_expr = bool(ANIME_EXPRESSIVE_RE.match(norm_part))
+            if is_peek:
+                if PURE_KATAKANA_PEEK_RE.match(norm_part) and (
+                    likely_music or nsp >= 0.14 or alp <= -0.18
+                ):
+                    continue
+                if likely_music and MUSIC_VOWEL_STUB_PEEK_RE.match(norm_part):
+                    continue
             if likely_music:
-                if nsp >= 0.25 or (alp <= -0.45 and not (is_expr and alp > -0.75)):
+                nsp_cap = 0.28 if is_peek else 0.42
+                alp_floor = -0.50 if is_peek else -0.78
+                if nsp >= nsp_cap or (alp <= alp_floor and not (is_expr and not is_peek and alp > -1.05)):
                     continue
             else:
-                if nsp >= 0.55 or (alp <= -0.95 and not (is_expr and alp > -1.20)):
+                nsp_cap = 0.32 if is_peek else 0.55
+                alp_floor = -0.55 if is_peek else -0.95
+                if nsp >= nsp_cap or (alp <= alp_floor and not (is_expr and not is_peek and alp > -1.20)):
                     continue
             if nsp > max_nsp:
                 max_nsp = nsp
             if alp < min_alp:
                 min_alp = alp
             kept_parts.append(norm_part)
+            last_raw_kept = raw_seg_txt
         else:
             if nsp >= 0.76 or alp <= -1.8:
                 continue
@@ -1522,8 +2018,10 @@ def transcribe_es_ja(
             part = clean_transcript(raw_seg_txt, max_no_speech_prob=nsp)
             if part:
                 kept_parts.append(part)
+                last_raw_kept = raw_seg_txt
 
     raw_text = ("".join(kept_parts) if force_lang == "ja" else " ".join(kept_parts)).strip()
+    raw_ended_sentence = bool(last_raw_kept.rstrip().endswith(("。", "！", "？", "!", "?")))
     if active_is_native_auto and force_lang != "ja":
         raw_reported_lang = str(tx_info.get("raw_language") or "").strip().lower()
         norm_detected = normalize_model_lang(tx_info.get("language") or raw_reported_lang, raw_text)
@@ -1552,6 +2050,19 @@ def transcribe_es_ja(
     )
     if force_lang == "ja" and is_prompt_word_list_hallucination(clean_text, prompt_words):
         clean_text = ""
+    if (
+        force_lang == "ja"
+        and clean_text
+        and not is_peek
+        and max_nsp >= 0.35
+        and screen_recent_lines
+    ):
+        norm_clean = normalize_echo_text(clean_text)
+        if norm_clean and any(
+            norm_clean == normalize_echo_text(str(ln or ""))
+            for ln in screen_recent_lines
+        ):
+            clean_text = ""
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
 
     if is_japanese_only and clean_text and not re.search(r"[\u3040-\u30ff\u4e00-\u9faf]", clean_text):
@@ -1585,7 +2096,7 @@ def transcribe_es_ja(
         }
 
     if not clean_text:
-        return {
+        no_words_res = {
             "ok": True,
             "text": "",
             "language": chosen,
@@ -1594,16 +2105,23 @@ def transcribe_es_ja(
             "reason": "no_words",
             "ms": elapsed_ms,
         }
+        if force_lang == "ja":
+            no_words_res["music_detected"] = bool(likely_music)
+        return no_words_res
 
-    return {
+    ok_res = {
         "ok": True,
         "text": clean_text,
         "language": chosen,
         "prob": round(max(p_es, p_ja, top_prob_f), 3),
         "ignored": False,
+        "ended_sentence": raw_ended_sentence,
         "engine": active_engine,
         "ms": elapsed_ms,
     }
+    if force_lang == "ja":
+        ok_res["music_detected"] = bool(likely_music)
+    return ok_res
 
 
 ECHO_NORM_KEEP_RE = re.compile(r"[^a-záéíóúüñ0-9\u3040-\u309f\u4e00-\u9faf]+")
@@ -1886,9 +2404,19 @@ class StreamSession:
         self.word_confirmed = False
         self.confirmed_preview = ""
         self.confirmed_lang = ""
+        self.peek_used_fast_helper = False
+        self.last_kana_preview = ""
+        self.music_probe_chunks = deque(maxlen=24)
+        self.music_probe_samples = 0
+        self.music_active = False
+        self.music_clear_probes = 0
+        self.music_quiet_ms = 0
+        self.active_vad_chunks = 0
+        self.total_utt_chunks = 0
+        self.avg_tx_ms = 0.0
         self.agreement = LocalAgreementBuffer()
         if subtitle_mode:
-            self.preroll = deque(maxlen=2)  # ~512 ms para arranque ágil
+            self.preroll = deque(maxlen=8)  # ~512 ms con bloques de 64 ms para no cortar la 1.ª sílaba
             self.vad_onset = 0.48
             self.vad_hold = 0.30
             self.end_silence_ms = 480
@@ -1912,7 +2440,7 @@ class StreamSession:
             self.first_peek_samples = 12500
             self.peek_interval = 8000
 
-    def reset(self):
+    def reset(self, clear_music: bool = False):
         self.preroll.clear()
         self.speech_chunks = []
         self.total_samples = 0
@@ -1922,7 +2450,27 @@ class StreamSession:
         self.word_confirmed = False
         self.confirmed_preview = ""
         self.confirmed_lang = ""
+        self.peek_used_fast_helper = False
+        self.last_kana_preview = ""
+        self.active_vad_chunks = 0
+        self.total_utt_chunks = 0
+        if clear_music:
+            self.music_probe_chunks.clear()
+            self.music_probe_samples = 0
+            self.music_active = False
+            self.music_clear_probes = 0
+            self.music_quiet_ms = 0
         self.agreement.reset()
+
+    def _with_music(self, payload: dict) -> dict:
+        if self.subtitle_mode:
+            payload["music_detected"] = bool(self.music_active)
+        return payload
+
+    def _record_tx_ms(self, ms_val):
+        ms_f = float(ms_val or 0.0)
+        if ms_f > 0.0:
+            self.avg_tx_ms = ms_f if self.avg_tx_ms <= 0.0 else (0.7 * self.avg_tx_ms + 0.3 * ms_f)
 
     def push_chunk(
         self,
@@ -1938,6 +2486,7 @@ class StreamSession:
         sys_ref_buf=None,
         es_helper_wm=None,
         jp_helper_wm=None,
+        fast_peek_wm=None,
     ):
         force_lang = "ja" if (self.subtitle_mode or self.practice_mode) else ""
         use_echo_cancel = (not self.subtitle_mode) and (not self.practice_mode)
@@ -1948,26 +2497,70 @@ class StreamSession:
             and (sys_ref_buf is not None)
             and sys_ref_buf.is_active(max_age=1.2, min_rms=0.005)
         )
+        used_fast_peek = bool(
+            self.subtitle_mode and force_lang == "ja" and fast_peek_wm is not None
+        )
+        sub_smooth_clause = bool(self.subtitle_mode and (used_fast_peek or self.music_active))
         eff_vad_onset = 0.46 if pc_audio_active else self.vad_onset
-        eff_vad_hold = 0.30 if pc_audio_active else self.vad_hold
+        eff_vad_hold = 0.30 if pc_audio_active else (0.24 if sub_smooth_clause else self.vad_hold)
+        eff_end_silence_ms = 600 if sub_smooth_clause else self.end_silence_ms
         max_agc_gain = 3.0 if pc_audio_active else 8.0
+        eff_first_peek = (
+            min(self.first_peek_samples, 3840) if used_fast_peek else self.first_peek_samples
+        )
+        adaptive_gap = (
+            int(SAMPLE_RATE * min(3.5, (self.avg_tx_ms / 1000.0) * 1.45))
+            if (not used_fast_peek and self.avg_tx_ms > 800.0)
+            else 0
+        )
+        if adaptive_gap > 0:
+            eff_first_peek = max(eff_first_peek, adaptive_gap)
 
         if chunk_f32.size == 0:
             if not (finalize and self.in_speech and self.total_samples > 0):
                 if finalize:
                     self.reset()
-                return {"ok": True, "state": "idle", "word_detected": False}
+                return self._with_music({
+                    "ok": True,
+                    "state": "idle",
+                    "word_detected": False,
+                    "in_speech": self.in_speech,
+                })
             vad_prob = 0.0
             chunk_ms = 0
         else:
             chunk_ms = int(round(chunk_f32.size * 1000.0 / float(SAMPLE_RATE)))
             chunk_rms = float(np.sqrt(np.mean(chunk_f32 * chunk_f32)))
+            if self.subtitle_mode:
+                self.music_probe_chunks.append(chunk_f32)
+                self.music_probe_samples += chunk_f32.size
+                if chunk_rms < 0.0025:
+                    self.music_quiet_ms += chunk_ms
+                    if self.music_quiet_ms >= 320:
+                        self.music_active = False
+                        self.music_clear_probes = 0
+                else:
+                    self.music_quiet_ms = 0
+                    if self.music_probe_samples >= 8000:
+                        self.music_probe_samples = 0
+                        probe_arr = np.concatenate(list(self.music_probe_chunks)).astype(np.float32)
+                        if probe_arr.size > int(SAMPLE_RATE * 1.5):
+                            probe_arr = probe_arr[-int(SAMPLE_RATE * 1.5) :]
+                        if is_likely_music_audio(probe_arr, SAMPLE_RATE):
+                            self.music_active = True
+                            self.music_clear_probes = 0
+                        elif self.music_active:
+                            self.music_clear_probes += 1
+                            if self.music_clear_probes >= 2:
+                                self.music_active = False
+                                self.music_clear_probes = 0
             vad_prob = compute_chunk_vad_prob(vad_model, chunk_f32)
 
             if not self.in_speech:
-                passes_onset = vad_prob >= eff_vad_onset and (
-                    (not pc_audio_active) or chunk_rms >= 0.0045
-                )
+                passes_onset = (
+                    vad_prob >= eff_vad_onset
+                    or (self.subtitle_mode and chunk_rms >= 0.0045 and vad_prob >= 0.38)
+                ) and ((not pc_audio_active) or chunk_rms >= 0.0045)
                 if passes_onset:
                     if pc_audio_active:
                         probe_parts = list(self.preroll)[-2:] + [chunk_f32]
@@ -1983,14 +2576,15 @@ class StreamSession:
                                     self.preroll.append(chunk_f32)
                                 else:
                                     self.reset()
-                                return {
+                                return self._with_music({
                                     "ok": True,
                                     "state": "idle",
                                     "word_detected": False,
+                                    "in_speech": self.in_speech,
                                     "echo_blocked": True,
                                     "reason": "pc_audio_echo",
                                     "vad_prob": round(vad_prob, 3),
-                                }
+                                })
                     self.in_speech = True
                     self.speech_chunks = list(self.preroll) + [chunk_f32]
                     self.total_samples = sum(c.size for c in self.speech_chunks)
@@ -2000,38 +2594,71 @@ class StreamSession:
                     self.word_confirmed = False
                     self.confirmed_preview = ""
                     self.confirmed_lang = ""
-                    if not finalize:
-                        return {
+                    self.active_vad_chunks = 1
+                    self.total_utt_chunks = 1
+                    if not finalize and (
+                        not self.subtitle_mode or self.total_samples < eff_first_peek
+                    ):
+                        return self._with_music({
                             "ok": True,
                             "state": "idle",
                             "word_detected": False,
+                            "in_speech": True,
                             "vad_prob": round(vad_prob, 3),
-                        }
+                        })
                 else:
                     if finalize:
                         self.reset()
                     else:
                         self.preroll.append(chunk_f32)
-                    return {
+                    return self._with_music({
                         "ok": True,
                         "state": "idle",
                         "word_detected": False,
+                        "in_speech": False,
                         "vad_prob": round(vad_prob, 3),
-                    }
+                    })
             else:
                 self.speech_chunks.append(chunk_f32)
                 self.total_samples += chunk_f32.size
+                self.total_utt_chunks += 1
                 if vad_prob >= eff_vad_hold:
                     self.silence_ms = 0
+                    self.active_vad_chunks += 1
                 else:
                     self.silence_ms += chunk_ms
 
-        is_end = finalize or self.silence_ms >= self.end_silence_ms or self.total_samples >= self.max_samples
+        early_cut_silence_ms = 380 if self.music_active else 300
+        is_end = (
+            finalize
+            or self.silence_ms >= eff_end_silence_ms
+            or self.total_samples >= self.max_samples
+            or (
+                self.subtitle_mode
+                and fast_peek_wm is not None
+                and self.total_samples >= SAMPLE_RATE * 3.5
+                and self.silence_ms >= early_cut_silence_ms
+            )
+        )
 
         if is_end:
-            committed_before_end = self.agreement.committed if self.subtitle_mode else ""
+            committed_before_end = (
+                self.agreement.committed
+                if (self.subtitle_mode and not self.peek_used_fast_helper)
+                else ""
+            )
+            kana_hint_before_end = self.last_kana_preview if self.subtitle_mode else ""
+            was_music_active = bool(self.subtitle_mode and self.music_active)
+            tail_preroll = (
+                list(self.speech_chunks[-5:])
+                if (self.subtitle_mode and not finalize)
+                else []
+            )
             full_audio = np.concatenate(self.speech_chunks).astype(np.float32)
             self.reset()
+            if tail_preroll:
+                for tail_chunk in tail_preroll:
+                    self.preroll.append(tail_chunk)
             if use_echo_cancel and (sys_ref_buf is not None):
                 is_echo, _corr = is_pc_audio_echo(
                     full_audio,
@@ -2043,6 +2670,7 @@ class StreamSession:
                         "ok": True,
                         "state": "idle",
                         "word_detected": False,
+                        "in_speech": False,
                         "ignored": True,
                         "echo_blocked": True,
                         "reason": "pc_audio_echo",
@@ -2061,7 +2689,11 @@ class StreamSession:
                 max_agc_gain=max_agc_gain,
                 es_helper_wm=es_helper_wm,
                 jp_helper_wm=jp_helper_wm,
+                session_music_active=was_music_active,
             )
+            self._record_tx_ms(res.get("ms", 0))
+            if self.subtitle_mode and res.get("music_detected"):
+                self.music_active = True
             final_text = str(res.get("text") or "").strip()
             if (
                 self.subtitle_mode
@@ -2081,29 +2713,35 @@ class StreamSession:
                         "ok": True,
                         "state": "idle",
                         "word_detected": False,
+                        "in_speech": False,
                         "ignored": True,
                         "echo_blocked": True,
                         "reason": "video_subtitle_echo",
                         "ms": res.get("ms", 0),
                     }
-                return {
+                final_payload = {
                     "ok": True,
                     "state": "final",
                     "word_detected": True,
                     "text": final_text,
                     "language": res.get("language", "ja"),
                     "prob": res.get("prob", 0.0),
+                    "ended_sentence": bool(res.get("ended_sentence")),
                     "engine": res.get("engine", getattr(wm, "engine_name", "faster-whisper")),
                     "ms": res.get("ms", 0),
                 }
-            return {
+                if kana_hint_before_end:
+                    final_payload["kana_hint"] = kana_hint_before_end
+                return self._with_music(final_payload)
+            return self._with_music({
                 "ok": True,
                 "state": "idle",
                 "word_detected": False,
+                "in_speech": False,
                 "ignored": True,
                 "reason": res.get("reason", "no_words"),
                 "ms": res.get("ms", 0),
-            }
+            })
 
         is_call_mic = (not self.subtitle_mode) and (not self.practice_mode)
         eff_peek_interval = (
@@ -2111,10 +2749,20 @@ class StreamSession:
             if (is_call_mic and self.total_samples >= SAMPLE_RATE * 6)
             else self.peek_interval
         )
-        if (
-            self.total_samples >= self.first_peek_samples
-            and (self.total_samples - self.last_peek_samples) >= eff_peek_interval
-        ):
+        if used_fast_peek:
+            eff_peek_interval = min(eff_peek_interval, 4480)
+        elif adaptive_gap > 0:
+            eff_peek_interval = max(eff_peek_interval, adaptive_gap)
+        ready_for_peek = (
+            self.total_samples >= eff_first_peek
+            if self.last_peek_samples == 0
+            else (self.total_samples - self.last_peek_samples) >= eff_peek_interval
+        )
+        if ready_for_peek and self.subtitle_mode and used_fast_peek and not self.word_confirmed:
+            speech_ratio = self.active_vad_chunks / float(max(1, self.total_utt_chunks))
+            if vad_prob < eff_vad_hold or (self.total_utt_chunks >= 6 and speech_ratio < 0.35):
+                ready_for_peek = False
+        if ready_for_peek:
             self.last_peek_samples = self.total_samples
             full_audio = np.concatenate(self.speech_chunks).astype(np.float32)
             peek_audio = (
@@ -2136,12 +2784,19 @@ class StreamSession:
                         "ok": True,
                         "state": "idle",
                         "word_detected": False,
+                        "in_speech": self.in_speech,
                         "echo_blocked": True,
                         "reason": "pc_audio_echo",
                         "vad_prob": round(vad_prob, 3),
                     }
+            peek_wm = fast_peek_wm if used_fast_peek else wm
+            peek_locked_lang = (
+                "ja"
+                if (force_lang == "ja" or hint_lang == "jp_only")
+                else ("es" if hint_lang == "es_only" else "")
+            )
             peek = transcribe_es_ja(
-                wm,
+                peek_wm,
                 fw_vad,
                 peek_audio,
                 hint_lang=hint_lang,
@@ -2153,7 +2808,18 @@ class StreamSession:
                 max_agc_gain=max_agc_gain,
                 es_helper_wm=es_helper_wm,
                 jp_helper_wm=jp_helper_wm,
+                locked_lang=peek_locked_lang,
+                skip_vad=True,
+                fast_audio_clean=self.subtitle_mode,
+                allow_vocal_over_music=(self.subtitle_mode and vad_prob >= 0.68),
+                session_music_active=bool(self.subtitle_mode and self.music_active),
             )
+            if self.subtitle_mode and peek.get("music_detected"):
+                self.music_active = True
+            if used_fast_peek:
+                self.peek_used_fast_helper = True
+            else:
+                self._record_tx_ms(peek.get("ms", 0))
             if not peek.get("ignored") and peek.get("text"):
                 if (
                     use_echo_cancel
@@ -2163,65 +2829,86 @@ class StreamSession:
                     self.word_confirmed = False
                     self.confirmed_preview = ""
                     self.confirmed_lang = ""
-                    return {
+                    return self._with_music({
                         "ok": True,
                         "state": "idle",
                         "word_detected": False,
+                        "in_speech": self.in_speech,
                         "echo_blocked": True,
                         "reason": "video_subtitle_echo",
                         "vad_prob": round(vad_prob, 3),
-                    }
+                    })
                 if self.subtitle_mode:
-                    committed_txt, display_txt = self.agreement.update(peek["text"])
-                    if (
-                        self.total_samples >= SAMPLE_RATE * 2.5
-                        and self.agreement.has_confirmed_sentence()
-                    ):
-                        final_committed = committed_txt
-                        final_lang = peek.get("language", "ja")
-                        final_engine = peek.get("engine", getattr(wm, "engine_name", "faster-whisper"))
-                        self.reset()
-                        return {
-                            "ok": True,
-                            "state": "final",
-                            "word_detected": True,
-                            "text": final_committed,
-                            "language": final_lang,
-                            "prob": peek.get("prob", 1.0),
-                            "engine": final_engine,
-                            "ms": peek.get("ms", 0),
-                        }
-                    preview_txt = display_txt
+                    if used_fast_peek:
+                        # En modo dual rápido no congelamos el borrador con LocalAgreementBuffer:
+                        # permite corregir la primera sílaba y pasar kana -> kanji en vivo.
+                        preview_txt = peek["text"]
+                    else:
+                        committed_txt, display_txt = self.agreement.update(peek["text"])
+                        if (
+                            self.total_samples >= SAMPLE_RATE * 2.0
+                            and (
+                                self.agreement.has_confirmed_sentence()
+                                or (bool(peek.get("ended_sentence")) and len(committed_txt) >= 4)
+                            )
+                        ):
+                            final_committed = committed_txt
+                            final_lang = peek.get("language", "ja")
+                            final_engine = peek.get("engine", getattr(wm, "engine_name", "faster-whisper"))
+                            final_kana_hint = self.last_kana_preview
+                            self.reset()
+                            early_payload = {
+                                "ok": True,
+                                "state": "final",
+                                "word_detected": True,
+                                "text": final_committed,
+                                "language": final_lang,
+                                "prob": peek.get("prob", 1.0),
+                                "ended_sentence": bool(
+                                    peek.get("ended_sentence")
+                                    or self.agreement.has_confirmed_sentence()
+                                ),
+                                "engine": final_engine,
+                                "ms": peek.get("ms", 0),
+                            }
+                            if final_kana_hint:
+                                early_payload["kana_hint"] = final_kana_hint
+                            return self._with_music(early_payload)
+                        preview_txt = display_txt
+                    self.last_kana_preview = preview_txt
                 else:
                     preview_txt = peek["text"]
                 self.word_confirmed = True
                 self.confirmed_preview = preview_txt
                 self.confirmed_lang = peek.get("language", "")
-                return {
+                return self._with_music({
                     "ok": True,
                     "state": "hearing_words",
                     "word_detected": True,
+                    "in_speech": self.in_speech,
                     "partial_text": self.confirmed_preview,
                     "language": self.confirmed_lang,
                     "vad_prob": round(vad_prob, 3),
-                }
+                })
 
         if self.word_confirmed:
-            return {
+            return self._with_music({
                 "ok": True,
                 "state": "hearing_words",
                 "word_detected": True,
+                "in_speech": self.in_speech,
                 "partial_text": self.confirmed_preview,
                 "language": self.confirmed_lang,
                 "vad_prob": round(vad_prob, 3),
-            }
+            })
 
-        return {
+        return self._with_music({
             "ok": True,
             "state": "idle",
             "word_detected": False,
+            "in_speech": self.in_speech,
             "vad_prob": round(vad_prob, 3),
-        }
+        })
 
 
 def resolve_bundled_model_dir(model_name: str):
@@ -2231,6 +2918,344 @@ def resolve_bundled_model_dir(model_name: str):
         if os.path.isdir(candidate) and os.path.isfile(os.path.join(candidate, "model.bin")):
             return candidate
     return None
+
+
+def _compute_local_path_size_bytes(target_path: str, max_entries: int = 250) -> int:
+    if not target_path or not os.path.exists(target_path):
+        return 0
+    if os.path.isfile(target_path):
+        try:
+            return int(os.path.getsize(target_path))
+        except Exception:
+            return 0
+    total = 0
+    seen = 0
+    stack = [(target_path, 0)]
+    while stack and seen < max_entries:
+        cur_dir, depth = stack.pop()
+        if depth > 3:
+            continue
+        try:
+            entries = list(os.scandir(cur_dir))
+        except Exception:
+            continue
+        for entry in entries:
+            if seen >= max_entries:
+                break
+            seen += 1
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append((entry.path, depth + 1))
+                elif entry.is_file(follow_symlinks=False):
+                    total += int(entry.stat(follow_symlinks=False).st_size)
+            except Exception:
+                continue
+    return total
+
+
+def _read_model_config_architecture(folder: str) -> str:
+    cfg_path = os.path.join(folder, "config.json")
+    try:
+        if not os.path.isfile(cfg_path) or os.path.getsize(cfg_path) > 65536:
+            return ""
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            parsed = json.load(f)
+        if not isinstance(parsed, dict):
+            return ""
+        mt = parsed.get("model_type")
+        if isinstance(mt, str) and mt.strip():
+            return mt.strip()
+        archs = parsed.get("architectures")
+        if isinstance(archs, list) and archs and isinstance(archs[0], str):
+            return archs[0].strip()
+    except Exception:
+        pass
+    return ""
+
+
+def inspect_custom_model_metadata(model_ref: str) -> dict:
+    """Detecta formato, familia y arquitectura de cualquier modelo ASR (local, repo HF o URL HTTP)."""
+    ref = str(model_ref or "").strip()
+    low = ref.lower()
+    if re.match(r"^https?://", low):
+        return {"family": "http_asr", "format": "http", "architecture": "", "is_local": False}
+
+    is_local = _looks_like_local_model_ref(ref)
+    target = os.path.abspath(os.path.expanduser(ref)) if is_local else ref
+    if is_local and os.path.isfile(target):
+        target = os.path.dirname(target)
+
+    arch = _read_model_config_architecture(target) if is_local and os.path.isdir(target) else ""
+    haystack = f"{low} {arch.lower()}"
+
+    if re.search(r"anime[-_ ]?whisper", haystack):
+        family = "anime_whisper"
+    elif "kotoba" in haystack:
+        family = "kotoba"
+    elif "qwen" in haystack:
+        family = "qwen"
+    elif "cohere" in haystack:
+        family = "cohere"
+    elif "voxtral" in haystack:
+        family = "voxtral"
+    elif re.search(r"parakeet|canary|nemo|gigaam", haystack):
+        family = "parakeet"
+    elif re.search(r"sense[-_ ]?voice|funasr", haystack):
+        family = "sensevoice"
+    elif "moonshine" in haystack:
+        family = "moonshine"
+    elif re.search(r"wav2vec|hubert|seamless|mms[-_ ]", haystack):
+        family = "wav2vec2"
+    elif "whisper" in haystack:
+        family = "whisper"
+    else:
+        family = "generic_asr"
+
+    fmt = "unknown"
+    if is_local and os.path.isdir(target):
+        if _dir_has_ext(target, (".gguf",)) or any(
+            name.lower().startswith("ggml") and name.lower().endswith(".bin")
+            for name in os.listdir(target)
+        ):
+            fmt = "ggml"
+        elif os.path.isfile(os.path.join(target, "model.bin")):
+            fmt = "ct2"
+        elif _dir_has_ext(target, (".onnx",)):
+            fmt = "onnx"
+        elif _dir_has_ext(target, (".npz",)) or (_dir_has_ext(target, (".safetensors",)) and "mlx" in low):
+            fmt = "mlx"
+        elif _dir_has_ext(target, (".safetensors", ".pt")) or os.path.isfile(
+            os.path.join(target, "pytorch_model.bin")
+        ):
+            fmt = "transformers"
+    else:
+        if low.endswith(".gguf") or "/ggml" in low:
+            fmt = "ggml"
+        elif "onnx" in low:
+            fmt = "onnx"
+        elif "mlx" in low:
+            fmt = "mlx"
+        elif "ct2" in low or "faster-whisper" in low:
+            fmt = "ct2"
+
+    return {
+        "family": family,
+        "format": fmt,
+        "architecture": arch,
+        "is_local": is_local,
+    }
+
+
+def detect_custom_model_tier(model_ref: str, size_bytes=None):
+    """Clasifica cualquier modelo ASR/STT propio en (tier_id, tier_label, size_mb)."""
+    ref = str(model_ref or "").strip()
+    low = ref.lower()
+    if re.match(r"^https?://", low):
+        return "medium", "Medio", None
+    if size_bytes is None and ref and os.path.exists(ref):
+        size_bytes = _compute_local_path_size_bytes(ref)
+
+    size_mb = None
+    if isinstance(size_bytes, (int, float)) and size_bytes > 0:
+        size_mb = round(float(size_bytes) / float(1024 * 1024), 1)
+        if size_mb <= 300.0:
+            return "fast", "Rápido", size_mb
+        if size_mb <= 1150.0:
+            return "medium", "Medio", size_mb
+        return "high", "Alto", size_mb
+
+    arch = ""
+    if ref and os.path.isdir(ref):
+        arch = _read_model_config_architecture(ref)
+    haystack = f"{low} {arch.lower()}"
+
+    if re.search(r"(?:^|[^a-z0-9])(?:tiny|base|nano|fast|lite|mini|250m|450m|0\.5b)(?:$|[^a-z0-9])", haystack):
+        return "fast", "Rápido", None
+    if "distil" in haystack:
+        return "medium", "Medio", None
+    if re.search(
+        r"(?:^|[^a-z0-9])(?:large|v3|kotoba|anime|1\.7b|2b|3b|4b|7b|voxtral|heavy|deep)(?:$|[^a-z0-9])",
+        haystack,
+    ):
+        return "high", "Alto", None
+    if re.search(
+        r"(?:^|[^a-z0-9])(?:small|medium|turbo|0\.6b|0\.8b|1b|1\.5b|parakeet|sensevoice|wav2vec2|qwen|cohere|moonshine)(?:$|[^a-z0-9])",
+        haystack,
+    ):
+        return "medium", "Medio", None
+    return "medium", "Medio", None
+
+
+def _dir_has_ext(folder: str, exts) -> bool:
+    try:
+        for name in os.listdir(folder):
+            low = name.lower()
+            if any(low.endswith(ext) for ext in exts):
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _looks_like_local_model_ref(ref: str) -> bool:
+    if not ref:
+        return False
+    return (
+        os.path.isabs(ref)
+        or ref.startswith(".")
+        or ref.startswith("~")
+        or ("\\" in ref)
+        or os.path.exists(ref)
+    )
+
+
+def load_custom_stt_model(model_ref: str, allow_download: bool = True):
+    """Carga cualquier modelo ASR/STT propio (Qwen, Whisper, Cohere, Parakeet, SenseVoice, Moonshine, etc.)."""
+    ref = os.path.expanduser(str(model_ref or "").strip())
+    if not ref:
+        raise ValueError("Ruta o repositorio de modelo vacío.")
+    if re.match(r"^https?://", ref.lower()):
+        # Los endpoints HTTP de transcripción se consumen desde sttClient.ts con respaldo local.
+        return None
+
+    meta = inspect_custom_model_metadata(ref)
+    is_local = meta["is_local"]
+    target = os.path.abspath(ref) if is_local else ref
+    if is_local:
+        if not os.path.exists(target):
+            raise FileNotFoundError(f"Carpeta de modelo no encontrada: {target}")
+        if os.path.isfile(target):
+            target = os.path.dirname(target)
+
+    family = meta["family"]
+    fmt = meta["format"]
+    if fmt == "ggml":
+        raise ValueError("Formato GGML/whisper.cpp requiere servidor HTTP local (/audio/transcriptions).")
+
+    tier_id, _tier_label, _size_mb = detect_custom_model_tier(target)
+    is_ja_only = family in ("kotoba", "anime_whisper")
+    is_es_only = family == "parakeet"
+    errors = []
+
+    def _try_onnx():
+        if not has_onnx_asr():
+            return None
+        adapter = CustomOnnxAsrAdapter(
+            target,
+            is_local=is_local,
+            spanish_only=is_es_only,
+            japanese_only=is_ja_only,
+        )
+        adapter.custom_tier = tier_id
+        return adapter
+
+    def _try_mlx_audio():
+        if not has_mlx_audio():
+            return None
+        mlx_family = "generic"
+        if family == "cohere":
+            mlx_family = "cohere_asr_v2"
+        elif family == "qwen":
+            mlx_family = "qwen3_asr"
+        elif family == "voxtral":
+            mlx_family = "voxtral_realtime"
+        elif family == "parakeet":
+            mlx_family = "parakeet"
+        adapter = MlxAudioAsrAdapter(
+            target,
+            family=mlx_family,
+            allow_download=allow_download and (not is_local),
+            spanish_only=is_es_only,
+        )
+        adapter.custom_tier = tier_id
+        return adapter
+
+    def _try_mlx_whisper():
+        if not has_mlx_whisper():
+            return None
+        adapter = MlxWhisperAdapter(
+            target,
+            japanese_only=is_ja_only,
+            allow_download=allow_download and (not is_local),
+        )
+        adapter.custom_tier = tier_id
+        return adapter
+
+    def _try_ct2():
+        from faster_whisper import WhisperModel
+
+        dev, ctype = _detect_ct2_device_and_compute()
+        with contextlib.redirect_stdout(sys.stderr):
+            try:
+                wm = WhisperModel(
+                    target,
+                    device=dev,
+                    compute_type=ctype,
+                    cpu_threads=CPU_THREADS if dev == "cpu" else 1,
+                    local_files_only=is_local or (not allow_download),
+                )
+            except Exception:
+                if dev == "cpu":
+                    raise
+                wm = WhisperModel(
+                    target,
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=CPU_THREADS,
+                    local_files_only=is_local or (not allow_download),
+                )
+        wm.japanese_only = is_ja_only
+        wm.spanish_only = False
+        wm.native_auto_lang = False
+        wm.engine_name = "faster-whisper"
+        wm.custom_tier = tier_id
+        return wm
+
+    def _try_transformers():
+        if not has_transformers_asr():
+            return None
+        adapter = TransformersAsrAdapter(
+            target,
+            japanese_only=is_ja_only,
+            spanish_only=is_es_only,
+            local_files_only=is_local or (not allow_download),
+        )
+        adapter.custom_tier = tier_id
+        return adapter
+
+    loaders = []
+    if fmt == "onnx" or family == "parakeet":
+        loaders.append(("onnx-asr", _try_onnx))
+    if fmt == "mlx" or family in ("qwen", "cohere", "voxtral", "parakeet", "sensevoice", "moonshine", "generic_asr"):
+        loaders.append(("mlx-audio", _try_mlx_audio))
+    if fmt == "mlx" or family in ("whisper", "kotoba", "anime_whisper"):
+        loaders.append(("mlx-whisper", _try_mlx_whisper))
+    if fmt == "ct2" or family in ("whisper", "kotoba", "anime_whisper"):
+        loaders.append(("faster-whisper", _try_ct2))
+    if fmt == "transformers" or family in (
+        "qwen",
+        "cohere",
+        "voxtral",
+        "sensevoice",
+        "moonshine",
+        "wav2vec2",
+        "generic_asr",
+        "whisper",
+    ):
+        loaders.append(("transformers-asr", _try_transformers))
+    if not any(name == "faster-whisper" for name, _ in loaders):
+        loaders.append(("faster-whisper", _try_ct2))
+
+    for engine_label, fn in loaders:
+        try:
+            loaded = fn()
+            if loaded is not None:
+                return loaded
+        except Exception as exc:
+            errors.append(f"{engine_label}: {exc}")
+
+    detail = "; ".join(errors[:2]) if errors else "sin motor compatible instalado"
+    raise RuntimeError(f"No se pudo cargar el modelo ASR ({detail})")
 
 
 def load_whisper_model(
@@ -2306,37 +3331,37 @@ def load_whisper_model(
         wm.engine_name = "faster-whisper"
         return wm
 
+    def _open_ct2(model_ref: str, local_only: bool):
+        dev, ctype = _detect_ct2_device_and_compute()
+        try:
+            return WhisperModel(
+                model_ref,
+                device=dev,
+                compute_type=ctype,
+                cpu_threads=CPU_THREADS if dev == "cpu" else 1,
+                local_files_only=local_only,
+            )
+        except Exception:
+            if dev == "cpu":
+                raise
+            return WhisperModel(
+                model_ref,
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=CPU_THREADS,
+                local_files_only=local_only,
+            )
+
     bundled = resolve_bundled_model_dir(model_name)
     if bundled:
-        wm = WhisperModel(
-            bundled,
-            device="cpu",
-            compute_type="int8",
-            cpu_threads=CPU_THREADS,
-            local_files_only=True,
-        )
-        return _tag_fw(wm)
+        return _tag_fw(_open_ct2(bundled, local_only=True))
 
     try:
-        wm = WhisperModel(
-            model_name,
-            device="cpu",
-            compute_type="int8",
-            cpu_threads=CPU_THREADS,
-            local_files_only=True,
-        )
-        return _tag_fw(wm)
+        return _tag_fw(_open_ct2(model_name, local_only=True))
     except Exception:
         if not allow_download:
             raise
-        wm = WhisperModel(
-            model_name,
-            device="cpu",
-            compute_type="int8",
-            cpu_threads=CPU_THREADS,
-            local_files_only=False,
-        )
-        return _tag_fw(wm)
+        return _tag_fw(_open_ct2(model_name, local_only=False))
 
 
 def _model_id_for_loaded(quality: str, engine_name: str) -> str:
@@ -2363,16 +3388,26 @@ def boot_models():
         cached_qualities=cached,
     )
     # Solo arrancar instantáneamente con modelos YA cacheados en disco (priorizando bilingües ES+JP en mixed).
-    boot_candidates = [auto_q] + [
-        "cohere_nano",
-        "qwen3_asr",
-        "turbo",
-        "medium",
-        "fast",
-        "deep",
-        "anime_whisper",
-        "kotoba",
-    ]
+    if has_mlx_whisper():
+        boot_candidates = [auto_q] + [
+            "cohere_nano",
+            "qwen3_asr",
+            "turbo",
+            "medium",
+            "fast",
+            "deep",
+            "anime_whisper",
+            "kotoba",
+        ]
+    else:
+        boot_candidates = [auto_q] + [
+            "medium",
+            "fast",
+            "anime_whisper",
+            "kotoba",
+            "turbo",
+            "deep",
+        ]
     seen = set()
     for quality in boot_candidates:
         if quality in seen or quality not in QUALITY_TO_MODEL:
@@ -2402,6 +3437,8 @@ def boot_models():
 
 
 def _apply_session_intervals(sessions, quality: str, engine_name: str):
+    for _sess in sessions.values():
+        _sess.avg_tx_ms = 0.0
     is_mlx_audio = engine_name.startswith("mlx-audio:")
     is_onnx = engine_name == "onnx-asr"
     if engine_name == "mlx-whisper" or is_mlx_audio or is_onnx:
@@ -2418,17 +3455,21 @@ def _apply_session_intervals(sessions, quality: str, engine_name: str):
         return
     sessions["mic"].peek_interval = 12000 if quality in ("medium", "deep", "turbo") else 8500
     if quality == "fast":
-        sessions["screen_sub"].first_peek_samples = 8000
-        sessions["screen_sub"].peek_interval = 8000
-    elif quality == "deep":
-        sessions["screen_sub"].first_peek_samples = 16000
-        sessions["screen_sub"].peek_interval = 28000
+        sessions["screen_sub"].first_peek_samples = 12800
+        sessions["screen_sub"].peek_interval = 16000
+        sessions["screen_sub"].max_samples = SAMPLE_RATE * 6
+    elif quality in ("deep", "turbo"):
+        sessions["screen_sub"].first_peek_samples = 38400
+        sessions["screen_sub"].peek_interval = 48000
+        sessions["screen_sub"].max_samples = int(SAMPLE_RATE * 4.5)
     elif quality in JAPANESE_ONLY_QUALITIES:
-        sessions["screen_sub"].first_peek_samples = 10000
-        sessions["screen_sub"].peek_interval = 12000
+        sessions["screen_sub"].first_peek_samples = 22400
+        sessions["screen_sub"].peek_interval = 32000
+        sessions["screen_sub"].max_samples = SAMPLE_RATE * 5
     else:
-        sessions["screen_sub"].first_peek_samples = 11200
-        sessions["screen_sub"].peek_interval = 14400
+        sessions["screen_sub"].first_peek_samples = 22400
+        sessions["screen_sub"].peek_interval = 32000
+        sessions["screen_sub"].max_samples = SAMPLE_RATE * 5
     sessions["practice"].peek_interval = 9000 if quality in ("medium", "deep", "turbo") else 7000
 
 
@@ -2516,6 +3557,81 @@ def main():
 
     es_helper_wm = None
     jp_helper_wm = None
+    fast_peek_lock = threading.Lock()
+    fast_peek_wm = None
+    fast_peek_failed = False
+    fast_peek_loading = False
+    fast_peek_gen = 0
+
+    def release_fast_peek_helper():
+        nonlocal fast_peek_wm, fast_peek_failed, fast_peek_loading, fast_peek_gen
+        old_fp = None
+        with fast_peek_lock:
+            fast_peek_gen += 1
+            old_fp = fast_peek_wm
+            fast_peek_wm = None
+            fast_peek_failed = False
+            fast_peek_loading = False
+        if old_fp is not None:
+            del old_fp
+            gc.collect()
+
+    def start_fast_peek_preload():
+        nonlocal fast_peek_loading
+        cur_engine = str(getattr(wm, "engine_name", config.get("engine", "faster-whisper")))
+        cur_quality = config.get("resolved_quality", "")
+        if cur_engine != "faster-whisper" or get_system_ram_gb() < 10.0:
+            return
+        candidates = ("tiny",) if cur_quality == "fast" else ("tiny", "base")
+        with fast_peek_lock:
+            if fast_peek_wm is not None or fast_peek_loading or fast_peek_failed:
+                return
+            fast_peek_loading = True
+            my_gen = fast_peek_gen
+
+        def _bg_load():
+            nonlocal fast_peek_wm, fast_peek_failed, fast_peek_loading
+            loaded = None
+            for cand_name in candidates:
+                try:
+                    loaded = load_whisper_model(
+                        cand_name,
+                        allow_download=False,
+                        quality="fast",
+                        prefer_mlx=False,
+                    )
+                    break
+                except Exception:
+                    continue
+            with fast_peek_lock:
+                if my_gen == fast_peek_gen:
+                    if loaded is not None:
+                        fast_peek_wm = loaded
+                    else:
+                        fast_peek_failed = True
+                    fast_peek_loading = False
+                else:
+                    loaded = None
+
+        t = threading.Thread(target=_bg_load, daemon=True, name="sumikoto-fast-peek-preload")
+        t.start()
+
+    def ensure_fast_peek_helper():
+        cur_engine = str(getattr(wm, "engine_name", config.get("engine", "faster-whisper")))
+        eligible = cur_engine == "faster-whisper" and get_system_ram_gb() >= 10.0
+        if not eligible:
+            if fast_peek_wm is not None:
+                release_fast_peek_helper()
+            return None
+        need_start = False
+        with fast_peek_lock:
+            if fast_peek_wm is not None:
+                return fast_peek_wm
+            if not fast_peek_loading and not fast_peek_failed:
+                need_start = True
+        if need_start:
+            start_fast_peek_preload()
+        return None
 
     def ensure_es_helper():
         nonlocal es_helper_wm
@@ -2581,6 +3697,10 @@ def main():
         "deck_words_ja": [],
         "screen_context_words": [],
         "screen_recent_lines": [],
+        "custom_model_path": "",
+        "active_custom_path": "",
+        "custom_model_tier": "",
+        "custom_model_size_mb": None,
     }
     sessions = {
         "mic": StreamSession(subtitle_mode=False, practice_mode=False),
@@ -2604,6 +3724,7 @@ def main():
         "vad": "silero",
         "cpu_threads": CPU_THREADS,
     })
+    start_fast_peek_preload()
 
     for line in sys.stdin:
         line = line.strip()
@@ -2633,6 +3754,125 @@ def main():
             req_quality = req.get("quality")
             if req_quality in ALL_STT_QUALITIES:
                 config["quality"] = req_quality
+            if "custom_model_path" in req:
+                config["custom_model_path"] = str(req.get("custom_model_path") or "").strip()[:500]
+
+            custom_ref = config["custom_model_path"]
+            if custom_ref and re.match(r"^https?://", custom_ref.lower()):
+                config["active_custom_path"] = custom_ref
+                config["custom_model_tier"] = "medium"
+                config["custom_model_size_mb"] = None
+                config["auto_summary"] = "API HTTP de voz"
+                config["fallback_note"] = ""
+                emit({
+                    "id": req_id,
+                    "ok": True,
+                    "quality": config["quality"],
+                    "resolved_quality": config["resolved_quality"],
+                    "auto_summary": config["auto_summary"],
+                    "fallback_note": "",
+                    "model": custom_ref,
+                    "engine": "http-asr",
+                    "custom_model_path": custom_ref,
+                    "custom_model_tier": "medium",
+                    "custom_model_size_mb": None,
+                    "deck_words_count": len(config["deck_words_ja"]),
+                    "ms": int((time.perf_counter() - t0) * 1000),
+                })
+                continue
+
+            if custom_ref:
+                tier_id, tier_label, size_mb = detect_custom_model_tier(custom_ref)
+                tier_interval_q = "fast" if tier_id == "fast" else ("deep" if tier_id == "high" else "medium")
+                if custom_ref != config["active_custom_path"]:
+                    try:
+                        old_wm = wm
+                        wm = None
+                        del old_wm
+                        gc.collect()
+                        clear_mlx_memory()
+
+                        new_wm = load_custom_stt_model(custom_ref, allow_download=True)
+                        wm = new_wm
+                        config["active_custom_path"] = custom_ref
+                        config["custom_model_tier"] = tier_id
+                        config["custom_model_size_mb"] = size_mb
+                        config["resolved_quality"] = tier_interval_q
+                        config["engine"] = str(getattr(wm, "engine_name", "faster-whisper"))
+                        config["model"] = custom_ref
+                        config["auto_summary"] = f"Propio ({tier_label})"
+                        config["fallback_note"] = ""
+                        release_fast_peek_helper()
+                        _apply_session_intervals(sessions, tier_interval_q, config["engine"])
+                        start_fast_peek_preload()
+                    except Exception as exc:
+                        # Fallback seguro: si el modelo propio falla, usar el predeterminado sin romper la escucha
+                        config["active_custom_path"] = ""
+                        config["custom_model_tier"] = ""
+                        config["custom_model_size_mb"] = None
+                        if config["quality"] == "auto":
+                            fb_q, _fb_sum = resolve_auto_quality(
+                                hint_lang=config["hint_lang"],
+                                has_mlx=has_mlx_whisper(),
+                                has_mlx_audio_rt=has_mlx_audio(),
+                                has_onnx_asr_rt=has_onnx_asr(),
+                                ram_gb=get_system_ram_gb(),
+                                cached_qualities=detect_cached_qualities(),
+                            )
+                        else:
+                            fb_q, _fb_note = resolve_effective_quality(
+                                config["quality"],
+                                has_mlx_audio_rt=has_mlx_audio(),
+                                has_onnx_asr_rt=has_onnx_asr(),
+                                has_mlx=has_mlx_whisper(),
+                            )
+                        if wm is None:
+                            try:
+                                wm = load_whisper_model(
+                                    QUALITY_TO_MODEL[fb_q],
+                                    allow_download=False,
+                                    quality=fb_q,
+                                    prefer_mlx=True,
+                                )
+                            except Exception:
+                                wm, _fv, _vm, fb_q, _mn, _rs = boot_models()
+                        config["resolved_quality"] = fb_q
+                        config["engine"] = str(getattr(wm, "engine_name", "faster-whisper"))
+                        config["model"] = _model_id_for_loaded(fb_q, config["engine"])
+                        fb_label = QUALITY_DISPLAY_LABELS.get(fb_q, fb_q)
+                        short_reason = str(exc or "").strip().split("\n")[0][:100]
+                        config["auto_summary"] = f"Predeterminado → {fb_label}"
+                        config["fallback_note"] = (
+                            f"Modelo propio no disponible ({short_reason}); usando predeterminado ({fb_label})"
+                            if short_reason
+                            else f"Modelo propio no disponible; usando predeterminado ({fb_label})"
+                        )
+                        release_fast_peek_helper()
+                        _apply_session_intervals(sessions, fb_q, config["engine"])
+                        start_fast_peek_preload()
+
+                emit({
+                    "id": req_id,
+                    "ok": True,
+                    "quality": config["quality"],
+                    "resolved_quality": config["resolved_quality"],
+                    "auto_summary": config["auto_summary"],
+                    "fallback_note": config["fallback_note"],
+                    "model": config["model"],
+                    "engine": config["engine"],
+                    "custom_model_path": config["active_custom_path"],
+                    "custom_model_tier": config["custom_model_tier"] or None,
+                    "custom_model_size_mb": config["custom_model_size_mb"],
+                    "deck_words_count": len(config["deck_words_ja"]),
+                    "ms": int((time.perf_counter() - t0) * 1000),
+                })
+                continue
+
+            had_active_custom = bool(config["active_custom_path"])
+            if had_active_custom:
+                config["active_custom_path"] = ""
+                config["custom_model_tier"] = ""
+                config["custom_model_size_mb"] = None
 
             if config["quality"] == "auto":
                 target_quality, target_summary = resolve_auto_quality(
@@ -2649,10 +3889,11 @@ def main():
                     config["quality"],
                     has_mlx_audio_rt=has_mlx_audio(),
                     has_onnx_asr_rt=has_onnx_asr(),
+                    has_mlx=has_mlx_whisper(),
                 )
                 target_summary = QUALITY_DISPLAY_LABELS.get(target_quality, target_quality)
 
-            if target_quality in QUALITY_TO_MODEL and target_quality != config["resolved_quality"]:
+            if target_quality in QUALITY_TO_MODEL and (had_active_custom or target_quality != config["resolved_quality"]):
                 target_model = QUALITY_TO_MODEL[target_quality]
                 try:
                     # Liberar primero el modelo anterior en 8 GB M1 antes de cargar uno nuevo pesado
@@ -2674,7 +3915,9 @@ def main():
                     config["fallback_note"] = fallback_note
                     config["engine"] = str(getattr(wm, "engine_name", "faster-whisper"))
                     config["model"] = _model_id_for_loaded(target_quality, config["engine"])
+                    release_fast_peek_helper()
                     _apply_session_intervals(sessions, target_quality, config["engine"])
+                    start_fast_peek_preload()
                 except Exception as exc:
                     # Intentar restaurar el modelo previo en caché si falló el cambio
                     if wm is None:
@@ -2755,7 +3998,7 @@ def main():
             if channel == "sys_ref":
                 sys_ref_buf.reset()
             else:
-                sessions.get(channel, sessions["mic"]).reset()
+                sessions.get(channel, sessions["mic"]).reset(clear_music=True)
             emit({"id": req_id, "ok": True, "state": "idle", "word_detected": False})
             continue
 
@@ -2794,6 +4037,11 @@ def main():
                     )
                     else None
                 )
+                fast_peek_for_call = (
+                    ensure_fast_peek_helper()
+                    if channel == "screen_sub"
+                    else None
+                )
                 res = active_session.push_chunk(
                     chunk_f32,
                     vad_model,
@@ -2807,6 +4055,7 @@ def main():
                     sys_ref_buf=sys_ref_buf if channel == "mic" else None,
                     es_helper_wm=helper_for_call,
                     jp_helper_wm=jp_helper_for_call,
+                    fast_peek_wm=fast_peek_for_call,
                 )
                 if channel == "screen_sub":
                     if res.get("partial_text"):

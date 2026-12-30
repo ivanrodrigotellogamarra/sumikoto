@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PracticeCard } from '../types/app';
 import {
+  buildCombinedRollingSubtitleSegments,
+  buildProgressiveSubtitleSegments,
   buildWordGlossDictionary,
   collectUnresolvedJapaneseWords,
   segmentAnnotatedJapanese,
@@ -127,5 +129,100 @@ describe('collectUnresolvedJapaneseWords', () => {
     expect(out[1]).toBe('かな');
     expect(out).not.toContain('あ');
     expect(out).not.toContain('既知');
+  });
+});
+
+describe('buildProgressiveSubtitleSegments', () => {
+  it('builds kanjiByKana safely and nulls out ambiguous same-priority homophones', () => {
+    const dict = buildWordGlossDictionary(
+      [
+        makeCard({ id: 'h1', kanji: '神', kana: 'かみ', meaningEs: 'dios' }),
+        makeCard({ id: 'h2', kanji: '紙', kana: 'かみ', meaningEs: 'papel' }),
+      ],
+      [],
+    );
+    expect(dict.kanjiByKana?.get('こころ')?.surface).toBe('心');
+    expect(dict.kanjiByKana?.get('すこし')?.surface).toBe('少し');
+    expect(dict.kanjiByKana?.get('かみ')).toBeNull();
+  });
+
+  it('keeps active trailing syllables in kana and upgrades completed known words to kanji while live', () => {
+    const dict = buildWordGlossDictionary([], []);
+
+    const s1 = buildProgressiveSubtitleSegments('こ', dict, { isLive: true });
+    expect(s1).toHaveLength(1);
+    expect(s1[0].text).toBe('こ');
+    expect(s1[0].isLiveKana).toBe(true);
+
+    const s2 = buildProgressiveSubtitleSegments('こころ', dict, { isLive: true });
+    expect(s2).toHaveLength(1);
+    expect(s2[0].text).toBe('こころ');
+    expect(s2[0].isLiveKana).toBe(true);
+
+    const s3 = buildProgressiveSubtitleSegments('こころがすこ', dict, { isLive: true });
+    expect(s3[0].text).toBe('心');
+    expect(s3[0].reading).toBe('こころ');
+    expect(s3[0].hasKanji).toBe(true);
+    expect(s3[0].isLiveDraft).toBe(true);
+    expect(s3[1].text).toBe('が');
+    expect(s3[1].isLiveDraft).toBe(true);
+    expect(s3[2].text).toBe('すこ');
+    expect(s3[2].isLiveKana).toBe(true);
+    expect(s3[2].isLiveDraft).toBe(true);
+    expect(s3[2].needsLookup).toBe(false);
+  });
+
+  it('combines frozen white lockedPrefix segments with warm cream-yellow liveTail segments', () => {
+    const dict = buildWordGlossDictionary([], []);
+    const combined = buildCombinedRollingSubtitleSegments({
+      lockedPrefix: '心は少し',
+      liveTail: 'つら',
+      dict,
+    });
+    const frozenFirst = combined.find((s) => s.text === '心');
+    const liveLast = combined[combined.length - 1];
+    expect(frozenFirst?.isLiveDraft).toBeFalsy();
+    expect(combined.some((s) => s.text === ' ')).toBe(true);
+    expect(liveLast.text).toBe('つら');
+    expect(liveLast.isLiveDraft).toBe(true);
+    expect(liveLast.isLiveKana).toBe(true);
+
+    // Intra-utterance liveStablePrefix renders white frozen seamlessly before liveTail with NO extra space
+    const intra = buildCombinedRollingSubtitleSegments({
+      lockedPrefix: '',
+      liveStablePrefix: '何もかも',
+      liveTail: '書いてあ',
+      dict,
+      allowOnlineLookup: true,
+    });
+    expect(intra.some((s) => s.text === ' ')).toBe(false);
+    const stableSeg = intra.find((s) => !s.isLiveDraft);
+    const tailSeg = intra[intra.length - 1];
+    expect(stableSeg).toBeDefined();
+    expect(stableSeg?.needsLookup).toBeFalsy();
+    expect(tailSeg.isLiveDraft).toBe(true);
+  });
+
+  it('replaces unknown kanji with aligned kana from kanaHint and clears stuck lookup flags offline', () => {
+    const dict = buildWordGlossDictionary(
+      [makeCard({ kanji: '来た', kana: 'きた', meaningEs: 'vino' })],
+      [],
+    );
+
+    const replaced = buildProgressiveSubtitleSegments('鬼殺隊が来た', dict, {
+      isLive: false,
+      kanaHint: 'きさつたいがきた',
+      allowOnlineLookup: true,
+    });
+    expect(replaced[0].text).toBe('きさつたい');
+    expect(replaced[0].hasKanji).toBe(false);
+    expect(replaced[0].needsLookup).toBe(false);
+
+    const offlineNoHint = buildProgressiveSubtitleSegments('鬼殺隊！', dict, {
+      isLive: false,
+      allowOnlineLookup: false,
+    });
+    const unk = offlineNoHint.find((s) => s.text.includes('鬼'));
+    expect(unk?.needsLookup).toBeFalsy();
   });
 });

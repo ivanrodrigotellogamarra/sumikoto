@@ -1,11 +1,12 @@
 import React from 'react';
 import { AudioSpeakerIcon } from '../../components/AudioIcon';
+import { SumiCombobox } from '../../components/SumiCombobox';
 import { soundEngine } from '../../core/audio';
 import { convertAnkiFurigana } from '../../core/deckImporter';
 import { extractKanjiChars } from '../../core/handwritingRecognizer';
 import { renderFuriganaNodes } from '../../shared/japaneseMarkup';
 import { stripAnnotationToKanji } from '../../shared/japaneseText';
-import type { ManualCardDraft } from './manualBuilderUtils';
+import { SUGGESTED_CATEGORIES, type ManualCardDraft } from './manualBuilderUtils';
 
 function renderRubyPreview(annotated: string): React.ReactNode[] {
   return renderFuriganaNodes(convertAnkiFurigana(annotated), {
@@ -220,13 +221,13 @@ export const ManualCardEditorItem: React.FC<ManualCardEditorItemProps> = ({
               </label>
               <label className="manual-field">
                 <span>Categoría</span>
-                <input
-                  type="text"
-                  list="sumikoto-manual-categories"
-                  className="kotobako-selector-input"
-                  placeholder="Verbos"
+                <SumiCombobox
                   value={draft.category}
-                  onChange={(e) => onUpdate({ category: e.target.value })}
+                  options={SUGGESTED_CATEGORIES}
+                  placeholder="Verbos"
+                  ariaLabel="Categoría"
+                  inputClassName="kotobako-selector-input"
+                  onChange={(val) => onUpdate({ category: val })}
                 />
               </label>
             </div>

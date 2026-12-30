@@ -49,10 +49,25 @@ export interface AiLiveCallViewProps {
   callScreenReadEsSubsOn: boolean;
   callSubOverlayOn: boolean;
   callSubHistoryRecordOn?: boolean;
-  screenSubCurrent: { text: string; isFinal: boolean } | null;
+  screenSubCurrent: {
+    text: string;
+    isFinal: boolean;
+    lockedPrefix?: string;
+    liveStablePrefix?: string;
+    liveTail?: string;
+    previousLine?: string;
+    kanaHint?: string;
+  } | null;
   screenSubHistory: string[];
   screenSubViewOffset: number;
   screenSubListeningLive: boolean;
+  screenSubAudioActive?: boolean;
+  screenSubMusicActive?: boolean;
+  screenSubAiStatus?: {
+    state: 'idle' | 'checking' | 'ok' | 'corrected' | 'error';
+    ms?: number;
+    note?: string;
+  };
   screenSubRefining: boolean;
   screenSubRefined: boolean;
   screenSubCopied: boolean;
@@ -68,6 +83,14 @@ export interface AiLiveCallViewProps {
   callInputRef: React.RefObject<HTMLInputElement | null>;
   modelSelectorNode: React.ReactNode;
   renderGlossedJapanese: (annotated: string, isStreaming: boolean) => React.ReactNode;
+  renderSubtitleJapanese?: (
+    text: string,
+    isLive: boolean,
+    kanaHint?: string,
+    lockedPrefix?: string,
+    liveTail?: string,
+    liveStablePrefix?: string,
+  ) => React.ReactNode;
   onFeedScroll: (el: HTMLDivElement) => void;
   onFeedWheelUp: () => void;
   onBargeIn: () => void;
@@ -134,6 +157,9 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
   screenSubHistory,
   screenSubViewOffset,
   screenSubListeningLive,
+  screenSubAudioActive = false,
+  screenSubMusicActive = false,
+  screenSubAiStatus,
   screenSubRefining,
   screenSubRefined,
   screenSubCopied,
@@ -149,6 +175,7 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
   callInputRef,
   modelSelectorNode,
   renderGlossedJapanese,
+  renderSubtitleJapanese,
   onFeedScroll,
   onFeedWheelUp,
   onBargeIn,
@@ -210,9 +237,23 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
     screenSubViewOffset > 0
       ? (screenSubHistory[screenSubHistory.length - 1 - screenSubViewOffset] ?? '')
       : (screenSubCurrent?.text ?? '');
+  const copyableSubText =
+    displayedSubText || (screenSubViewOffset === 0 ? (screenSubCurrent?.previousLine ?? '') : '');
   const canStepSubBack =
     screenSubHistory.length > 1 && screenSubViewOffset < screenSubHistory.length - 1;
   const canStepSubForward = screenSubViewOffset > 0;
+  const subAudioState: 'running' | 'audio' | 'idle' =
+    screenSubListeningLive && screenSubViewOffset === 0
+      ? 'running'
+      : screenSubAudioActive && screenSubViewOffset === 0
+        ? 'audio'
+        : 'idle';
+  const subAudioLampTitle =
+    subAudioState === 'running'
+      ? 'Corriendo · transcribiendo voz JP'
+      : subAudioState === 'audio'
+        ? 'Tomando audio del video'
+        : 'Sin audio del video';
 
   const screenPreviewNode = callScreenOn ? (
     <div
@@ -277,6 +318,14 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
           onClick={onToggleScreenSubtitles}
         >
           <IconCaptions />
+          {callScreenSubsOn && callScreenHasAudio ? (
+            <span
+              className={`ai-sub-audio-lamp is-compact is-${subAudioState}`}
+              data-audio-state={subAudioState}
+              title={subAudioLampTitle}
+              aria-hidden="true"
+            />
+          ) : null}
           <span>
             {!callScreenHasAudio
               ? 'Sin audio'
@@ -437,27 +486,43 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
       <div className="ai-call-subtitle-bar" role="region" aria-label="Subtítulos japoneses en vivo">
         <div className="ai-call-subtitle-head">
           <span className="ai-call-subtitle-status">
+            <span
+              className={`ai-sub-audio-lamp is-${subAudioState}`}
+              data-audio-state={subAudioState}
+              title={subAudioLampTitle}
+              aria-hidden="true"
+            />
             {screenSubListeningLive && screenSubViewOffset === 0 ? (
-              <>
-                <span className="ai-live-dot" aria-hidden="true" />
-                Escuchando audio JP…
-              </>
+              'Corriendo · transcribiendo JP…'
+            ) : screenSubMusicActive && screenSubViewOffset === 0 && !displayedSubText ? (
+              'Música detectada…'
+            ) : screenSubAudioActive && screenSubViewOffset === 0 && !displayedSubText ? (
+              'Tomando audio del video…'
             ) : screenSubRefining && screenSubViewOffset === 0 ? (
-              <>
-                <span className="ai-live-dot" aria-hidden="true" />
-                Refinando con vista…
-              </>
-            ) : displayedSubText ? (
-              <>
-                {screenSubViewOffset > 0
-                  ? `Subtítulo anterior (${screenSubHistory.length - screenSubViewOffset}/${screenSubHistory.length})`
+              'Refinando con vista…'
+            ) : copyableSubText ? (
+              screenSubViewOffset > 0
+                ? `Subtítulo anterior (${screenSubHistory.length - screenSubViewOffset}/${screenSubHistory.length})`
+                : !displayedSubText && screenSubCurrent?.previousLine && screenSubRefined
+                  ? 'Verificado con IA · esperando siguiente frase'
                   : screenSubRefined
                     ? 'Subtítulo fijado · IA + vista'
-                    : 'Subtítulo fijado · pasa el cursor por cada palabra'}
-              </>
+                    : screenSubAudioActive
+                      ? 'Subtítulo fijado · tomando audio'
+                      : 'Subtítulo fijado · sin audio'
             ) : (
-              'Esperando audio japonés del video…'
+              'Sin audio del video'
             )}
+            {screenSubMusicActive && screenSubViewOffset === 0 ? (
+              <span
+                className="ai-sub-music-badge"
+                data-music-active="true"
+                title="Música detectada"
+                aria-label="Música detectada"
+              >
+                ♪
+              </span>
+            ) : null}
           </span>
           <div className="ai-call-subtitle-tools">
             <button
@@ -489,16 +554,26 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
               title={
                 !aiReady
                   ? 'Conecta una IA para analizar la pantalla y mejorar la precisión de lo que escucha'
-                  : callScreenAiContextOn
-                    ? 'La IA analiza la pantalla y el diálogo para afinar lo que escucha Whisper (clic para desactivar)'
-                    : 'Activar análisis visual y de contexto con IA para subtítulos más precisos'
+                  : screenSubAiStatus?.state === 'error'
+                    ? `Contexto IA con error: ${screenSubAiStatus.note || 'sin respuesta'}`
+                    : callScreenAiContextOn
+                      ? 'La IA verifica y corrige rápidamente cada frase (clic para desactivar)'
+                      : 'Activar verificación rápida con IA para subtítulos más precisos'
               }
               onClick={() => {
                 soundEngine.playHover();
                 onToggleAiContextSubs();
               }}
             >
-              Contexto IA
+              {callScreenAiContextOn && aiReady && screenSubAiStatus?.state === 'checking'
+                ? 'Contexto IA · …'
+                : callScreenAiContextOn && aiReady && screenSubAiStatus?.state === 'ok'
+                  ? `Contexto IA · ✓${screenSubAiStatus.ms != null ? ` ${screenSubAiStatus.ms}ms` : ''}`
+                  : callScreenAiContextOn && aiReady && screenSubAiStatus?.state === 'corrected'
+                    ? `Contexto IA · ✦${screenSubAiStatus.ms != null ? ` ${screenSubAiStatus.ms}ms` : ''}`
+                    : callScreenAiContextOn && aiReady && screenSubAiStatus?.state === 'error'
+                      ? 'Contexto IA · ⚠'
+                      : 'Contexto IA'}
             </button>
             {onToggleSubHistoryRecord ? (
               <button
@@ -560,14 +635,14 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
                 </button>
               </>
             ) : null}
-            {displayedSubText ? (
+            {copyableSubText ? (
               <>
                 <button
                   type="button"
                   className="ai-sub-nav-btn"
                   title="Copiar subtítulo"
                   aria-label="Copiar subtítulo"
-                  onClick={() => onCopySubtitle(displayedSubText)}
+                  onClick={() => onCopySubtitle(copyableSubText)}
                 >
                   {screenSubCopied ? <IconCheck /> : <IconCopy />}
                 </button>
@@ -577,7 +652,7 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
                   title="Preguntar a la IA por este subtítulo"
                   onClick={() => {
                     soundEngine.playHover();
-                    onAskSubtitle(displayedSubText);
+                    onAskSubtitle(copyableSubText);
                   }}
                 >
                   Preguntar
@@ -586,10 +661,30 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
             ) : null}
           </div>
         </div>
+        {screenSubViewOffset === 0 && screenSubCurrent?.previousLine ? (
+          <p
+            key={screenSubCurrent.previousLine}
+            className="ai-call-subtitle-prev"
+            lang="ja"
+          >
+            {renderGlossedJapanese(screenSubCurrent.previousLine, false)}
+          </p>
+        ) : null}
         {displayedSubText ? (
           <p className="ai-call-subtitle-text" lang="ja">
-            {renderGlossedJapanese(displayedSubText, false)}
+            {renderSubtitleJapanese
+              ? renderSubtitleJapanese(
+                  displayedSubText,
+                  screenSubViewOffset === 0 && Boolean(screenSubCurrent && !screenSubCurrent.isFinal),
+                  screenSubViewOffset === 0 ? screenSubCurrent?.kanaHint : undefined,
+                  screenSubViewOffset === 0 ? screenSubCurrent?.lockedPrefix : undefined,
+                  screenSubViewOffset === 0 ? screenSubCurrent?.liveTail : undefined,
+                  screenSubViewOffset === 0 ? screenSubCurrent?.liveStablePrefix : undefined,
+                )
+              : renderGlossedJapanese(displayedSubText, false)}
           </p>
+        ) : screenSubViewOffset === 0 && screenSubCurrent?.previousLine ? (
+          <p className="ai-call-subtitle-placeholder">Esperando siguiente oración…</p>
         ) : (
           <p className="ai-call-subtitle-placeholder">
             Reproduce un video en japonés: los subtítulos también se superponen sobre el video en

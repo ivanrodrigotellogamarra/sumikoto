@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld('sumikotoAPI', {
   sttStreamReset: (channel) => ipcRenderer.invoke('stt:streamReset', { channel }),
   canSilentSystemLoopback: () => ipcRenderer.invoke('stt:canSilentLoopback'),
   sttSetConfig: (payload) => ipcRenderer.invoke('stt:setConfig', payload),
+  pickSttModelDialog: () => ipcRenderer.invoke('stt:pickModelDialog'),
+  inspectSttModelPath: (rawPath) => ipcRenderer.invoke('stt:inspectModelPath', rawPath),
   sttSetScreenContext: (payload) => ipcRenderer.invoke('stt:setScreenContext', payload),
   warmupStt: () => ipcRenderer.invoke('stt:warmup'),
   listScreenSources: () => ipcRenderer.invoke('screen:listSources'),

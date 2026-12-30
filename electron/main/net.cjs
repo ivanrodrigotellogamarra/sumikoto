@@ -147,14 +147,40 @@ function readNodeResponseBuffer(res) {
   });
 }
 
+function isPrivateLanHost(hostname) {
+  const host = String(hostname || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '');
+  if (!host) return false;
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
+  if (host.endsWith('.local')) return true;
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!ipv4) return false;
+  const a = Number(ipv4[1]);
+  const b = Number(ipv4[2]);
+  const c = Number(ipv4[3]);
+  const d = Number(ipv4[4]);
+  if ([a, b, c, d].some((n) => n < 0 || n > 255)) return false;
+  // Bloquear link-local cloud metadata 169.254.x.x
+  if (a === 169 && b === 254) return false;
+  if (a === 10) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return false;
+}
+
 function isAllowedAiUrl(rawUrl) {
-  const s = String(rawUrl || '');
-  return (
-    s.startsWith('https://') ||
-    s.startsWith('http://127.0.0.1') ||
-    s.startsWith('http://localhost') ||
-    s.startsWith('http://[::1]')
-  );
+  const s = String(rawUrl || '').trim();
+  if (!s) return false;
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === 'https:') return true;
+    if (parsed.protocol === 'http:') return isPrivateLanHost(parsed.hostname);
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 function isTrustedLocalUrl(url) {

@@ -5,6 +5,7 @@ import {
   computeAiTurnCostUsd,
   detectProviderFromApiKey,
   estimateJapaneseMixTokens,
+  FAST_SUBTITLE_VERIFY_SYSTEM_PROMPT,
   formatDurationSec,
   formatTokenCount,
   formatUsdCost,
@@ -25,6 +26,7 @@ import {
   wrapPcm16ToWavDataUrl,
   type AiProviderAdapter,
 } from './index';
+import { runRawStream } from './transport';
 
 function makeConfig(overrides: Partial<AiConfig> = {}): AiConfig {
   return {
@@ -206,6 +208,91 @@ describe('subtitleVision', () => {
       'こんにちは',
     ]);
     expect(deduped.refinedJa).toBe('元気ですか？');
+
+    expect(parseSubtitleRefinerOutput('OK', '恋は嘘をつけない')).toEqual({
+      refinedJa: '恋は嘘をつけない',
+      contextWords: [],
+      changed: false,
+    });
+    expect(parseSubtitleRefinerOutput('JA: OK.', 'この心に')).toEqual({
+      refinedJa: 'この心に',
+      contextWords: [],
+      changed: false,
+    });
+    expect(parseSubtitleRefinerOutput('問題なし', '何もかも書いてある')).toEqual({
+      refinedJa: '何もかも書いてある',
+      contextWords: [],
+      changed: false,
+    });
+    expect(parseSubtitleRefinerOutput('どんなに平気な振りしても', 'どんなに兵器なふりしても')).toEqual({
+      refinedJa: 'どんなに平気な振りしても',
+      contextWords: [],
+      changed: true,
+    });
+    expect(FAST_SUBTITLE_VERIFY_SYSTEM_PROMPT.toLowerCase()).not.toContain('letra cantada');
+
+    // Gemma 4 <|channel>thought...<channel|> tags are stripped cleanly
+    expect(
+      parseSubtitleRefinerOutput(
+        '<|channel>thought\nchecking...\n<channel|>OK',
+        '恋は嘘をつけない',
+      ),
+    ).toEqual({
+      refinedJa: '恋は嘘をつけない',
+      contextWords: [],
+      changed: false,
+    });
+    expect(
+      parseSubtitleRefinerOutput(
+        '<|channel>thought\nfix kanji\n<channel|>どんなに平気な振りしても',
+        'どんなに兵器なふりしても',
+      ),
+    ).toEqual({
+      refinedJa: 'どんなに平気な振りしても',
+      contextWords: [],
+      changed: true,
+    });
+  });
+
+  it('buffers early Electron IPC stream events fired before aiStreamStart resolves', async () => {
+    const prevApi = window.sumikotoAPI;
+    let emitEvt:
+      | ((evt: { streamId: string; type: 'chunk' | 'end' | 'error'; text?: string }) => void)
+      | null = null;
+    try {
+      window.sumikotoAPI = {
+        ...prevApi,
+        onAiStreamEvent: (cb) => {
+          emitEvt = cb;
+          return () => {
+            emitEvt = null;
+          };
+        },
+        aiStreamStart: async (payload) => {
+          emitEvt?.({ streamId: payload.streamId || 'fallback_id', type: 'chunk', text: 'OK' });
+          emitEvt?.({ streamId: payload.streamId || 'fallback_id', type: 'end' });
+          return { ok: true, streamId: payload.streamId || 'fallback_id', status: 200 };
+        },
+        aiStreamAbort: async () => true,
+      } as typeof window.sumikotoAPI;
+
+      let out = '';
+      const res = await runRawStream(
+        {
+          url: 'http://127.0.0.1:1234/v1/chat/completions',
+          headers: {},
+          body: '{}',
+          timeoutMs: 1500,
+        },
+        (chunk) => {
+          out += chunk;
+        },
+      );
+      expect(res.ok).toBe(true);
+      expect(out).toBe('OK');
+    } finally {
+      window.sumikotoAPI = prevApi;
+    }
   });
 });
 

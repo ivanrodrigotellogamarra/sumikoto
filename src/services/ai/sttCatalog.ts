@@ -331,3 +331,227 @@ export function resolveQualityForFamilyChange(
   }
   return getSttFamilyById(familyId).defaultQuality;
 }
+
+export type CustomSttFamilyId =
+  | 'qwen'
+  | 'whisper'
+  | 'cohere'
+  | 'parakeet'
+  | 'voxtral'
+  | 'sensevoice'
+  | 'moonshine'
+  | 'wav2vec2'
+  | 'kotoba'
+  | 'anime_whisper'
+  | 'http_asr'
+  | 'generic_asr';
+
+export type CustomSttEngineHint =
+  | 'faster-whisper'
+  | 'mlx-whisper'
+  | 'mlx-audio'
+  | 'onnx-asr'
+  | 'transformers-asr'
+  | 'http-asr'
+  | 'auto';
+
+export interface CustomSttInspectMeta {
+  sizeBytes?: number;
+  format?: string;
+  architecture?: string;
+}
+
+export interface CustomSttModelAnalysis {
+  label: string;
+  family: CustomSttFamilyId;
+  familyLabel: string;
+  tier: SttTierId;
+  tierLabel: 'Rápido' | 'Medio' | 'Alto';
+  engineHint: CustomSttEngineHint;
+  engineLabel: string;
+  sizeMb?: number;
+  sizeLabel?: string;
+  reason: string;
+}
+
+const CUSTOM_STT_TIER_LABELS: Record<SttTierId, 'Rápido' | 'Medio' | 'Alto'> = {
+  fast: 'Rápido',
+  medium: 'Medio',
+  high: 'Alto',
+};
+
+const CUSTOM_STT_FAMILY_LABELS: Record<CustomSttFamilyId, string> = {
+  qwen: 'Qwen ASR',
+  whisper: 'Whisper',
+  cohere: 'Cohere Transcribe',
+  parakeet: 'Parakeet / NeMo',
+  voxtral: 'Voxtral',
+  sensevoice: 'SenseVoice',
+  moonshine: 'Moonshine',
+  wav2vec2: 'Wav2Vec2',
+  kotoba: 'Kotoba',
+  anime_whisper: 'Anime-Whisper',
+  http_asr: 'API HTTP de voz',
+  generic_asr: 'Transcripción de voz',
+};
+
+const CUSTOM_STT_ENGINE_LABELS: Record<CustomSttEngineHint, string> = {
+  'faster-whisper': 'CTranslate2',
+  'mlx-whisper': 'MLX Whisper',
+  'mlx-audio': 'MLX Audio',
+  'onnx-asr': 'ONNX ASR',
+  'transformers-asr': 'Transformers ASR',
+  'http-asr': 'HTTP ASR',
+  auto: 'Auto ASR',
+};
+
+function formatModelSizeMb(sizeMb: number): string {
+  if (sizeMb >= 1024) {
+    return `~${(sizeMb / 1024).toFixed(1)} GB`;
+  }
+  return `~${Math.max(1, Math.round(sizeMb))} MB`;
+}
+
+function detectCustomSttFamily(haystack: string, isHttp: boolean): CustomSttFamilyId {
+  if (isHttp) return 'http_asr';
+  if (/anime[-_ ]?whisper/.test(haystack)) return 'anime_whisper';
+  if (/kotoba/.test(haystack)) return 'kotoba';
+  if (/qwen/.test(haystack)) return 'qwen';
+  if (/cohere/.test(haystack)) return 'cohere';
+  if (/voxtral/.test(haystack)) return 'voxtral';
+  if (/parakeet|canary|nemo|gigaam/.test(haystack)) return 'parakeet';
+  if (/sense[-_ ]?voice|funasr/.test(haystack)) return 'sensevoice';
+  if (/moonshine/.test(haystack)) return 'moonshine';
+  if (/wav2vec|hubert|seamless|mms[-_ ]/.test(haystack)) return 'wav2vec2';
+  if (/whisper/.test(haystack)) return 'whisper';
+  return 'generic_asr';
+}
+
+function detectCustomSttEngine(
+  family: CustomSttFamilyId,
+  low: string,
+  format?: string,
+): CustomSttEngineHint {
+  if (family === 'http_asr') return 'http-asr';
+  if (format === 'onnx' || low.includes('onnx')) return 'onnx-asr';
+  if (format === 'ct2') return 'faster-whisper';
+  if (format === 'mlx' || low.includes('mlx')) {
+    if (
+      family === 'whisper' ||
+      family === 'kotoba' ||
+      family === 'anime_whisper'
+    ) {
+      return 'mlx-whisper';
+    }
+    return 'mlx-audio';
+  }
+  if (format === 'transformers') return 'transformers-asr';
+  if (
+    family === 'qwen' ||
+    family === 'cohere' ||
+    family === 'voxtral' ||
+    family === 'sensevoice' ||
+    family === 'moonshine' ||
+    family === 'wav2vec2'
+  ) {
+    return 'transformers-asr';
+  }
+  if (family === 'parakeet') return 'onnx-asr';
+  if (family === 'whisper' || family === 'kotoba' || family === 'anime_whisper') {
+    return 'faster-whisper';
+  }
+  return 'auto';
+}
+
+export function classifyCustomSttModel(
+  rawPathOrRepo: string,
+  metaOrSizeBytes?: number | CustomSttInspectMeta,
+): CustomSttModelAnalysis {
+  const cleaned = (rawPathOrRepo || '').trim().replace(/[\\/]+$/, '');
+  const isHttp = /^https?:\/\//i.test(cleaned);
+  const parts = cleaned.split(/[\\/]+/).filter(Boolean);
+  const rawBase = isHttp
+    ? (() => {
+        try {
+          const u = new URL(cleaned);
+          return u.host;
+        } catch {
+          return cleaned;
+        }
+      })()
+    : parts[parts.length - 1] || cleaned || 'Modelo propio';
+  const label = isHttp
+    ? `Servidor ASR (${rawBase})`
+    : rawBase.replace(/\.(bin|onnx|safetensors|npz|pt|gguf)$/i, '') || rawBase;
+
+  const meta: CustomSttInspectMeta =
+    typeof metaOrSizeBytes === 'number'
+      ? { sizeBytes: metaOrSizeBytes }
+      : metaOrSizeBytes ?? {};
+  const low = cleaned.toLowerCase();
+  const haystack = `${low} ${(meta.architecture || '').toLowerCase()}`;
+
+  const family = detectCustomSttFamily(haystack, isHttp);
+  const engineHint = detectCustomSttEngine(family, haystack, meta.format);
+
+  let tier: SttTierId = 'medium';
+  let sizeMb: number | undefined;
+  let sizeLabel: string | undefined;
+  let reason = 'Nivel equilibrado por defecto (si falla al cargar, se usa el predeterminado).';
+
+  if (isHttp) {
+    tier = 'medium';
+    reason = 'Endpoint HTTP de transcripción de voz (fallback automático al modelo local).';
+  } else if (
+    typeof meta.sizeBytes === 'number' &&
+    Number.isFinite(meta.sizeBytes) &&
+    meta.sizeBytes > 0
+  ) {
+    sizeMb = Math.round((meta.sizeBytes / (1024 * 1024)) * 10) / 10;
+    sizeLabel = formatModelSizeMb(sizeMb);
+    if (sizeMb <= 300) {
+      tier = 'fast';
+      reason = `Detectado como Rápido por su tamaño en disco (${sizeLabel}).`;
+    } else if (sizeMb <= 1150) {
+      tier = 'medium';
+      reason = `Detectado como Medio por su tamaño en disco (${sizeLabel}).`;
+    } else {
+      tier = 'high';
+      reason = `Detectado como Alto por su tamaño en disco (${sizeLabel}).`;
+    }
+  } else if (
+    /(?:^|[^a-z0-9])(?:tiny|base|nano|fast|lite|mini|250m|450m|0\.5b)(?:$|[^a-z0-9])/.test(haystack)
+  ) {
+    tier = 'fast';
+    reason = 'Detectado como Rápido por el nombre del modelo.';
+  } else if (/distil/.test(haystack)) {
+    tier = 'medium';
+    reason = 'Detectado como Medio (modelo destilado).';
+  } else if (
+    /(?:^|[^a-z0-9])(?:large|v3|kotoba|anime|1\.7b|2b|3b|4b|7b|voxtral|heavy|deep)(?:$|[^a-z0-9])/.test(
+      haystack,
+    )
+  ) {
+    tier = 'high';
+    reason = 'Detectado como Alto por el nombre del modelo.';
+  } else if (
+    /(?:^|[^a-z0-9])(?:small|medium|turbo|0\.6b|0\.8b|1b|1\.5b|parakeet|sensevoice|wav2vec2|qwen|cohere|moonshine)(?:$|[^a-z0-9])/.test(
+      haystack,
+    )
+  ) {
+    tier = 'medium';
+    reason = 'Detectado como Medio por el nombre o arquitectura del modelo.';
+  }
+
+  return {
+    label,
+    family,
+    familyLabel: CUSTOM_STT_FAMILY_LABELS[family],
+    tier,
+    tierLabel: CUSTOM_STT_TIER_LABELS[tier],
+    engineHint,
+    engineLabel: CUSTOM_STT_ENGINE_LABELS[engineHint],
+    ...(sizeMb !== undefined ? { sizeMb, sizeLabel } : {}),
+    reason,
+  };
+}

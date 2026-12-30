@@ -10,6 +10,11 @@ import type {
   StreamTutorCallbacks,
   StreamTutorParams,
 } from './adapters/types';
+import {
+  isRateLimitOrQuotaError,
+  resolveAutoRouteCandidates,
+  type AutoRouteTask,
+} from './modelCatalog';
 import { AI_PROVIDER_PRESETS, isAiConfigReady } from './presets';
 import { aiRequest } from './transport';
 
@@ -44,12 +49,42 @@ export function resetAiProviderRegistry(): void {
   activeRegistry = { ...DEFAULT_ADAPTERS };
 }
 
+function inferAutoRouteTask(config: AiConfig, params: CallTutorParams): AutoRouteTask {
+  if (params.imageBase64 || (params.images && params.images.length > 0)) return 'vision';
+  const level = params.thinkingLevelOverride ?? config.thinkingLevel;
+  if (level === 'high' || level === 'ultra') return 'analysis';
+  return 'chat';
+}
+
 export async function callAiTutorModel(config: AiConfig, params: CallTutorParams): Promise<string> {
-  const preset = AI_PROVIDER_PRESETS[config.provider];
-  if (preset.needsApiKey && !config.apiKey.trim()) {
-    throw new Error(`Falta configurar la API Key para ${preset.name}.`);
+  if (!config.autoRouteEnabled) {
+    const preset = AI_PROVIDER_PRESETS[config.provider];
+    if (preset.needsApiKey && !config.apiKey.trim()) {
+      throw new Error(`Falta configurar la API Key para ${preset.name}.`);
+    }
+    return getAiProviderAdapter(config.provider).callTutor(config, params);
   }
-  return getAiProviderAdapter(config.provider).callTutor(config, params);
+
+  const task = inferAutoRouteTask(config, params);
+  const candidates = resolveAutoRouteCandidates(config, task).slice(0, 3);
+  let lastError: unknown;
+  for (let i = 0; i < candidates.length; i += 1) {
+    const candidate = candidates[i];
+    const preset = AI_PROVIDER_PRESETS[candidate.provider];
+    if (preset.needsApiKey && !candidate.apiKey.trim()) continue;
+    try {
+      return await getAiProviderAdapter(candidate.provider).callTutor(candidate, params);
+    } catch (err) {
+      lastError = err;
+      if (i < candidates.length - 1 && isRateLimitOrQuotaError(err)) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('No hay ningún modelo IA conectado disponible para responder.');
 }
 
 export async function callAiTutorModelStream(
@@ -57,11 +92,41 @@ export async function callAiTutorModelStream(
   params: StreamTutorParams,
   callbacks: StreamTutorCallbacks,
 ): Promise<string> {
-  const preset = AI_PROVIDER_PRESETS[config.provider];
-  if (preset.needsApiKey && !config.apiKey.trim()) {
-    throw new Error(`Falta configurar la API Key para ${preset.name}.`);
+  if (!config.autoRouteEnabled) {
+    const preset = AI_PROVIDER_PRESETS[config.provider];
+    if (preset.needsApiKey && !config.apiKey.trim()) {
+      throw new Error(`Falta configurar la API Key para ${preset.name}.`);
+    }
+    return getAiProviderAdapter(config.provider).streamTutor(config, params, callbacks);
   }
-  return getAiProviderAdapter(config.provider).streamTutor(config, params, callbacks);
+
+  const task = inferAutoRouteTask(config, params);
+  const candidates = resolveAutoRouteCandidates(config, task).slice(0, 3);
+  let lastError: unknown;
+  for (let i = 0; i < candidates.length; i += 1) {
+    const candidate = candidates[i];
+    const preset = AI_PROVIDER_PRESETS[candidate.provider];
+    if (preset.needsApiKey && !candidate.apiKey.trim()) continue;
+    let emitted = false;
+    try {
+      return await getAiProviderAdapter(candidate.provider).streamTutor(candidate, params, {
+        ...callbacks,
+        onToken: (delta, fullText) => {
+          emitted = true;
+          callbacks.onToken(delta, fullText);
+        },
+      });
+    } catch (err) {
+      lastError = err;
+      if (!emitted && i < candidates.length - 1 && isRateLimitOrQuotaError(err)) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('No hay ningún modelo IA conectado disponible para responder.');
 }
 
 export async function testAiConnection(config: AiConfig): Promise<AiConnectionTestResult> {

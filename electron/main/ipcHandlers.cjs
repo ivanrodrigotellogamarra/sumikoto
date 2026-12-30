@@ -29,38 +29,306 @@ const VALID_STT_QUALITIES = new Set([
   'deep',
 ]);
 
+const STT_MODEL_MARKER_RE = /(?:^model\.bin$|^config\.json$|\.safetensors$|\.onnx$|\.npz$|\.pt$|\.gguf$)/i;
+
+function readModelArchitectureFromConfig(dirPath) {
+  const cfgPath = path.join(dirPath, 'config.json');
+  try {
+    if (!fs.existsSync(cfgPath)) return undefined;
+    const st = fs.statSync(cfgPath);
+    if (!st.isFile() || st.size > 65536) return undefined;
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    if (!parsed || typeof parsed !== 'object') return undefined;
+    if (typeof parsed.model_type === 'string' && parsed.model_type.trim()) {
+      return parsed.model_type.trim();
+    }
+    if (Array.isArray(parsed.architectures) && typeof parsed.architectures[0] === 'string') {
+      return parsed.architectures[0].trim();
+    }
+  } catch {
+    // Ignorar config.json ilegible o inválido
+  }
+  return undefined;
+}
+
+function detectFormatFromFlags(flags) {
+  if (flags.hasGgml) return 'ggml';
+  if (flags.hasCt2) return 'ct2';
+  if (flags.hasOnnx) return 'onnx';
+  if (flags.hasMlx || flags.hasSafetensors) return flags.hasMlx ? 'mlx' : 'transformers';
+  if (flags.hasPytorch) return 'transformers';
+  return 'unknown';
+}
+
+function inspectSttModelTarget(rawPath) {
+  const clean = typeof rawPath === 'string' ? rawPath.trim() : '';
+  if (!clean || clean.length > 500) {
+    return {
+      exists: false,
+      isDirectory: false,
+      path: clean,
+      name: '',
+      sizeBytes: 0,
+      hasModelFiles: false,
+      format: 'unknown',
+    };
+  }
+  const resolved = path.resolve(clean);
+  try {
+    if (!fs.existsSync(resolved)) {
+      return {
+        exists: false,
+        isDirectory: false,
+        path: clean,
+        name: path.basename(clean),
+        sizeBytes: 0,
+        hasModelFiles: false,
+        format: 'unknown',
+      };
+    }
+    const st = fs.statSync(resolved);
+    const flags = {
+      hasCt2: false,
+      hasOnnx: false,
+      hasMlx: false,
+      hasSafetensors: false,
+      hasPytorch: false,
+      hasGgml: false,
+    };
+    const markFile = (name) => {
+      const low = name.toLowerCase();
+      if (low === 'model.bin') flags.hasCt2 = true;
+      else if (low.endsWith('.onnx')) flags.hasOnnx = true;
+      else if (low.endsWith('.npz')) flags.hasMlx = true;
+      else if (low.endsWith('.safetensors')) flags.hasSafetensors = true;
+      else if (low === 'pytorch_model.bin' || low.endsWith('.pt')) flags.hasPytorch = true;
+      else if (low.endsWith('.gguf') || (low.startsWith('ggml') && low.endsWith('.bin'))) {
+        flags.hasGgml = true;
+      }
+    };
+    if (!st.isDirectory()) {
+      const base = path.basename(resolved);
+      markFile(base);
+      const format = detectFormatFromFlags(flags);
+      return {
+        exists: true,
+        isDirectory: false,
+        path: resolved,
+        name: base,
+        sizeBytes: st.size,
+        hasModelFiles: STT_MODEL_MARKER_RE.test(base) || format !== 'unknown',
+        format,
+      };
+    }
+    let totalBytes = 0;
+    let entriesSeen = 0;
+    let hasModelFiles = false;
+    const maxEntries = 250;
+    const walk = (dir, depth) => {
+      if (depth > 3 || entriesSeen >= maxEntries) return;
+      let items;
+      try {
+        items = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const item of items) {
+        if (entriesSeen >= maxEntries) break;
+        entriesSeen += 1;
+        const full = path.join(dir, item.name);
+        if (item.isDirectory()) {
+          walk(full, depth + 1);
+        } else if (item.isFile()) {
+          if (STT_MODEL_MARKER_RE.test(item.name)) hasModelFiles = true;
+          markFile(item.name);
+          try {
+            totalBytes += fs.statSync(full).size;
+          } catch {
+            // Ignorar archivos ilegibles
+          }
+        }
+      }
+    };
+    walk(resolved, 0);
+    const architecture = readModelArchitectureFromConfig(resolved);
+    if (
+      flags.hasSafetensors &&
+      !flags.hasPytorch &&
+      resolved.toLowerCase().includes('mlx')
+    ) {
+      flags.hasMlx = true;
+    }
+    const format = detectFormatFromFlags(flags);
+    return {
+      exists: true,
+      isDirectory: true,
+      path: resolved,
+      name: path.basename(resolved),
+      sizeBytes: totalBytes,
+      hasModelFiles: hasModelFiles || format !== 'unknown',
+      format,
+      ...(architecture ? { architecture } : {}),
+    };
+  } catch {
+    return {
+      exists: false,
+      isDirectory: false,
+      path: clean,
+      name: path.basename(clean),
+      sizeBytes: 0,
+      hasModelFiles: false,
+      format: 'unknown',
+    };
+  }
+}
+
 function encryptSensitiveSave(key, data, safeStorage) {
   if (key !== 'ai_config' || !data || typeof data !== 'object') return data;
   const copy = { ...data };
+  const canEncrypt = Boolean(
+    safeStorage &&
+      typeof safeStorage.isEncryptionAvailable === 'function' &&
+      safeStorage.isEncryptionAvailable(),
+  );
+
   if (typeof copy.apiKey === 'string' && copy.apiKey.trim()) {
     try {
-      if (safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable()) {
+      if (canEncrypt) {
         copy.apiKeyEncrypted = safeStorage.encryptString(copy.apiKey).toString('base64');
         copy.apiKey = '';
       }
     } catch (err) {
       console.warn('safeStorage encrypt fallback:', err?.message || err);
     }
-  } else {
+  } else if (!copy.apiKeyEncrypted) {
     delete copy.apiKeyEncrypted;
   }
+
+  if (copy.apiKeysByProvider && typeof copy.apiKeysByProvider === 'object') {
+    const cleanMap = {};
+    for (const [providerId, rawVal] of Object.entries(copy.apiKeysByProvider)) {
+      if (typeof rawVal === 'string' && rawVal.trim()) {
+        cleanMap[providerId] = rawVal.trim();
+      }
+    }
+    if (Object.keys(cleanMap).length > 0) {
+      try {
+        if (canEncrypt) {
+          copy.apiKeysEncrypted = safeStorage
+            .encryptString(JSON.stringify(cleanMap))
+            .toString('base64');
+          copy.apiKeysByProvider = {};
+        } else {
+          copy.apiKeysByProvider = cleanMap;
+        }
+      } catch (err) {
+        console.warn('safeStorage map encrypt fallback:', err?.message || err);
+        copy.apiKeysByProvider = cleanMap;
+      }
+    } else if (!copy.apiKeysEncrypted) {
+      copy.apiKeysByProvider = {};
+      delete copy.apiKeysEncrypted;
+    }
+  }
+
+  if (Array.isArray(copy.customProviders)) {
+    const customKeys = {};
+    const sanitizedCustom = copy.customProviders.map((entry) => {
+      if (!entry || typeof entry !== 'object') return entry;
+      const entryCopy = { ...entry };
+      if (typeof entryCopy.id === 'string' && entryCopy.id && typeof entryCopy.apiKey === 'string' && entryCopy.apiKey.trim()) {
+        if (canEncrypt) {
+          customKeys[entryCopy.id] = entryCopy.apiKey.trim();
+          entryCopy.apiKey = '';
+        }
+      }
+      return entryCopy;
+    });
+    copy.customProviders = sanitizedCustom;
+    if (Object.keys(customKeys).length > 0 && canEncrypt) {
+      try {
+        copy.customProviderKeysEncrypted = safeStorage
+          .encryptString(JSON.stringify(customKeys))
+          .toString('base64');
+      } catch (err) {
+        console.warn('safeStorage custom encrypt fallback:', err?.message || err);
+        copy.customProviders = data.customProviders;
+      }
+    } else if (Object.keys(customKeys).length === 0 && !copy.customProviderKeysEncrypted) {
+      delete copy.customProviderKeysEncrypted;
+    }
+  }
+
   return copy;
 }
 
 function decryptSensitiveSave(key, data, safeStorage) {
   if (key !== 'ai_config' || !data || typeof data !== 'object') return data;
   const copy = { ...data };
+  const canDecrypt = Boolean(
+    safeStorage &&
+      typeof safeStorage.isEncryptionAvailable === 'function' &&
+      safeStorage.isEncryptionAvailable(),
+  );
+
   if (typeof copy.apiKeyEncrypted === 'string' && copy.apiKeyEncrypted) {
-    try {
-      if (safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable()) {
+    if (canDecrypt) {
+      try {
         const buf = Buffer.from(copy.apiKeyEncrypted, 'base64');
         copy.apiKey = safeStorage.decryptString(buf);
+        delete copy.apiKeyEncrypted;
+      } catch (err) {
+        // P0: preservar apiKeyEncrypted ante fallo temporal de Keychain/DPAPI
+        console.warn('safeStorage decrypt fallback:', err?.message || err);
       }
-    } catch (err) {
-      console.warn('safeStorage decrypt fallback:', err?.message || err);
     }
-    delete copy.apiKeyEncrypted;
   }
+
+  if (typeof copy.apiKeysEncrypted === 'string' && copy.apiKeysEncrypted) {
+    if (canDecrypt) {
+      try {
+        const buf = Buffer.from(copy.apiKeysEncrypted, 'base64');
+        const parsed = JSON.parse(safeStorage.decryptString(buf));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          copy.apiKeysByProvider = {
+            ...parsed,
+            ...(copy.apiKeysByProvider && typeof copy.apiKeysByProvider === 'object'
+              ? copy.apiKeysByProvider
+              : {}),
+          };
+          delete copy.apiKeysEncrypted;
+        }
+      } catch (err) {
+        console.warn('safeStorage map decrypt fallback:', err?.message || err);
+      }
+    }
+  }
+
+  if (typeof copy.customProviderKeysEncrypted === 'string' && copy.customProviderKeysEncrypted) {
+    if (canDecrypt) {
+      try {
+        const buf = Buffer.from(copy.customProviderKeysEncrypted, 'base64');
+        const parsed = JSON.parse(safeStorage.decryptString(buf));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          if (Array.isArray(copy.customProviders)) {
+            copy.customProviders = copy.customProviders.map((entry) => {
+              if (!entry || typeof entry !== 'object') return entry;
+              const id = typeof entry.id === 'string' ? entry.id : '';
+              const decrypted = id && typeof parsed[id] === 'string' ? parsed[id] : '';
+              return decrypted && !(typeof entry.apiKey === 'string' && entry.apiKey.trim())
+                ? { ...entry, apiKey: decrypted }
+                : entry;
+            });
+          }
+          delete copy.customProviderKeysEncrypted;
+        }
+      } catch (err) {
+        // P0: preservar customProviderKeysEncrypted ante fallo temporal de Keychain/DPAPI
+        console.warn('safeStorage custom decrypt fallback:', err?.message || err);
+      }
+    }
+  }
+
   return copy;
 }
 
@@ -335,19 +603,53 @@ function registerIpcHandlers({
           .filter(Boolean)
           .slice(0, 40)
       : undefined;
-    const res = await sttWorker.sendSttWorkerRequest(
-      { cmd: 'set_config', quality, hint_lang: hintLang, deck_words_ja: deckWordsJa },
-      600000,
-    );
+    const customModelPath =
+      typeof payload?.customModelPath === 'string'
+        ? payload.customModelPath.trim().slice(0, 500)
+        : undefined;
+    const reqObj = { cmd: 'set_config', quality, hint_lang: hintLang, deck_words_ja: deckWordsJa };
+    if (customModelPath !== undefined) {
+      reqObj.custom_model_path = customModelPath;
+    }
+    const res = await sttWorker.sendSttWorkerRequest(reqObj, 600000);
     if (res && typeof res === 'object') {
       return {
         ...res,
         ...(res.resolved_quality ? { resolvedQuality: res.resolved_quality } : {}),
         ...(res.auto_summary ? { autoSummary: res.auto_summary } : {}),
         ...(res.fallback_note ? { fallbackNote: res.fallback_note } : {}),
+        ...(res.custom_model_path !== undefined
+          ? { customModelPath: res.custom_model_path }
+          : {}),
+        ...(res.custom_model_tier ? { customModelTier: res.custom_model_tier } : {}),
+        ...(res.custom_model_label ? { customModelLabel: res.custom_model_label } : {}),
+        ...(typeof res.custom_model_size_mb === 'number'
+          ? { customModelSizeMb: res.custom_model_size_mb }
+          : {}),
       };
     }
     return res;
+  });
+
+  ipcMain.handle('stt:pickModelDialog', async () => {
+    const result = await dialog.showOpenDialog(windowManager.getMainWindow() || undefined, {
+      title: 'Seleccionar carpeta de modelo de transcripción de voz (ASR / STT)',
+      properties: ['openDirectory'],
+    });
+    if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+      return { canceled: true };
+    }
+    return {
+      canceled: false,
+      ...inspectSttModelTarget(result.filePaths[0]),
+    };
+  });
+
+  ipcMain.handle('stt:inspectModelPath', (_event, rawPath) => {
+    if (typeof rawPath !== 'string' || !rawPath.trim()) {
+      return { exists: false, isDirectory: false, path: '', name: '', sizeBytes: 0, hasModelFiles: false };
+    }
+    return inspectSttModelTarget(rawPath);
   });
 
   ipcMain.handle('stt:setScreenContext', async (_event, payload) => {
@@ -472,7 +774,9 @@ function registerIpcHandlers({
       };
     }
 
-    const streamId = `s_${Date.now().toString(36)}_${nextAiStreamSeq++}`;
+    const rawClientId =
+      typeof payload?.streamId === 'string' ? payload.streamId.trim().slice(0, 64) : '';
+    const streamId = rawClientId || `s_${Date.now().toString(36)}_${nextAiStreamSeq++}`;
     const controller = new AbortController();
     const rawTimeout = Number(payload?.timeoutMs);
     const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0 ? Math.max(5000, rawTimeout) : 0;
@@ -519,6 +823,7 @@ function registerIpcHandlers({
       }
 
       res.setEncoding('utf8');
+      res.pause();
       res.on('data', (chunk) => {
         if (chunk) sendEvt({ type: 'chunk', text: chunk });
       });
@@ -539,6 +844,12 @@ function registerIpcHandlers({
             type: 'error',
             error: err instanceof Error ? err.message : 'Error leyendo respuesta en streaming.',
           });
+        }
+      });
+
+      setImmediate(() => {
+        if (!controller.signal.aborted) {
+          res.resume();
         }
       });
 
@@ -598,4 +909,5 @@ module.exports = {
   registerIpcHandlers,
   encryptSensitiveSave,
   decryptSensitiveSave,
+  inspectSttModelTarget,
 };

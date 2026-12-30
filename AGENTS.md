@@ -1,6 +1,8 @@
 # AGENTS.md — Guía para asistentes de IA en SUMIKOTO
 
-Lee este archivo **antes** de tocar código. Para el historial detallado, benchmarks medidos, pruebas ya realizadas y hoja de ruta viva, consulta [`docs/AI_HANDOFF_ROADMAP.md`](docs/AI_HANDOFF_ROADMAP.md).
+Lee este archivo **antes** de tocar código.
+- Para el historial detallado, benchmarks medidos, pruebas ya realizadas y hoja de ruta viva, consulta [`docs/AI_HANDOFF_ROADMAP.md`](docs/AI_HANDOFF_ROADMAP.md).
+- Para las **reglas visuales obligatorias**, los 5 temas y el **registro vivo de cosas rechazadas por el usuario (NO REPETIR)**, consulta [`docs/VISUAL_DESIGN_GUIDE.md`](docs/VISUAL_DESIGN_GUIDE.md) antes de tocar UI o CSS.
 
 ## 1. Propósito y alcance
 - **SUMIKOTO** es una aplicación de escritorio multiplataforma (**macOS Apple Silicon** y **Windows**) para estudiar japonés con enfoque **español + japonés (ES + JP)**.
@@ -47,7 +49,7 @@ Lee este archivo **antes** de tocar código. Para el historial detallado, benchm
   - **macOS (`darwin`)**: `titleBarStyle: 'hiddenInset'`, salir de fullscreen antes de `minimize()`, respetar `workArea`, click-through dinámico con `setIgnoreMouseEvents`.
   - **Windows (`win32`)**: `frame: false` en fullscreen/borderless, `showCustomWindowBar` en ventana, click-through nativo con `supportsNativeShape` (`win.setShape`).
 - **Cifrado de API keys (`electron/main/ipcHandlers.cjs`)**: `ai_config.apiKey` se cifra en reposo con Electron `safeStorage`, manteniendo lectura compatible de claves legacy en texto plano. En macOS con firma ad-hoc, un rebuild puede invalidar el acceso al Keychain; ver el ítem P0 en `docs/AI_HANDOFF_ROADMAP.md`.
-- **UI**: reutilizar `STT_MODEL_CATALOG` / `STT_MODEL_FAMILIES` (`src/services/ai/sttCatalog.ts`) como única fuente de verdad para los selectores de voz (2 niveles: `Modelo` + `Rápido/Medio/Alto`).
+- **UI y estética visual**: lee [`docs/VISUAL_DESIGN_GUIDE.md`](docs/VISUAL_DESIGN_GUIDE.md). **Prohibido** usar `<select>` o `<datalist>` nativos del SO en `src/**/*.tsx`: usar siempre `SumiSelect` o `SumiCombobox` con portal dentro de `.viewport-shell`. En `Pixel Art` (`.theme-pixel`), todo control y menú lleva `border-radius: 0`. Reutilizar `STT_MODEL_CATALOG` / `STT_MODEL_FAMILIES` (`src/services/ai/sttCatalog.ts`) como única fuente de verdad para los selectores de voz (2 niveles: `Modelo` + `Rápido/Medio/Alto`).
 
 ## 4. Checklist de verificación antes de commitear o entregar
 ```bash
@@ -90,4 +92,5 @@ npm run build
 Al completar un bloque relevante de cambios, tests o decisiones técnicas:
 1. Actualiza la sección de **Estado actual verificado** y el **Historial reciente** en [`docs/AI_HANDOFF_ROADMAP.md`](docs/AI_HANDOFF_ROADMAP.md).
 2. Marca como hechos los ítems completados de la hoja de ruta y anota nuevos hallazgos o descartes en la sección de **Lecciones aprendidas**.
-3. Ejecuta el checklist completo antes de pushear a `main`.
+3. Si el usuario **rechaza algo visual, señala un fallo de UX o corrige una preferencia**, añade en el mismo turno una entrada **`R-XX`** en [`docs/VISUAL_DESIGN_GUIDE.md`](docs/VISUAL_DESIGN_GUIDE.md) §4 (y un test guardia si aplica) para no volver a repetirlo.
+4. Ejecuta el checklist completo antes de pushear a `main`.

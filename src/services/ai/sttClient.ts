@@ -218,6 +218,12 @@ export interface SttSetConfigResult {
   auto_summary?: string;
   fallbackNote?: string;
   fallback_note?: string;
+  customModelPath?: string;
+  custom_model_path?: string;
+  customModelTier?: 'fast' | 'medium' | 'high';
+  custom_model_tier?: 'fast' | 'medium' | 'high';
+  customModelSizeMb?: number;
+  custom_model_size_mb?: number;
   error?: string;
 }
 
@@ -226,11 +232,17 @@ function normalizeSttConfigResult(raw: SttSetConfigResult | null): SttSetConfigR
   const resolvedQuality = raw.resolvedQuality ?? raw.resolved_quality;
   const autoSummary = raw.autoSummary ?? raw.auto_summary;
   const fallbackNote = raw.fallbackNote ?? raw.fallback_note;
+  const customModelPath = raw.customModelPath ?? raw.custom_model_path;
+  const customModelTier = raw.customModelTier ?? raw.custom_model_tier;
+  const customModelSizeMb = raw.customModelSizeMb ?? raw.custom_model_size_mb;
   return {
     ...raw,
     ...(resolvedQuality ? { resolvedQuality } : {}),
     ...(autoSummary ? { autoSummary } : {}),
     ...(fallbackNote ? { fallbackNote } : {}),
+    ...(customModelPath !== undefined ? { customModelPath } : {}),
+    ...(customModelTier ? { customModelTier } : {}),
+    ...(typeof customModelSizeMb === 'number' ? { customModelSizeMb } : {}),
   };
 }
 
@@ -238,6 +250,7 @@ export async function configureLocalStt(payload: {
   quality?: AiSttQuality;
   deckWordsJa?: string[];
   hintLang?: AiLanguageMode;
+  customModelPath?: string;
 }): Promise<SttSetConfigResult | null> {
   try {
     if (window.sumikotoAPI?.sttSetConfig) {
@@ -282,6 +295,47 @@ export async function updateLocalSttScreenContext(payload: {
   }
 }
 
+async function transcribeWithCustomHttpAsr(
+  config: AiConfig,
+  audioBase64: string,
+  mimeType: string,
+): Promise<SttTranscribeResult | null> {
+  const rawUrl = (config.customSttModelPath || '').trim();
+  if (!/^https?:\/\//i.test(rawUrl)) return null;
+  const cleanBase = rawUrl.replace(/\/+$/, '');
+  const endpoint = /\/transcriptions$/i.test(cleanBase)
+    ? cleanBase
+    : /\/audio$/i.test(cleanBase)
+      ? `${cleanBase}/transcriptions`
+      : `${cleanBase}/audio/transcriptions`;
+  const modelName = (config.customSttModelLabel || '').trim() || 'default';
+  const { bodyBase64, contentType } = buildMultipartAudioBody(audioBase64, mimeType, modelName);
+  const res = await aiRequest({
+    url: endpoint,
+    method: 'POST',
+    headers: { 'Content-Type': contentType },
+    bodyBase64,
+    timeoutMs: 25000,
+  });
+  if (!res.ok || !res.text) return null;
+  try {
+    const json = JSON.parse(res.text) as { text?: string; language?: string };
+    const text = (typeof json.text === 'string' ? json.text : '').trim();
+    if (!text) return { ok: true, text: '', ignored: true, reason: 'no_words', engine: 'http-asr' };
+    const hasKana = /[\u3040-\u30ff]/.test(text);
+    const langLow = String(json.language || '').toLowerCase();
+    return {
+      ok: true,
+      text,
+      language: hasKana || langLow.startsWith('ja') ? 'ja' : 'es',
+      ignored: false,
+      engine: 'http-asr',
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function transcribeSpokenAudio(
   config: AiConfig,
   audioBase64: string,
@@ -293,6 +347,16 @@ export async function transcribeSpokenAudio(
     return { ok: true, text: '', ignored: true, reason: 'empty_audio' };
   }
   const effectiveHint = hintLang ?? config.languageMode ?? 'mixed';
+
+  // 0) Endpoint HTTP personalizado de transcripción de voz (si el usuario configuró una URL)
+  if (config.customSttModelPath && /^https?:\/\//i.test(config.customSttModelPath.trim())) {
+    try {
+      const httpRes = await transcribeWithCustomHttpAsr(config, audioBase64, mimeType);
+      if (httpRes && httpRes.ok) return httpRes;
+    } catch {
+      // Fallback al STT local integrado
+    }
+  }
 
   // 1) STT local
   try {

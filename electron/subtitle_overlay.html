@@ -113,7 +113,7 @@
         --btn-hover: rgba(77, 49, 27, 0.12);
         --grip-color: rgba(77, 49, 27, 0.45);
         --grip-hover: rgba(77, 49, 27, 0.92);
-        --card-radius: 6px;
+        --card-radius: 0px;
         --card-shadow: 0 10px 26px rgba(32, 18, 8, 0.28);
       }
 
@@ -151,6 +151,7 @@
 
       .sub-overlay-card {
         position: relative;
+        width: min(740px, calc(100vw - 48px));
         max-width: calc(100vw - 28px);
         max-height: calc(100vh - 66px);
         min-width: min(260px, calc(100vw - 28px));
@@ -235,6 +236,126 @@
         overflow: hidden;
         text-overflow: ellipsis;
         pointer-events: none;
+      }
+
+      .sub-body-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: flex-start;
+        gap: 10px;
+      }
+
+      .sub-overlay-card.is-empty .sub-body-row {
+        align-items: center;
+        justify-content: center;
+      }
+
+      #content {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .sub-indicators {
+        width: 32px;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+        margin-top: 7px;
+      }
+
+      .sub-overlay-card.is-empty .sub-indicators {
+        margin-top: 0;
+      }
+
+      .sub-audio-lamp {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        margin-top: 0;
+        transition:
+          background 0.16s ease,
+          box-shadow 0.16s ease;
+      }
+
+      .sub-audio-lamp.is-idle {
+        background: rgba(168, 174, 186, 0.45);
+        box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.8);
+        animation: none;
+      }
+
+      .sub-audio-lamp.is-audio {
+        background: #ff3b30;
+        box-shadow:
+          0 0 0 1.5px rgba(0, 0, 0, 0.82),
+          0 0 9px rgba(255, 59, 48, 0.88);
+        animation: subLampBlink 0.85s ease-in-out infinite;
+      }
+
+      .sub-audio-lamp.is-running {
+        background: #ff2519;
+        box-shadow:
+          0 0 0 1.5px rgba(0, 0, 0, 0.88),
+          0 0 12px rgba(255, 37, 25, 0.96);
+        animation: subLampBlink 0.5s ease-in-out infinite;
+      }
+
+      @keyframes subLampBlink {
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.16;
+          transform: scale(0.8);
+        }
+      }
+
+      .sub-music-badge {
+        display: inline-flex;
+        width: 16px;
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+        line-height: 1;
+        font-weight: 800;
+        color: #ffd57a;
+        text-shadow:
+          -1px -1px 0 rgba(0, 0, 0, 0.95),
+          1px -1px 0 rgba(0, 0, 0, 0.95),
+          -1px 1px 0 rgba(0, 0, 0, 0.95),
+          1px 1px 0 rgba(0, 0, 0, 0.95),
+          0 0 8px rgba(255, 213, 122, 0.55);
+        margin-top: 0;
+        flex-shrink: 0;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity 0.16s ease;
+      }
+
+      .sub-music-badge.is-active {
+        opacity: 1;
+        visibility: visible;
+        animation: subMusicFloat 1.6s ease-in-out infinite;
+      }
+
+      @keyframes subMusicFloat {
+        0%,
+        100% {
+          transform: translateY(0);
+          opacity: 1;
+        }
+        50% {
+          transform: translateY(-2px);
+          opacity: 0.72;
+        }
       }
 
       .live-dot {
@@ -336,12 +457,53 @@
         color: #2f6e39;
       }
 
+      .sub-prev-slot {
+        padding-left: 42px;
+        min-width: 0;
+      }
+
+      .sub-prev-slot:empty {
+        display: none;
+      }
+
+      .sub-prev-text {
+        margin: 0;
+        font-size: calc(var(--sub-font-size, 22px) * 0.8);
+        line-height: 1.38;
+        font-weight: 600;
+        text-align: left;
+        color: rgba(255, 255, 255, 0.72);
+        text-shadow:
+          -1px -1px 0 rgba(0, 0, 0, 0.92),
+          1px -1px 0 rgba(0, 0, 0, 0.92),
+          -1px 1px 0 rgba(0, 0, 0, 0.92),
+          1px 1px 0 rgba(0, 0, 0, 0.92),
+          0 2px 5px rgba(0, 0, 0, 0.85);
+        word-break: break-word;
+        user-select: text;
+      }
+
+      .sub-prev-text.is-promoting {
+        animation: subPromoteUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      @keyframes subPromoteUp {
+        from {
+          opacity: 0.45;
+          transform: translateY(6px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
       .sub-text {
         margin: 0;
         font-size: var(--sub-font-size, 22px);
         line-height: 1.48;
         font-weight: 700;
-        text-align: center;
+        text-align: left;
         letter-spacing: 0.015em;
         color: #ffffff;
         text-shadow:
@@ -353,6 +515,12 @@
           0 2px 6px rgba(0, 0, 0, 0.9);
         word-break: break-word;
         user-select: text;
+      }
+
+      .sub-text.is-waiting {
+        visibility: hidden;
+        pointer-events: none;
+        user-select: none;
       }
 
       .sub-placeholder {
@@ -390,6 +558,16 @@
       .sub-word.is-grammar:hover {
         background: var(--accent-gram-bg);
         box-shadow: inset 0 -2px 0 var(--accent-gram-line);
+      }
+
+      .sub-word.is-live-draft {
+        color: #ffe3b8;
+      }
+
+      .sub-word.is-live-kana {
+        color: #ffe3b8;
+        border-bottom: 1.5px dotted rgba(255, 227, 184, 0.78);
+        padding: 0 2px;
       }
 
       /* Bordes y esquinas interactivas para cambiar ancho y tamaño del subtítulo */
@@ -570,7 +748,25 @@
             <button id="btnClose" type="button" class="sub-btn is-close" title="Ocultar subtítulos sobre el video" aria-label="Ocultar subtítulos sobre el video">×</button>
           </div>
         </div>
-        <div id="content"></div>
+        <div id="prevSlot" class="sub-prev-slot"></div>
+        <div class="sub-body-row">
+          <div class="sub-indicators">
+            <span
+              id="musicBadge"
+              class="sub-music-badge"
+              aria-hidden="true"
+              title="Música detectada"
+            >♪</span>
+            <span
+              id="audioLamp"
+              class="sub-audio-lamp is-idle"
+              role="status"
+              aria-label="Sin audio del video"
+              title="Sin audio del video"
+            ></span>
+          </div>
+          <div id="content"></div>
+        </div>
       </div>
     </div>
 
@@ -586,6 +782,9 @@
         const card = document.getElementById('card');
         const headBar = document.getElementById('headBar');
         const statusEl = document.getElementById('status');
+        const audioLampEl = document.getElementById('audioLamp');
+        const musicBadgeEl = document.getElementById('musicBadge');
+        const prevSlotEl = document.getElementById('prevSlot');
         const contentEl = document.getElementById('content');
         const tooltipEl = document.getElementById('tooltip');
         const btnSmaller = document.getElementById('btnSmaller');
@@ -606,7 +805,11 @@
         let lastScreenY = 0;
         let copyTimer = null;
         let isInteractive = false;
+        let isCardHovered = false;
+        let pendingOverlayPayload = null;
         let activeHoveredWordText = '';
+        let lastRenderedPrevText = '';
+        let lastRenderedPrevSig = '';
         const usesNativeShape = Boolean(
           api && api.supportsNativeShape && typeof api.setShape === 'function',
         );
@@ -803,46 +1006,151 @@
           document.body.classList.add('theme-' + chosen);
         }
 
+        function updateAudioLamp(isLive, audioActive, historyIndex) {
+          if (!audioLampEl) return;
+          if (isLive && historyIndex === 0) {
+            audioLampEl.className = 'sub-audio-lamp is-running';
+            audioLampEl.setAttribute('aria-label', 'Corriendo · transcribiendo voz JP');
+            audioLampEl.title = 'Corriendo · transcribiendo voz JP';
+          } else if (audioActive && historyIndex === 0) {
+            audioLampEl.className = 'sub-audio-lamp is-audio';
+            audioLampEl.setAttribute('aria-label', 'Tomando audio del video');
+            audioLampEl.title = 'Tomando audio del video';
+          } else {
+            audioLampEl.className = 'sub-audio-lamp is-idle';
+            audioLampEl.setAttribute('aria-label', 'Sin audio del video');
+            audioLampEl.title = 'Sin audio del video';
+          }
+        }
+
+        function updateMusicBadge(isMusic, historyIndex) {
+          if (!musicBadgeEl) return;
+          if (isMusic && historyIndex === 0) {
+            musicBadgeEl.classList.add('is-active');
+            musicBadgeEl.setAttribute('aria-hidden', 'false');
+          } else {
+            musicBadgeEl.classList.remove('is-active');
+            musicBadgeEl.setAttribute('aria-hidden', 'true');
+          }
+        }
+
+        function appendSegmentsToParagraph(p, segs, fallbackText, prevHoveredWord, rehoverOut) {
+          if (!Array.isArray(segs) || segs.length === 0) {
+            p.textContent = fallbackText;
+            return;
+          }
+          for (const seg of segs) {
+            if (!seg || typeof seg.text !== 'string') continue;
+            if (seg.isLiveKana || seg.isLiveDraft) {
+              const span = document.createElement('span');
+              const cls = ['sub-word', 'is-live-draft'];
+              if (seg.isLiveKana) cls.push('is-live-kana');
+              if (seg.isParticle) cls.push('is-particle');
+              else if (seg.isGrammar) cls.push('is-grammar');
+              span.className = cls.join(' ');
+              span.textContent = seg.text;
+              if (seg.isWord && (seg.reading || seg.meaningEs || seg.needsLookup)) {
+                span.addEventListener('mouseenter', function () {
+                  showTooltip(seg, span);
+                });
+                span.addEventListener('mouseleave', hideTooltip);
+              }
+              p.appendChild(span);
+            } else if (seg.isWord && (seg.reading || seg.meaningEs || seg.needsLookup)) {
+              const span = document.createElement('span');
+              span.className =
+                'sub-word' +
+                (seg.isParticle ? ' is-particle' : seg.isGrammar ? ' is-grammar' : '');
+              span.textContent = seg.text;
+              span.addEventListener('mouseenter', function () {
+                showTooltip(seg, span);
+              });
+              span.addEventListener('mouseleave', hideTooltip);
+              if (prevHoveredWord && seg.text === prevHoveredWord && !rehoverOut.el) {
+                rehoverOut.seg = seg;
+                rehoverOut.el = span;
+              }
+              p.appendChild(span);
+            } else {
+              p.appendChild(document.createTextNode(seg.text));
+            }
+          }
+        }
+
         function renderPayload(payload) {
           const data = payload || {};
           applyTheme(data.theme || 'ink-dark');
           const text = typeof data.text === 'string' ? data.text : '';
           const segments = Array.isArray(data.segments) ? data.segments : [];
+          const previousText = typeof data.previousText === 'string' ? data.previousText : '';
+          const previousSegments = Array.isArray(data.previousSegments) ? data.previousSegments : [];
           const isLive = Boolean(data.isLive);
           const isRefining = Boolean(data.isRefining);
           const isRefined = Boolean(data.isRefined);
+          const statusNote = typeof data.statusNote === 'string' ? data.statusNote.trim() : '';
+          const aiStatusLabel =
+            typeof data.aiStatusLabel === 'string' ? data.aiStatusLabel.trim() : '';
+          const audioActive = Boolean(data.audioActive);
+          const isMusic = Boolean(data.isMusic);
           const historyTotal = Number(data.historyTotal) || 0;
           const historyIndex = Number(data.historyIndex) || 0;
 
-          currentText = text;
+          const copyableText = text || (historyIndex === 0 ? previousText : '');
+          currentText = copyableText;
           statusEl.textContent = '';
 
-          if (isLive && historyIndex === 0) {
+          updateAudioLamp(isLive, audioActive, historyIndex);
+          updateMusicBadge(isMusic, historyIndex);
+
+          const musicPrefix = isMusic && historyIndex === 0 ? '♪ ' : '';
+          if (statusNote && historyIndex === 0) {
+            statusEl.textContent = musicPrefix + statusNote;
+          } else if (isLive && historyIndex === 0) {
             const dot = document.createElement('span');
             dot.className = 'live-dot';
             statusEl.appendChild(dot);
-            statusEl.appendChild(document.createTextNode('Escuchando audio JP…'));
+            statusEl.appendChild(
+              document.createTextNode(musicPrefix + 'Corriendo · transcribiendo voz JP…'),
+            );
           } else if (isRefining && historyIndex === 0) {
             const dot = document.createElement('span');
             dot.className = 'live-dot';
             statusEl.appendChild(dot);
-            statusEl.appendChild(document.createTextNode('Refinando con vista…'));
-          } else if (text) {
+            statusEl.appendChild(document.createTextNode(musicPrefix + 'Refinando con vista…'));
+          } else if (copyableText) {
             if (historyIndex > 0 && historyTotal > 0) {
               statusEl.textContent =
                 'Subtítulo anterior (' + (historyTotal - historyIndex) + '/' + historyTotal + ')';
+            } else if (!text && previousText && isRefined) {
+              statusEl.textContent = musicPrefix + 'Verificado con IA · esperando siguiente frase';
             } else if (isRefined) {
-              statusEl.textContent = 'Subtítulo fijado · IA + vista';
+              statusEl.textContent = musicPrefix + 'Subtítulo fijado · IA + vista';
+            } else if (audioActive) {
+              statusEl.textContent = musicPrefix + 'Tomando audio del video…';
             } else {
-              statusEl.textContent = 'Subtítulo fijado · pasa el cursor por cada palabra';
+              statusEl.textContent =
+                musicPrefix + 'Sin audio del video · pasa el cursor por cada palabra';
             }
+          } else if (isMusic && historyIndex === 0) {
+            const dot = document.createElement('span');
+            dot.className = 'live-dot';
+            statusEl.appendChild(dot);
+            statusEl.appendChild(document.createTextNode('♪ Música detectada…'));
+          } else if (audioActive) {
+            const dot = document.createElement('span');
+            dot.className = 'live-dot';
+            statusEl.appendChild(dot);
+            statusEl.appendChild(document.createTextNode('Tomando audio del video…'));
           } else {
-            statusEl.textContent = 'Esperando audio japonés del video…';
+            statusEl.textContent = 'Sin audio del video…';
+          }
+          if (aiStatusLabel && historyIndex === 0) {
+            statusEl.appendChild(document.createTextNode(' · ' + aiStatusLabel));
           }
 
           btnPrev.disabled = !(historyTotal > 1 && historyIndex < historyTotal - 1);
           btnNext.disabled = !(historyIndex > 0);
-          btnCopy.disabled = !text;
+          btnCopy.disabled = !copyableText;
 
           const prevHoveredWord = activeHoveredWordText;
           if (!prevHoveredWord) {
@@ -850,66 +1158,94 @@
           }
           contentEl.textContent = '';
 
-          if (!text) {
+          if (!text && !previousText) {
+            prevSlotEl.textContent = '';
+            lastRenderedPrevText = '';
+            lastRenderedPrevSig = '';
             hideTooltip();
             card.classList.add('is-empty');
             const p = document.createElement('p');
             p.className = 'sub-placeholder';
-            p.textContent = 'Esperando audio japonés… · arrastra para mover';
+            p.textContent = statusNote
+              ? statusNote
+              : isLive
+                ? musicPrefix + 'Corriendo · transcribiendo voz JP…'
+                : isMusic
+                  ? '♪ Música… · arrastra para mover'
+                  : audioActive
+                    ? 'Tomando audio del video… · arrastra para mover'
+                    : 'Sin audio del video… · arrastra para mover';
             contentEl.appendChild(p);
             scheduleShapeSync();
             return;
           }
           card.classList.remove('is-empty');
 
-          const p = document.createElement('p');
-          p.className = 'sub-text';
-          p.setAttribute('lang', 'ja');
-          let rehoverSeg = null;
-          let rehoverEl = null;
-
-          if (segments.length === 0) {
-            p.textContent = text;
-          } else {
-            for (const seg of segments) {
-              if (!seg || typeof seg.text !== 'string') continue;
-              if (seg.isWord && (seg.reading || seg.meaningEs || seg.needsLookup)) {
-                const span = document.createElement('span');
-                span.className =
-                  'sub-word' +
-                  (seg.isParticle ? ' is-particle' : seg.isGrammar ? ' is-grammar' : '');
-                span.textContent = seg.text;
-                span.addEventListener('mouseenter', function () {
-                  showTooltip(seg, span);
-                });
-                span.addEventListener('mouseleave', hideTooltip);
-                if (prevHoveredWord && seg.text === prevHoveredWord && !rehoverEl) {
-                  rehoverSeg = seg;
-                  rehoverEl = span;
-                }
-                p.appendChild(span);
-              } else {
-                p.appendChild(document.createTextNode(seg.text));
+          const rehoverOut = { seg: null, el: null };
+          let prevKeptTooltip = false;
+          if (previousText && historyIndex === 0) {
+            const prevSig = previousText + '\x1f' + JSON.stringify(previousSegments);
+            if (prevSig === lastRenderedPrevSig) {
+              if (
+                prevHoveredWord &&
+                prevSlotEl.textContent &&
+                prevSlotEl.textContent.includes(prevHoveredWord)
+              ) {
+                prevKeptTooltip = true;
               }
+            } else {
+              const shouldAnimate = previousText !== lastRenderedPrevText;
+              prevSlotEl.textContent = '';
+              const prevP = document.createElement('p');
+              prevP.className = 'sub-prev-text' + (shouldAnimate ? ' is-promoting' : '');
+              prevP.setAttribute('lang', 'ja');
+              appendSegmentsToParagraph(prevP, previousSegments, previousText, prevHoveredWord, rehoverOut);
+              prevSlotEl.appendChild(prevP);
+              lastRenderedPrevText = previousText;
+              lastRenderedPrevSig = prevSig;
             }
+          } else {
+            prevSlotEl.textContent = '';
+            lastRenderedPrevText = '';
+            lastRenderedPrevSig = '';
           }
-          contentEl.appendChild(p);
-          if (rehoverSeg && rehoverEl) {
-            showTooltip(rehoverSeg, rehoverEl);
-          } else if (prevHoveredWord) {
+
+          if (text) {
+            const p = document.createElement('p');
+            p.className = 'sub-text';
+            p.setAttribute('lang', 'ja');
+            appendSegmentsToParagraph(p, segments, text, prevHoveredWord, rehoverOut);
+            contentEl.appendChild(p);
+          } else if (previousText && historyIndex === 0) {
+            const spacer = document.createElement('p');
+            spacer.className = 'sub-text is-waiting';
+            spacer.setAttribute('aria-hidden', 'true');
+            spacer.textContent = '\u00a0';
+            contentEl.appendChild(spacer);
+          }
+          if (rehoverOut.seg && rehoverOut.el) {
+            showTooltip(rehoverOut.seg, rehoverOut.el);
+          } else if (prevHoveredWord && !prevKeptTooltip) {
             hideTooltip();
           }
           scheduleShapeSync();
         }
 
-        // Click-through inteligente: solo captura mouse encima de la tarjeta
+        // Click-through inteligente + Hover-Freeze para leer sin que el texto se mueva bajo el cursor
         card.addEventListener('pointerenter', function () {
+          isCardHovered = true;
           setInteractive(true);
         });
         card.addEventListener('pointerleave', function () {
+          isCardHovered = false;
           if (!dragging && !resizeMode) {
             hideTooltip();
             setInteractive(false);
+            if (pendingOverlayPayload) {
+              const nextPayload = pendingOverlayPayload;
+              pendingOverlayPayload = null;
+              renderPayload(nextPayload);
+            }
           }
         });
         function isPointInsideCard(clientX, clientY) {
@@ -1073,20 +1409,109 @@
         syncWindowShapeNow();
 
         if (api && typeof api.onData === 'function') {
-          api.onData(renderPayload);
+          api.onData(function (payload) {
+            const d = payload || {};
+            if (isCardHovered && !dragging && !resizeMode && currentText) {
+              pendingOverlayPayload = d;
+              updateAudioLamp(Boolean(d.isLive), Boolean(d.audioActive), Number(d.historyIndex) || 0);
+              updateMusicBadge(Boolean(d.isMusic), Number(d.historyIndex) || 0);
+              statusEl.textContent = 'Lectura congelada · quita el cursor para seguir';
+              return;
+            }
+            pendingOverlayPayload = null;
+            renderPayload(d);
+          });
         }
 
         // Vista previa únicamente bajo ?preview=1 (para verificación visual)
         const params = new URLSearchParams(window.location.search);
         if (params.get('preview') === '1') {
           document.body.classList.add('preview-mode');
+          const previewState = params.get('state') || 'idle';
+          const previewEmpty = params.get('empty') === '1';
+          const previewMusic = params.get('music') === '1';
+          const previewPrevOnly = params.get('prev') === '1';
+          const previewPromoted = params.get('promoted') === '1';
+          const previewLiveKana = params.get('livekana') === '1' || previewState === 'live';
           renderPayload({
             theme: params.get('theme') || 'indigo-night',
-            text: '今日は日本語を勉強しています。これはとても便利です。',
-            isLive: false,
+            previousText: previewEmpty
+              ? ''
+              : previewPromoted
+                ? 'どんなに平気な振りしても 君に会いたいとただ溢れてる'
+                : previewPrevOnly
+                  ? '彼女の恋は'
+                  : previewLiveKana
+                    ? 'この心には書かれている'
+                    : '',
+            previousSegments: previewEmpty
+              ? []
+              : previewPromoted
+                ? [
+                    { text: 'どんなに', meaningEs: 'por mucho que', hasKanji: false, isWord: true },
+                    { text: '平気', reading: 'へいき', meaningEs: 'bien / tranquilo', hasKanji: true, isWord: true },
+                    { text: 'な', meaningEs: 'Enlace adjetival', hasKanji: false, isWord: true, isParticle: true },
+                    { text: '振り', reading: 'ふり', meaningEs: 'fingir / apariencia', hasKanji: true, isWord: true },
+                    { text: 'しても', meaningEs: 'aunque haga', hasKanji: false, isWord: true, isGrammar: true },
+                    { text: ' ', hasKanji: false, isWord: false },
+                    { text: '君', reading: 'きみ', meaningEs: 'tú', hasKanji: true, isWord: true },
+                    { text: 'に', meaningEs: 'hacia / a', hasKanji: false, isWord: true, isParticle: true },
+                    { text: '会いたい', reading: 'あいたい', meaningEs: 'quiero verte', hasKanji: true, isWord: true },
+                    { text: 'とただ溢れてる', reading: 'とただあふれてる', meaningEs: 'simplemente se desborda', hasKanji: true, isWord: true },
+                  ]
+                : previewPrevOnly
+                ? [
+                    { text: '彼女', reading: 'かのじょ', meaningEs: 'ella', hasKanji: true, isWord: true },
+                    { text: 'の', meaningEs: 'Posesión («de»)', hasKanji: false, isWord: true, isParticle: true },
+                    { text: '恋', reading: 'こい', meaningEs: 'amor / enamoramiento', hasKanji: true, isWord: true },
+                    { text: 'は', meaningEs: 'Marca el tema principal (se lee «wa»)', hasKanji: false, isWord: true, isParticle: true },
+                  ]
+                : previewLiveKana
+                  ? [
+                      { text: 'この', meaningEs: 'este / esta', hasKanji: false, isWord: true },
+                      { text: '心', reading: 'こころ', meaningEs: 'corazón / mente', hasKanji: true, isWord: true },
+                      { text: 'には', meaningEs: 'en / respecto a', hasKanji: false, isWord: true, isParticle: true },
+                      { text: '書かれている', reading: 'かかれている', meaningEs: 'está escrito', hasKanji: true, isWord: true },
+                    ]
+                  : [],
+            text: previewEmpty || previewPromoted
+              ? ''
+              : previewPrevOnly
+                ? 'いいえ、変わらない君が好きだ'
+                : previewLiveKana
+                  ? 'どんなに平気な振りしても 君にあいたいとだ'
+                  : '今日は日本語を勉強しています。これはとても便利です。',
+            isLive: previewState === 'live',
+            isRefined: previewPromoted,
+            audioActive: previewState === 'audio' || previewState === 'live' || previewMusic,
+            isMusic: previewMusic,
             historyIndex: 0,
-            historyTotal: 3,
-            segments: [
+            historyTotal: previewEmpty ? 0 : 3,
+            segments: previewEmpty || previewPromoted
+              ? []
+              : previewPrevOnly
+                ? [
+                    { text: 'いいえ', meaningEs: 'no', hasKanji: false, isWord: true },
+                    { text: '、', hasKanji: false, isWord: false },
+                    { text: '変わらない', reading: 'かわらない', meaningEs: 'que no cambia', hasKanji: true, isWord: true },
+                    { text: '君', reading: 'きみ', meaningEs: 'tú', hasKanji: true, isWord: true },
+                    { text: 'が', meaningEs: 'Marca el sujeto / objeto de gusto', hasKanji: false, isWord: true, isParticle: true },
+                    { text: '好きだ', reading: 'すきだ', meaningEs: 'me gustas', hasKanji: true, isWord: true },
+                  ]
+                : previewLiveKana
+                ? [
+                    { text: 'どんなに', meaningEs: 'por mucho que', hasKanji: false, isWord: true },
+                    { text: '平気', reading: 'へいき', meaningEs: 'bien / tranquilo', hasKanji: true, isWord: true },
+                    { text: 'な', meaningEs: 'Enlace adjetival', hasKanji: false, isWord: true, isParticle: true },
+                    { text: '振り', reading: 'ふり', meaningEs: 'fingir / apariencia', hasKanji: true, isWord: true },
+                    { text: 'しても', meaningEs: 'aunque haga', hasKanji: false, isWord: true, isGrammar: true },
+                    { text: ' ', hasKanji: false, isWord: false },
+                    { text: '君', reading: 'きみ', meaningEs: 'tú', hasKanji: true, isWord: true, isLiveDraft: true },
+                    { text: 'に', meaningEs: 'hacia / a', hasKanji: false, isWord: true, isParticle: true, isLiveDraft: true },
+                    { text: 'あいたい', meaningEs: 'quiero ver', hasKanji: false, isWord: true, isLiveDraft: true },
+                    { text: 'とだ', hasKanji: false, isWord: false, isLiveDraft: true, isLiveKana: true },
+                  ]
+                : [
               { text: '今日', reading: 'きょう', meaningEs: 'hoy', hasKanji: true, isWord: true },
               {
                 text: 'は',

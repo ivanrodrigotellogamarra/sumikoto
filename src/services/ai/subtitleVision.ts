@@ -1,14 +1,38 @@
 import type { AiConfig } from '../../types/app';
 import { isAiConfigReady } from './presets';
-import { callAiTutorModelStream } from './registry';
+import { callAiTutorModelStream, warmLocalAiPrefix } from './registry';
 
 const JA_CHAR_RE = /[\u3040-\u30ff\u4e00-\u9faf]/;
 const LATIN_WORD_RE = /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{5,}/;
+
+export const FAST_SUBTITLE_VERIFY_SYSTEM_PROMPT = [
+  'Corrige errores fonéticos o de kanji en subtítulos japoneses (incluidas letras de canciones y expresiones anime).',
+  'Si el texto ya es correcto o natural, responde EXACTAMENTE: OK',
+  'Si hay error, responde SOLO la frase japonesa corregida en 1 línea (sin explicaciones ni etiquetas).',
+  'Solo si es ruido sin sentido, responde: SILENCIO',
+].join('\n');
+
+const ES_SUBTITLE_VERIFY_SYSTEM_PROMPT = [
+  'Usa los subtítulos en español de la parte inferior de la imagen para corregir errores fonéticos o de kanji en la línea japonesa JP (incluidas letras de canciones y expresiones anime).',
+  'Ignora cualquier subtítulo japonés flotante superpuesto.',
+  'Si la línea JP ya es correcta o natural, responde EXACTAMENTE: OK',
+  'Si hay error, responde SOLO la frase japonesa corregida en 1 línea (sin explicaciones ni etiquetas).',
+  'Solo si es ruido sin sentido, responde: SILENCIO',
+].join('\n');
+
+/** Pre-calienta el prefijo del verificador rápido en LM Studio/Ollama para bajar la latencia del 1.er turno. */
+export function warmSubtitleVerifier(config: AiConfig): void {
+  if (!isAiConfigReady(config)) return;
+  warmLocalAiPrefix(config, FAST_SUBTITLE_VERIFY_SYSTEM_PROMPT);
+}
 
 export function stripThinkingAndFences(raw: string): string {
   return raw
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/<thought>[\s\S]*?<\/thought>/gi, '')
+    .replace(/<\|channel>thought[\s\S]*?<channel\|>/gi, '')
+    .replace(/<\|channel>thought[\s\S]*$/gi, '')
+    .replace(/<\|thought\|>[\s\S]*?<\|\/thought\|>/gi, '')
     .replace(/```[\w-]*\s*/g, '')
     .replace(/```/g, '')
     .trim();
@@ -70,7 +94,9 @@ export function parseSubtitleRefinerOutput(
   useEsSubtitles = false,
 ): { refinedJa: string; contextWords: string[]; changed: boolean; discard?: boolean } {
   const cleaned = stripThinkingAndFences(rawReply);
-  const contextWords = parseSubtitleContextWords(cleaned);
+  const contextWords = /(?:^|\n)\s*CTX\s*[:：]/i.test(cleaned)
+    ? parseSubtitleContextWords(cleaned)
+    : [];
   const rawTrimmed = rawSubtitleJa.trim();
   if (!cleaned) {
     return { refinedJa: rawTrimmed, contextWords, changed: false };
@@ -81,6 +107,14 @@ export function parseSubtitleRefinerOutput(
     .replace(/^(?:JA|JAPONÉS|JAPONES|SUBTÍTULO|SUBTITULO)\s*[:：]\s*/i, '')
     .replace(/^[「『"']+|[」』"']+$/g, '')
     .trim();
+
+  if (
+    /^(?:OK|CORRECTO|BIEN|SIN\s*CAMBIOS|NO\s*CHANGE|同じ|問題なし)(?:\s*[.!。！]*|\s*[（(][^）)\n]{0,24}[）)])?$/i.test(
+      candidate,
+    )
+  ) {
+    return { refinedJa: rawTrimmed, contextWords, changed: false };
+  }
 
   if (/^(?:SILENCIO|M[UÚ]SICA|MUSICA|RUIDO|NONE|NULL|NADA|無音|音楽|雑音)$/i.test(candidate)) {
     return { refinedJa: '', contextWords, changed: true, discard: true };
@@ -129,6 +163,7 @@ export async function refineJapaneseSubtitleWithVision(
     signal?: AbortSignal;
     useEsSubtitles?: boolean;
     onVisionUnsupported?: () => void;
+    onError?: (reason: string) => void;
   },
 ): Promise<{
   refinedJa: string;
@@ -142,36 +177,21 @@ export async function refineJapaneseSubtitleWithVision(
   const recentLines = (params.recentLines ?? [])
     .map((s) => s.trim())
     .filter(Boolean)
-    .slice(-2);
+    .slice(-1);
   const ctxWords = (params.contextWords ?? [])
     .map((s) => s.trim())
     .filter(Boolean)
-    .slice(0, 14);
-  const useEsSubtitles = Boolean(params.useEsSubtitles);
-
-  const systemPrompt = [
-    'Eres un corrector rápido de subtítulos japoneses de anime/video (ASR) que mira la pantalla junto al usuario.',
-    ...(useEsSubtitles
-      ? [
-          'Si en la parte inferior del video en pantalla ya hay subtítulos en español hechos para ese video, léelos y úsalos como referencia exacta del significado para corregir los errores fonéticos/kanji de WHISPER al japonés real hablado que coincida tanto con el significado en español como con la fonética de WHISPER.',
-          'Ignora cualquier subtítulo japonés flotante superpuesto encima; si no hay subtítulos en español visibles, corrige usando la escena y el contexto normal.',
-        ]
-      : [
-          'Corrige ÚNICAMENTE la línea de WHISPER (errores fonéticos, kanji equivocado, homófonos, nombres propios o cortes de palabras) usando la imagen de pantalla y el contexto.',
-        ]),
-    'EMITE SOLO palabras reales en japonés habladas en el diálogo O expresiones anime naturales en kana (risa: あはは！/ははは！/ふふふ; asombro o grito: ああああ！/えええ！？/おおお！/うわああ！/はっ！; suspiro: はぁ…).',
-    'Si WHISPER parece basura fonética por música de fondo, letra cantada, efectos de sonido o palabras inexistentes/sin sentido, responde EXACTAMENTE: JA: SILENCIO',
-    'REGLA CRÍTICA: NUNCA repitas ni copies nada de CONTEXTO_PREVIO dentro de JA:.',
-    'JA: debe contener SOLO la versión corregida de WHISPER en japonés natural o JA: SILENCIO.',
-    'Responde EXACTAMENTE en 2 líneas, sin explicaciones ni markdown:',
-    'JA: <solo la línea de WHISPER corregida en japonés, o SILENCIO>',
-    'CTX: <3 a 6 palabras o nombres en japonés (kanji/katakana) de la escena/tema separados por comas; ej: CTX: 時間, 繰り返し, アニメ>',
-  ].join('\n');
+    .slice(0, 6);
+  const hasImage = Boolean(params.imageBase64);
+  const useEsVision = Boolean(params.useEsSubtitles) && hasImage;
+  const systemPrompt = useEsVision
+    ? ES_SUBTITLE_VERIFY_SYSTEM_PROMPT
+    : FAST_SUBTITLE_VERIFY_SYSTEM_PROMPT;
 
   const userParts: string[] = [];
   if (ctxWords.length > 0) userParts.push(`GLOSARIO: ${ctxWords.join(', ')}`);
-  if (recentLines.length > 0) userParts.push(`CONTEXTO_PREVIO: ${recentLines.join(' / ')}`);
-  userParts.push(`WHISPER: ${rawJa}`);
+  if (recentLines.length > 0) userParts.push(`PREV: ${recentLines[0]}`);
+  userParts.push(`JP: ${rawJa}`);
 
   try {
     const rawReply = await callAiTutorModelStream(
@@ -179,15 +199,16 @@ export async function refineJapaneseSubtitleWithVision(
       {
         systemPrompt,
         messages: [{ role: 'user', text: userParts.join('\n') }],
-        images: params.imageBase64
-          ? [{ base64: params.imageBase64, mimeType: params.imageMimeType || 'image/jpeg' }]
-          : undefined,
+        images:
+          useEsVision && params.imageBase64
+            ? [{ base64: params.imageBase64, mimeType: params.imageMimeType || 'image/jpeg' }]
+            : undefined,
         onVisionUnsupported: params.onVisionUnsupported,
         interactionKind: 'chat',
         thinkingLevelOverride: 'low',
-        maxTokensOverride: 120,
-        temperatureOverride: 0.12,
-        timeoutMsOverride: 11000,
+        maxTokensOverride: Math.min(128, Math.max(48, rawJa.length * 2 + 24)),
+        temperatureOverride: 0.05,
+        timeoutMsOverride: useEsVision ? 4500 : 3000,
       },
       {
         signal: params.signal,
@@ -195,8 +216,9 @@ export async function refineJapaneseSubtitleWithVision(
       },
     );
     if (params.signal?.aborted) return null;
-    return parseSubtitleRefinerOutput(rawReply, rawJa, recentLines, useEsSubtitles);
-  } catch {
+    return parseSubtitleRefinerOutput(rawReply, rawJa, recentLines, useEsVision);
+  } catch (err) {
+    params.onError?.(err instanceof Error ? err.message : 'Error de conexión IA');
     return null;
   }
 }

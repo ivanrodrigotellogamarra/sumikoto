@@ -7,18 +7,23 @@ import {
   estimateJapaneseMixTokens,
   fetchLiveModelQuota,
   fetchProviderModels,
+  fetchProviderModelsDetailed,
   formatDurationSec,
+  formatShortModelDesc,
   formatSttEngineBadge,
   formatTokenCount,
   formatUsdCost,
   getCatalogModelQuota,
+  getProviderApiKey,
   getSttModelMeta,
   isAiConfigReady,
   loadCachedDynamicGlosses,
   lookupJapaneseWordsBatch,
   lookupSingleJapaneseWordWithAi,
+  probeCustomOpenAiEndpoint,
   probeLocalAiHealth,
   saveCachedDynamicGlosses,
+  smartDetectApiKey,
   testAiConnection,
   warmupLocalStt,
   type LocalAiDiscovery,
@@ -26,6 +31,8 @@ import {
 import { buildDeckLearningContext, getAnnotatedDisplayText } from '../../core/aiTutor';
 import { soundEngine, type TtsLang } from '../../core/audio';
 import {
+  buildCombinedRollingSubtitleSegments,
+  buildProgressiveSubtitleSegments,
   buildWordGlossDictionary,
   collectUnresolvedJapaneseWords,
   segmentAnnotatedJapanese,
@@ -59,6 +66,7 @@ import type {
   AiSttQuality,
   AiTurnMetrics,
   AppOptions,
+  CustomAiProviderEntry,
   CustomDeck,
   PracticeCard,
   Profile,
@@ -127,6 +135,9 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
   const [showApiKey, setShowApiKey] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [testingConn, setTestingConn] = useState(false);
+  const [detectingKey, setDetectingKey] = useState(false);
+  const [refreshingProviderId, setRefreshingProviderId] = useState<AiProviderId | null>(null);
+  const [promptCustomUrl, setPromptCustomUrl] = useState(false);
   const [connStatus, setConnStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [localReachable, setLocalReachable] = useState<
     'unknown' | 'checking' | 'online' | 'offline'
@@ -184,6 +195,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
   const sessionPromptRef = useRef<{ sig: string; prompt: string } | null>(null);
   const lastSttConfigSigRef = useRef('');
   const lastSttQualityRef = useRef<AiSttQuality>('auto');
+  const lastSttCustomPathRef = useRef('');
 
   const chatFeedRef = useRef<HTMLDivElement | null>(null);
   const callFeedRef = useRef<HTMLDivElement | null>(null);
@@ -637,6 +649,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
         setAiConfig(cfg);
         setDraftConfig({ ...cfg });
         lastSttQualityRef.current = cfg.sttQuality;
+        lastSttCustomPathRef.current = cfg.customSttModelPath || '';
         setAiConfigLoaded(true);
         setStudiedGrammarIds(gram.studiedIds);
         setSessions(loadedSessions);
@@ -886,29 +899,41 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     wordGlossDict,
   ]);
 
-  // Sincronizar mazo + idioma + precisión STT local
+  // Sincronizar mazo + idioma + precisión STT local + modelo propio
   const { sttModelSwitchingRef, pcmAccumRef, pcmQueueRef } = liveCall;
   useEffect(() => {
     if (!aiConfigLoaded) return;
     const quality = aiConfig.sttQuality;
     const hintLang = aiConfig.languageMode;
-    const sig = `${quality}|${hintLang}|${sttDeckWordsJa.join(',')}`;
+    const customModelPath = (aiConfig.customSttModelPath || '').trim();
+    const sig = `${quality}|${customModelPath}|${hintLang}|${sttDeckWordsJa.join(',')}`;
     if (lastSttConfigSigRef.current === sig) return;
-    const isQualityChange = lastSttQualityRef.current !== quality || !lastSttConfigSigRef.current;
+    const isQualityChange =
+      lastSttQualityRef.current !== quality ||
+      lastSttCustomPathRef.current !== customModelPath ||
+      !lastSttConfigSigRef.current;
     lastSttConfigSigRef.current = sig;
     lastSttQualityRef.current = quality;
+    lastSttCustomPathRef.current = customModelPath;
 
     let cancelled = false;
     if (isQualityChange) {
       sttModelSwitchingRef.current = true;
       pcmAccumRef.current = [];
       pcmQueueRef.current = [];
-      setSttLoadingLabel(`Cargando oído (${getSttModelMeta(quality).shortLabel})…`);
+      setSttLoadingLabel(
+        /^https?:\/\//i.test(customModelPath)
+          ? 'Oído propio (HTTP ASR)'
+          : customModelPath
+            ? `Cargando oído propio (${aiConfig.customSttModelLabel || 'personalizado'})…`
+            : `Cargando oído (${getSttModelMeta(quality).shortLabel})…`,
+      );
     }
     void configureLocalStt({
       quality,
       deckWordsJa: sttDeckWordsJa,
       hintLang,
+      customModelPath,
     })
       .then((res) => {
         if (cancelled) return;
@@ -925,8 +950,14 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
         const engineBadge = formatSttEngineBadge(res.engine);
         const suffix = engineBadge ? ` · ${engineBadge}` : '';
         const fallbackNote = res.fallbackNote ?? res.fallback_note;
+        const customTier = res.customModelTier ?? res.custom_model_tier;
         if (fallbackNote) {
-          setSttLoadingLabel(`${fallbackNote} → ${resolvedLabel}${suffix}`);
+          setSttLoadingLabel(`${fallbackNote}${suffix}`);
+        } else if (res.engine === 'http-asr') {
+          setSttLoadingLabel('Oído propio (HTTP ASR)');
+        } else if (res.customModelPath && customTier) {
+          const tierEs = customTier === 'fast' ? 'Rápido' : customTier === 'high' ? 'Alto' : 'Medio';
+          setSttLoadingLabel(`Oído propio (${tierEs})${suffix}`);
         } else if (quality === 'auto') {
           setSttLoadingLabel(`Auto → ${resolvedLabel}${suffix}`);
         } else {
@@ -941,6 +972,8 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
       if (isQualityChange) sttModelSwitchingRef.current = false;
     };
   }, [
+    aiConfig.customSttModelLabel,
+    aiConfig.customSttModelPath,
     aiConfig.languageMode,
     aiConfig.sttQuality,
     aiConfigLoaded,
@@ -1113,6 +1146,10 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     setConfigOpen(true);
     if (track === 'local') {
       void handleScanLocal(current.baseUrl);
+    } else {
+      void discoverLocalProviders(current.localUrlsByProvider?.custom)
+        .then((found) => setLocalServers(found))
+        .catch(() => {});
     }
   }, [closePopovers, handleScanLocal]);
 
@@ -1220,12 +1257,272 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     }
   };
 
+  const upsertCustomProvider = (entry: CustomAiProviderEntry, selectedModel?: string) => {
+    const nextModel = selectedModel || entry.models[0]?.id || 'default';
+    setDetectedProvider('custom');
+    setSetupTrack(entry.pricingHint === 'local' ? 'local' : 'other');
+    if (entry.models.length > 0) {
+      setAvailableModels(entry.models.map((m) => m.id));
+    }
+    setDraftConfig((prev) => {
+      const existing = prev.customProviders ?? [];
+      const nextList = existing.some((c) => c.id === entry.id)
+        ? existing.map((c) => (c.id === entry.id ? entry : c))
+        : [entry, ...existing];
+      return {
+        ...prev,
+        provider: 'custom',
+        activeCustomProviderId: entry.id,
+        apiKey: entry.apiKey,
+        baseUrl: entry.baseUrl,
+        model: nextModel,
+        customProviders: nextList,
+      };
+    });
+  };
+
+  const handleSmartConnectKey = async (rawKey: string, customUrlOrDomain?: string) => {
+    const clean = rawKey.trim();
+    const urlClean = (customUrlOrDomain || '').trim();
+    if (!clean && !urlClean) return;
+    setDetectingKey(true);
+    setPromptCustomUrl(false);
+    setConnStatus(null);
+    try {
+      const result = await smartDetectApiKey(clean, draftConfig.provider, urlClean || undefined);
+      setConnStatus({ ok: result.ok, message: result.message });
+      if (result.needsCustomUrl) {
+        setPromptCustomUrl(true);
+      }
+      if (result.customProvider) {
+        upsertCustomProvider(result.customProvider, result.selectedModel);
+        if (result.ok) soundEngine.playConfirm();
+        return;
+      }
+      if (result.provider) {
+        const pid = result.provider;
+        setDetectedProvider(pid);
+        setSetupTrack(trackFromProvider(pid));
+        const nextModel = result.selectedModel || AI_PROVIDER_PRESETS[pid].defaultModel;
+        if (result.models.length > 0) {
+          setAvailableModels(result.models.map((m) => m.id));
+        }
+        setDraftConfig((prev) => ({
+          ...prev,
+          provider: pid,
+          activeCustomProviderId: '',
+          apiKey: clean,
+          baseUrl: AI_PROVIDER_PRESETS[pid].baseUrl,
+          model: nextModel,
+          apiKeysByProvider: {
+            ...(prev.apiKeysByProvider ?? {}),
+            [pid]: clean,
+          },
+          modelsByProvider:
+            result.models.length > 0
+              ? {
+                  ...(prev.modelsByProvider ?? {}),
+                  [pid]: result.models,
+                }
+              : prev.modelsByProvider,
+        }));
+        if (result.ok) soundEngine.playConfirm();
+      }
+    } finally {
+      setDetectingKey(false);
+    }
+  };
+
+  const handleConnectCustomProvider = async (
+    urlOrDomain: string,
+    rawKey: string,
+    preferredName?: string,
+  ) => {
+    setDetectingKey(true);
+    setConnStatus(null);
+    try {
+      const result = await probeCustomOpenAiEndpoint(urlOrDomain, rawKey, preferredName);
+      setConnStatus({ ok: result.ok, message: result.message });
+      if (result.customProvider) {
+        upsertCustomProvider(result.customProvider, result.selectedModel);
+        if (result.ok) {
+          setPromptCustomUrl(false);
+          soundEngine.playConfirm();
+        }
+      }
+    } finally {
+      setDetectingKey(false);
+    }
+  };
+
+  const handleRefreshCustomProvider = async (customId: string) => {
+    const target = (draftConfig.customProviders ?? []).find((c) => c.id === customId);
+    if (!target) return;
+    setRefreshingProviderId(`custom:${customId}` as unknown as AiProviderId);
+    setConnStatus(null);
+    try {
+      const result = await probeCustomOpenAiEndpoint(target.baseUrl, target.apiKey, target.name);
+      setConnStatus({ ok: result.ok, message: result.message });
+      if (result.customProvider) {
+        upsertCustomProvider(
+          { ...result.customProvider, id: target.id },
+          draftConfig.activeCustomProviderId === target.id
+            ? draftConfig.model
+            : result.selectedModel,
+        );
+        if (result.ok) soundEngine.playConfirm();
+      }
+    } finally {
+      setRefreshingProviderId(null);
+    }
+  };
+
+  const handleRemoveCustomProvider = (customId: string) => {
+    soundEngine.playCancel();
+    const target = (draftConfig.customProviders ?? []).find((c) => c.id === customId);
+    setDraftConfig((prev) => {
+      const nextList = (prev.customProviders ?? []).filter((c) => c.id !== customId);
+      const removingActive =
+        prev.provider === 'custom' && prev.activeCustomProviderId === customId;
+      return {
+        ...prev,
+        customProviders: nextList,
+        ...(removingActive
+          ? {
+              provider: 'gemini' as const,
+              activeCustomProviderId: '',
+              apiKey: prev.apiKeysByProvider?.gemini ?? '',
+              baseUrl: AI_PROVIDER_PRESETS.gemini.baseUrl,
+              model: AI_PROVIDER_PRESETS.gemini.defaultModel,
+            }
+          : {}),
+      };
+    });
+    setConnStatus({
+      ok: true,
+      message: target ? `${target.name} eliminada.` : 'Empresa eliminada.',
+    });
+  };
+
+  const handleSelectCustomProviderModel = (customId: string, modelId: string) => {
+    const target = (draftConfig.customProviders ?? []).find((c) => c.id === customId);
+    if (!target) return;
+    setSetupTrack(target.pricingHint === 'local' ? 'local' : 'other');
+    setDraftConfig((prev) => ({
+      ...prev,
+      provider: 'custom',
+      activeCustomProviderId: target.id,
+      baseUrl: target.baseUrl,
+      apiKey: target.apiKey,
+      model: modelId,
+    }));
+    setAvailableModels(target.models.map((m) => m.id));
+    setConnStatus({
+      ok: true,
+      message: `Seleccionado: ${target.name} · ${modelId}`,
+    });
+  };
+
+  const handleRefreshProviderModels = async (provider: AiProviderId) => {
+    const key = getProviderApiKey(draftConfig, provider);
+    if (!key) return;
+    setRefreshingProviderId(provider);
+    setConnStatus(null);
+    try {
+      const detailed = await fetchProviderModelsDetailed({
+        ...draftConfig,
+        provider,
+        apiKey: key,
+        baseUrl:
+          draftConfig.provider === provider && draftConfig.baseUrl.trim()
+            ? draftConfig.baseUrl.trim()
+            : AI_PROVIDER_PRESETS[provider].baseUrl,
+      });
+      setDraftConfig((prev) => ({
+        ...prev,
+        modelsByProvider: {
+          ...(prev.modelsByProvider ?? {}),
+          [provider]: detailed,
+        },
+      }));
+      if (draftConfig.provider === provider) {
+        setAvailableModels(detailed.map((m) => m.id));
+      }
+      setConnStatus({
+        ok: true,
+        message: `${AI_PROVIDER_PRESETS[provider].name}: ${detailed.length} modelos actualizados.`,
+      });
+      soundEngine.playConfirm();
+    } catch {
+      setConnStatus({
+        ok: false,
+        message: `No se pudieron cargar los modelos de ${AI_PROVIDER_PRESETS[provider].name}.`,
+      });
+    } finally {
+      setRefreshingProviderId(null);
+    }
+  };
+
+  const handleRemoveProviderKey = (provider: AiProviderId) => {
+    soundEngine.playCancel();
+    setDraftConfig((prev) => {
+      const nextKeys = { ...(prev.apiKeysByProvider ?? {}) };
+      delete nextKeys[provider];
+      return {
+        ...prev,
+        apiKeysByProvider: nextKeys,
+        ...(prev.provider === provider ? { apiKey: '' } : {}),
+      };
+    });
+    setConnStatus({
+      ok: true,
+      message: `Clave de ${AI_PROVIDER_PRESETS[provider].name} eliminada.`,
+    });
+  };
+
+  const handleSelectProviderModel = (provider: AiProviderId, modelId: string) => {
+    const preset = AI_PROVIDER_PRESETS[provider];
+    const isLocalP = preset.isLocal || provider === 'custom';
+    const providerKey = getProviderApiKey(draftConfig, provider);
+    const localHit = localServers.find((s) => s.provider === provider);
+    const baseUrl = isLocalP
+      ? localHit?.baseUrl ||
+        draftConfig.localUrlsByProvider?.[provider as 'ollama' | 'lmstudio' | 'custom'] ||
+        preset.baseUrl
+      : preset.baseUrl;
+    setSetupTrack(trackFromProvider(provider));
+    setDraftConfig((prev) => ({
+      ...prev,
+      provider,
+      activeCustomProviderId: '',
+      model: modelId,
+      baseUrl,
+      apiKey: providerKey,
+    }));
+    const savedModels = draftConfig.modelsByProvider?.[provider];
+    if (savedModels && savedModels.length > 0) {
+      setAvailableModels(savedModels.map((m) => m.id));
+    }
+    setConnStatus({
+      ok: true,
+      message: `Seleccionado: ${preset.name} · ${modelId}`,
+    });
+  };
+
   const handleSaveConfig = async () => {
+    const nextConfig: AiConfig = {
+      ...draftConfig,
+      apiKeysByProvider: {
+        ...(draftConfig.apiKeysByProvider ?? {}),
+        ...(draftConfig.apiKey.trim() ? { [draftConfig.provider]: draftConfig.apiKey.trim() } : {}),
+      },
+    };
     sessionPromptRef.current = null;
-    aiConfigRef.current = draftConfig;
-    setAiConfig(draftConfig);
-    await saveAiConfig(draftConfig);
-    void probeActiveLocalProvider(draftConfig);
+    aiConfigRef.current = nextConfig;
+    setAiConfig(nextConfig);
+    setDraftConfig(nextConfig);
+    await saveAiConfig(nextConfig);
+    void probeActiveLocalProvider(nextConfig);
     soundEngine.playConfirm();
     setConfigOpen(false);
   };
@@ -1341,7 +1638,17 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     const cachedHit = dynamicGlossMapRef.current[seg.text];
     const resolvedMeaning = seg.meaningEs ?? cachedHit?.meaningEs;
     const resolvedReading = seg.hasKanji ? (seg.reading ?? cachedHit?.reading) : undefined;
-    const needsFetch = Boolean(seg.needsLookup && !resolvedMeaning && !resolvedReading);
+    const cfgTip = aiConfigRef.current;
+    const canLookupTip =
+      Boolean(cfgTip.webSearchEnabled) ||
+      ((cfgTip.provider === 'ollama' || cfgTip.provider === 'lmstudio') && isAiConfigReady(cfgTip));
+    const needsFetch = Boolean(
+      seg.needsLookup &&
+        !resolvedMeaning &&
+        !resolvedReading &&
+        canLookupTip &&
+        !triedDynamicWordsRef.current.has(seg.text),
+    );
     setHoveredWordTip({
       surface: seg.text,
       reading: resolvedReading,
@@ -1371,6 +1678,66 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
         <span
           key={idx}
           className={`ai-gloss-word ${seg.isParticle ? 'is-particle' : seg.isGrammar ? 'is-grammar' : seg.hasKanji ? 'has-kanji' : ''}`}
+          tabIndex={0}
+          onMouseEnter={(e) => showWordTooltip(e.currentTarget, seg)}
+          onMouseLeave={() => setHoveredWordTip(null)}
+          onFocus={(e) => showWordTooltip(e.currentTarget, seg)}
+          onBlur={() => setHoveredWordTip(null)}
+        >
+          {seg.text}
+        </span>
+      );
+    });
+  };
+
+  const renderSubtitleJapanese = (
+    text: string,
+    isLive: boolean,
+    kanaHint?: string,
+    lockedPrefix?: string,
+    liveTail?: string,
+    liveStablePrefix?: string,
+  ): React.ReactNode[] => {
+    const allowOnlineLookup = Boolean(aiConfigRef.current.webSearchEnabled);
+    const segments =
+      lockedPrefix !== undefined || liveTail !== undefined || liveStablePrefix !== undefined
+        ? buildCombinedRollingSubtitleSegments({
+            lockedPrefix: lockedPrefix ?? '',
+            liveStablePrefix,
+            liveTail: liveTail ?? '',
+            lockedKanaHint: kanaHint,
+            dict: wordGlossDict,
+            allowOnlineLookup,
+            unresolvedWords: triedDynamicWordsRef.current,
+          })
+        : buildProgressiveSubtitleSegments(text, wordGlossDict, {
+            isLive,
+            kanaHint,
+            allowOnlineLookup,
+            unresolvedWords: triedDynamicWordsRef.current,
+          });
+    return segments.map((seg, idx) => {
+      if (seg.isLiveKana) {
+        return (
+          <span key={idx} className="ai-sub-live-draft ai-sub-live-kana">
+            {seg.text}
+          </span>
+        );
+      }
+      if (!seg.isWord || (!seg.meaningEs && !(seg.hasKanji && seg.reading) && !seg.needsLookup)) {
+        if (seg.isLiveDraft) {
+          return (
+            <span key={idx} className="ai-sub-live-draft">
+              {seg.text}
+            </span>
+          );
+        }
+        return <React.Fragment key={idx}>{seg.text}</React.Fragment>;
+      }
+      return (
+        <span
+          key={idx}
+          className={`ai-gloss-word ${seg.isLiveDraft ? 'ai-sub-live-draft' : ''} ${seg.isParticle ? 'is-particle' : seg.isGrammar ? 'is-grammar' : seg.hasKanji ? 'has-kanji' : ''}`}
           tabIndex={0}
           onMouseEnter={(e) => showWordTooltip(e.currentTarget, seg)}
           onMouseLeave={() => setHoveredWordTip(null)}
@@ -1447,11 +1814,17 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
         ? 'IA desconectada'
         : 'Comprobando IA…';
 
+  const activeCustomEntry =
+    aiConfig.provider === 'custom' && aiConfig.activeCustomProviderId
+      ? (aiConfig.customProviders ?? []).find((c) => c.id === aiConfig.activeCustomProviderId) ??
+        null
+      : null;
+
   const aiConnSidebarBadge = !aiReady
     ? 'Empezar'
     : aiConnDotState === 'offline'
       ? 'Apagado'
-      : AI_PROVIDER_PRESETS[aiConfig.provider].name;
+      : activeCustomEntry?.name || AI_PROVIDER_PRESETS[aiConfig.provider].name;
 
   const chatUsageSummary = useMemo(() => {
     let inputTokens = 0;
@@ -1502,23 +1875,23 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
 
   const modelChoices = useMemo(() => {
     const preset = AI_PROVIDER_PRESETS[aiConfig.provider];
-    const raw = availableModels.length > 0 ? availableModels : preset.suggestedModels;
-    const unique = Array.from(new Set([aiConfig.model, ...raw].filter(Boolean)));
-    return unique.slice(0, 8).map((id) => {
-      const low = id.toLowerCase();
-      let desc = preset.name;
-      if (low.includes('lite') || low.includes('mini') || low.includes('8b')) {
-        desc = 'Rápido y ligero';
-      } else if (low.includes('flash')) {
-        desc = 'Equilibrado · audio real';
-      } else if (low.includes('pro') || low.includes('sonnet') || low.includes('70b')) {
-        desc = 'Análisis más profundo';
-      } else if (low.includes('free')) {
-        desc = 'Gratis en OpenRouter';
-      }
-      return { id, label: shortModelLabel(id), desc };
+    const savedEntries = aiConfig.modelsByProvider?.[aiConfig.provider] ?? [];
+    const rawIds =
+      savedEntries.length > 0
+        ? savedEntries.map((m) => m.id)
+        : availableModels.length > 0
+          ? availableModels
+          : preset.suggestedModels;
+    const unique = Array.from(new Set([aiConfig.model, ...rawIds].filter(Boolean)));
+    return unique.slice(0, 10).map((id) => {
+      const liveMeta = savedEntries.find((m) => m.id === id);
+      return {
+        id,
+        label: shortModelLabel(id),
+        desc: formatShortModelDesc(aiConfig.provider, id, liveMeta),
+      };
     });
-  }, [aiConfig.model, aiConfig.provider, availableModels]);
+  }, [aiConfig.model, aiConfig.modelsByProvider, aiConfig.provider, availableModels]);
 
   const renderConversationMessage = (m: AiChatMessageRecord, idx: number) => {
     let parsedChatDeck: ParsedSubtitleDeckResult | null = null;
@@ -2008,6 +2381,9 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
             screenSubHistory={subs.screenSubHistory}
             screenSubViewOffset={subs.screenSubViewOffset}
             screenSubListeningLive={subs.screenSubListeningLive}
+            screenSubAudioActive={subs.screenSubAudioActive}
+            screenSubMusicActive={subs.screenSubMusicActive}
+            screenSubAiStatus={subs.screenSubAiStatus}
             screenSubRefining={subs.screenSubRefining}
             screenSubRefined={subs.screenSubRefined}
             screenSubCopied={subs.screenSubCopied}
@@ -2023,6 +2399,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
             callInputRef={callInputRef}
             modelSelectorNode={renderModelSelector('up')}
             renderGlossedJapanese={renderGlossedJapanese}
+            renderSubtitleJapanese={renderSubtitleJapanese}
             onFeedScroll={(el) =>
               handleFeedScroll(el, callPinnedRef, callLastScrollTopRef, callProgrammaticScrollRef)
             }
@@ -2086,6 +2463,9 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
           loadingModels={loadingModels}
           testingConn={testingConn}
           connStatus={connStatus}
+          detectingKey={detectingKey}
+          refreshingProviderId={refreshingProviderId}
+          promptCustomUrl={promptCustomUrl}
           onClose={() => setConfigOpen(false)}
           onSelectSetupTrack={handleSelectSetupTrack}
           onDraftConfigChange={setDraftConfig}
@@ -2099,6 +2479,14 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
           onLoadModels={() => void handleLoadModels()}
           onTestConnection={() => void handleTestConnection()}
           onSaveConfig={() => void handleSaveConfig()}
+          onSmartConnectKey={(k, u) => void handleSmartConnectKey(k, u)}
+          onRefreshProviderModels={(p) => void handleRefreshProviderModels(p)}
+          onRemoveProviderKey={handleRemoveProviderKey}
+          onSelectProviderModel={handleSelectProviderModel}
+          onConnectCustomProvider={(u, k, n) => void handleConnectCustomProvider(u, k, n)}
+          onRefreshCustomProvider={(id) => void handleRefreshCustomProvider(id)}
+          onRemoveCustomProvider={handleRemoveCustomProvider}
+          onSelectCustomProviderModel={handleSelectCustomProviderModel}
         />
       ) : null}
 

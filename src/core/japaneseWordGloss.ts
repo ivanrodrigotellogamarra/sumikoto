@@ -11,6 +11,7 @@ export interface WordGlossEntry {
 
 export interface WordGlossDictionary {
   bySurface: Map<string, WordGlossEntry>;
+  kanjiByKana?: Map<string, WordGlossEntry | null>;
   maxKeyLen: number;
 }
 
@@ -28,6 +29,8 @@ export interface GlossedTextSegment {
   isParticle?: boolean;
   isGrammar?: boolean;
   needsLookup?: boolean;
+  isLiveKana?: boolean;
+  isLiveDraft?: boolean;
 }
 
 /** Cópulas y terminaciones gramaticales frecuentes (ordenadas de mayor a menor longitud). */
@@ -955,6 +958,43 @@ function addEntry(
   }
 }
 
+interface KanaToKanjiState {
+  map: Map<string, WordGlossEntry | null>;
+  priorities: Map<string, number>;
+}
+
+function registerKanaToKanji(
+  state: KanaToKanjiState | undefined,
+  kanjiSurface: string,
+  kanaReading: string,
+  meaningEs: string,
+  priority: number,
+): void {
+  if (!state) return;
+  const s = kanjiSurface.trim();
+  const r = kanaReading.trim();
+  const m = cleanMeaningEs(meaningEs);
+  if (!r || r.length < 2 || !KANJI_RE.test(s) || !m || EXCLUDED_STANDALONE.has(r)) return;
+  if (!state.map.has(r)) {
+    state.map.set(r, { surface: s, reading: r, meaningEs: m, hasKanji: true });
+    state.priorities.set(r, priority);
+    return;
+  }
+  const prevPrio = state.priorities.get(r) ?? 99;
+  if (priority < prevPrio) {
+    state.map.set(r, { surface: s, reading: r, meaningEs: m, hasKanji: true });
+    state.priorities.set(r, priority);
+    return;
+  }
+  if (priority === prevPrio) {
+    const existing = state.map.get(r);
+    if (existing && existing.surface !== s) {
+      // Homófono ambiguo en el mismo nivel de prioridad: no adivinar kanji
+      state.map.set(r, null);
+    }
+  }
+}
+
 function registerVerbForms(
   dict: Map<string, WordGlossEntry>,
   maxLenRef: { val: number },
@@ -962,6 +1002,8 @@ function registerVerbForms(
   reading: string,
   meaningEs: string,
   kind: VerbKind,
+  k2k?: KanaToKanjiState,
+  priority = 2,
 ): void {
   if (!surface || !reading) return;
   const last = surface[surface.length - 1];
@@ -1024,6 +1066,7 @@ function registerVerbForms(
       addEntry(dict, maxLenRef, `${stemS}${suf}`, `${stemR}${suf}`, m);
       if (surface !== reading) {
         addEntry(dict, maxLenRef, `${stemR}${suf}`, `${stemR}${suf}`, m);
+        registerKanaToKanji(k2k, `${stemS}${suf}`, `${stemR}${suf}`, m, priority);
       }
     }
     return;
@@ -1085,6 +1128,7 @@ function registerVerbForms(
     addEntry(dict, maxLenRef, `${stemS}${vs}`, `${stemR}${vr}`, meaningEs);
     if (surface !== reading) {
       addEntry(dict, maxLenRef, `${stemR}${vr}`, `${stemR}${vr}`, meaningEs);
+      registerKanaToKanji(k2k, `${stemS}${vs}`, `${stemR}${vr}`, meaningEs, priority);
     }
   }
 }
@@ -1095,6 +1139,8 @@ function registerIAdjForms(
   surface: string,
   reading: string,
   meaningEs: string,
+  k2k?: KanaToKanjiState,
+  priority = 2,
 ): void {
   if (!surface.endsWith('い') || !reading.endsWith('い') || reading.length < 2) return;
   const stemS = surface.slice(0, -1);
@@ -1103,6 +1149,7 @@ function registerIAdjForms(
     addEntry(dict, maxLenRef, `${stemS}${suf}`, `${stemR}${suf}`, meaningEs);
     if (surface !== reading) {
       addEntry(dict, maxLenRef, `${stemR}${suf}`, `${stemR}${suf}`, meaningEs);
+      registerKanaToKanji(k2k, `${stemS}${suf}`, `${stemR}${suf}`, meaningEs, priority);
     }
   }
 }
@@ -1136,6 +1183,8 @@ function registerCard(
   dict: Map<string, WordGlossEntry>,
   maxLenRef: { val: number },
   card: PracticeCard,
+  k2k?: KanaToKanjiState,
+  priority = 0,
 ): void {
   const s = card.kanji.trim();
   const r = card.kana.trim() || s;
@@ -1144,12 +1193,16 @@ function registerCard(
   addEntry(dict, maxLenRef, s, r, m);
   if (r !== s) {
     addEntry(dict, maxLenRef, r, r, m);
+    if (!card.usualKana) {
+      registerKanaToKanji(k2k, s, r, m, priority);
+    }
   }
   const kind = inferVerbOrAdjKind(card);
+  const passK2k = !card.usualKana ? k2k : undefined;
   if (kind.verb) {
-    registerVerbForms(dict, maxLenRef, s, r, m, kind.verb);
+    registerVerbForms(dict, maxLenRef, s, r, m, kind.verb, passK2k, priority);
   } else if (kind.iAdj) {
-    registerIAdjForms(dict, maxLenRef, s, r, m);
+    registerIAdjForms(dict, maxLenRef, s, r, m, passK2k, priority);
   }
 }
 
@@ -1159,16 +1212,17 @@ export function buildWordGlossDictionary(
   dynamicGlosses?: Record<string, DynamicWordGloss>,
 ): WordGlossDictionary {
   const bySurface = new Map<string, WordGlossEntry>();
+  const k2k: KanaToKanjiState = { map: new Map(), priorities: new Map() };
   const maxLenRef = { val: 0 };
 
   // 1. Mazo activo (máxima prioridad)
   for (const c of activeDeckCards) {
-    registerCard(bySurface, maxLenRef, c);
+    registerCard(bySurface, maxLenRef, c, k2k, 0);
   }
 
   // 2. Vocabulario integrado del sistema
   for (const c of builtinCards) {
-    registerCard(bySurface, maxLenRef, c);
+    registerCard(bySurface, maxLenRef, c, k2k, 1);
   }
 
   // 3. Glosario conversacional frecuente y anime (+ conjugaciones)
@@ -1176,11 +1230,12 @@ export function buildWordGlossDictionary(
     addEntry(bySurface, maxLenRef, w.kanji, w.kana, w.meaningEs);
     if (w.kana !== w.kanji) {
       addEntry(bySurface, maxLenRef, w.kana, w.kana, w.meaningEs);
+      registerKanaToKanji(k2k, w.kanji, w.kana, w.meaningEs, 2);
     }
     if (w.verb) {
-      registerVerbForms(bySurface, maxLenRef, w.kanji, w.kana, w.meaningEs, w.verb);
+      registerVerbForms(bySurface, maxLenRef, w.kanji, w.kana, w.meaningEs, w.verb, k2k, 2);
     } else if (w.iAdj) {
-      registerIAdjForms(bySurface, maxLenRef, w.kanji, w.kana, w.meaningEs);
+      registerIAdjForms(bySurface, maxLenRef, w.kanji, w.kana, w.meaningEs, k2k, 2);
     }
   }
 
@@ -1188,11 +1243,15 @@ export function buildWordGlossDictionary(
   if (dynamicGlosses) {
     for (const [surface, entry] of Object.entries(dynamicGlosses)) {
       if (!entry || !entry.meaningEs) continue;
-      addEntry(bySurface, maxLenRef, surface, entry.reading || surface, entry.meaningEs);
+      const reading = entry.reading || surface;
+      addEntry(bySurface, maxLenRef, surface, reading, entry.meaningEs);
+      if (reading !== surface && KANJI_RE.test(surface)) {
+        registerKanaToKanji(k2k, surface, reading, entry.meaningEs, 3);
+      }
     }
   }
 
-  return { bySurface, maxKeyLen: maxLenRef.val };
+  return { bySurface, kanjiByKana: k2k.map, maxKeyLen: maxLenRef.val };
 }
 
 const INFLECTION_ATTACH_SET = new Set([
@@ -1519,6 +1578,256 @@ export function segmentAnnotatedJapanese(
     } else {
       segmentPlainChunk(tok.text, dict, scriptMode, out);
     }
+  }
+  return out;
+}
+
+const PURE_KANA_NORM_RE = /^[\u3041-\u3096\u30a1-\u30faー]+$/;
+const END_SENTENCE_PUNCT_RE = /[。！？!?]\s*$/;
+
+function toNormHiragana(raw: string): string {
+  let out = '';
+  for (const ch of raw) {
+    const code = ch.charCodeAt(0);
+    if (code >= 0x30a1 && code <= 0x30f6) {
+      out += String.fromCharCode(code - 0x60);
+    } else if (HIRAGANA_RE.test(ch)) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/**
+ * Alinea segmentos con kanji desconocido frente al preview en kana (`kanaHint`) usando
+ * anclas conocidas a izquierda y derecha para mostrar lectura kana real en vez de un kanji sin resolver.
+ */
+export function alignUnknownKanjiToKana(
+  segments: GlossedTextSegment[],
+  kanaHint: string,
+): Map<number, string> {
+  const result = new Map<number, string>();
+  const hintKana = toNormHiragana((kanaHint || '').trim());
+  if (!hintKana) return result;
+
+  const unknowns: number[] = [];
+  for (let i = 0; i < segments.length; i += 1) {
+    const s = segments[i];
+    if (s.hasKanji && s.needsLookup && !s.reading) {
+      unknowns.push(i);
+    }
+  }
+  if (unknowns.length === 0) return result;
+
+  if (
+    unknowns.length === 1 &&
+    segments.filter((s) => s.text.replace(SKIP_CHAR_RE, '').length > 0).length === 1
+  ) {
+    if (PURE_KANA_NORM_RE.test(hintKana) && hintKana.length <= 14) {
+      result.set(unknowns[0], hintKana);
+    }
+    return result;
+  }
+
+  for (const idx of unknowns) {
+    let leftAnchor = '';
+    for (let l = idx - 1; l >= 0; l -= 1) {
+      const ls = segments[l];
+      if (ls.hasKanji && !ls.reading) break;
+      const chunk = toNormHiragana(ls.reading || ls.text);
+      if (chunk) leftAnchor = chunk + leftAnchor;
+    }
+    let rightAnchor = '';
+    for (let r = idx + 1; r < segments.length; r += 1) {
+      const rs = segments[r];
+      if (rs.hasKanji && !rs.reading) break;
+      const chunk = toNormHiragana(rs.reading || rs.text);
+      if (chunk) rightAnchor += chunk;
+    }
+    if (!leftAnchor && !rightAnchor) continue;
+
+    let slice = '';
+    if (leftAnchor && rightAnchor) {
+      const li = hintKana.indexOf(leftAnchor);
+      if (li >= 0) {
+        const afterLeft = li + leftAnchor.length;
+        const ri = hintKana.indexOf(rightAnchor, afterLeft);
+        if (ri > afterLeft) {
+          slice = hintKana.slice(afterLeft, ri);
+        }
+      }
+    } else if (leftAnchor) {
+      const li = hintKana.indexOf(leftAnchor);
+      if (li >= 0) {
+        slice = hintKana.slice(li + leftAnchor.length);
+      }
+    } else if (rightAnchor) {
+      const ri = hintKana.indexOf(rightAnchor);
+      if (ri > 0) {
+        slice = hintKana.slice(0, ri);
+      }
+    }
+
+    if (slice && slice.length >= 1 && slice.length <= 14 && PURE_KANA_NORM_RE.test(slice)) {
+      result.set(idx, slice);
+    }
+  }
+  return result;
+}
+
+export interface ProgressiveSubtitleOptions {
+  isLive: boolean;
+  kanaHint?: string;
+  allowOnlineLookup?: boolean;
+  unresolvedWords?: ReadonlySet<string>;
+}
+
+/**
+ * Construye segmentos progresivos para subtítulos en vivo:
+ * - Mientras `isLive=true`: mantiene la cola activa en kana (`isLiveKana: true`) y solo
+ *   promueve a kanji las palabras ya completadas con coincidencia única en `kanjiByKana`.
+ * - Cuando `isLive=false`: reemplaza kanji desconocido por su kana alineado si existe `kanaHint`
+ *   y nunca deja `needsLookup: true` activo cuando no hay búsqueda online o ya falló.
+ */
+export function buildProgressiveSubtitleSegments(
+  text: string,
+  dict: WordGlossDictionary,
+  options: ProgressiveSubtitleOptions,
+): GlossedTextSegment[] {
+  if (!text) return [];
+  if (options.isLive) {
+    const segs = segmentAnnotatedJapanese(text, dict, 'kana');
+    let lastContentIdx = -1;
+    for (let i = segs.length - 1; i >= 0; i -= 1) {
+      if (segs[i].text.replace(SKIP_CHAR_RE, '').length > 0) {
+        lastContentIdx = i;
+        break;
+      }
+    }
+    const endedSentence = END_SENTENCE_PUNCT_RE.test(text);
+    return segs.map((seg, idx) => {
+      if (!endedSentence && idx === lastContentIdx) {
+        return { ...seg, needsLookup: false, isLiveKana: true, isLiveDraft: true };
+      }
+      if (
+        idx < lastContentIdx &&
+        !seg.hasKanji &&
+        !seg.isParticle &&
+        !seg.isGrammar &&
+        dict.kanjiByKana
+      ) {
+        const entry = dict.kanjiByKana.get(seg.text);
+        if (entry) {
+          return {
+            text: entry.surface,
+            reading: entry.reading,
+            meaningEs: entry.meaningEs,
+            hasKanji: true,
+            isWord: true,
+            isLiveDraft: true,
+          };
+        }
+      }
+      if (seg.hasKanji && seg.needsLookup && !seg.reading) {
+        return { ...seg, needsLookup: false, isLiveDraft: true };
+      }
+      if (seg.text.trim().length > 0) {
+        return { ...seg, isLiveDraft: true };
+      }
+      return seg;
+    });
+  }
+
+  const segs = segmentAnnotatedJapanese(text, dict, 'kanji');
+  const kanaMap = options.kanaHint ? alignUnknownKanjiToKana(segs, options.kanaHint) : new Map();
+  return segs.map((seg, idx) => {
+    if (seg.hasKanji && seg.needsLookup && !seg.reading && !seg.meaningEs) {
+      const fallbackKana = kanaMap.get(idx);
+      if (fallbackKana) {
+        return {
+          text: fallbackKana,
+          hasKanji: false,
+          isWord: false,
+          needsLookup: false,
+          isLiveKana: false,
+        };
+      }
+      if (!options.allowOnlineLookup || options.unresolvedWords?.has(seg.text)) {
+        return { ...seg, needsLookup: false };
+      }
+    }
+    return seg;
+  });
+}
+
+export interface CombinedRollingSubtitleParams {
+  lockedPrefix: string;
+  liveStablePrefix?: string;
+  liveTail: string;
+  lockedKanaHint?: string;
+  dict: WordGlossDictionary;
+  allowOnlineLookup?: boolean;
+  unresolvedWords?: ReadonlySet<string>;
+}
+
+/** Combina palabras ya congeladas en blanco (`lockedPrefix` + `liveStablePrefix`) con la cola viva en crema-amarillo (`liveTail`). */
+export function buildCombinedRollingSubtitleSegments({
+  lockedPrefix,
+  liveStablePrefix,
+  liveTail,
+  lockedKanaHint,
+  dict,
+  allowOnlineLookup,
+  unresolvedWords,
+}: CombinedRollingSubtitleParams): GlossedTextSegment[] {
+  const lockedSegs = lockedPrefix
+    ? buildProgressiveSubtitleSegments(lockedPrefix, dict, {
+        isLive: false,
+        kanaHint: lockedKanaHint,
+        allowOnlineLookup,
+        unresolvedWords,
+      })
+    : [];
+  const stableSegs = liveStablePrefix
+    ? buildProgressiveSubtitleSegments(liveStablePrefix, dict, {
+        isLive: false,
+        allowOnlineLookup: false,
+      })
+    : [];
+  const liveSegs = liveTail
+    ? buildProgressiveSubtitleSegments(liveTail, dict, {
+        isLive: true,
+      })
+    : [];
+
+  const needsSepBetween = (left: GlossedTextSegment[], right: GlossedTextSegment[]): boolean => {
+    const a = left[left.length - 1]?.text ?? '';
+    const b = right[0]?.text ?? '';
+    return (
+      Boolean(a) &&
+      Boolean(b) &&
+      !/[、。！？!?,\s]$/.test(a) &&
+      !/^[、。！？!?,\s]/.test(b)
+    );
+  };
+
+  const out: GlossedTextSegment[] = [...lockedSegs];
+  if (stableSegs.length > 0) {
+    if (out.length > 0 && needsSepBetween(out, stableSegs)) {
+      out.push({ text: ' ', hasKanji: false, isWord: false });
+    }
+    out.push(...stableSegs);
+  }
+  if (liveSegs.length > 0) {
+    // Separar con espacio solo en frontera entre cláusula cerrada y nueva voz; sin espacio dentro de la misma voz.
+    if (
+      lockedSegs.length > 0 &&
+      stableSegs.length === 0 &&
+      needsSepBetween(out, liveSegs)
+    ) {
+      out.push({ text: ' ', hasKanji: false, isWord: false });
+    }
+    out.push(...liveSegs);
   }
   return out;
 }

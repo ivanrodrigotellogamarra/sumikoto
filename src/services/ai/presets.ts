@@ -178,6 +178,324 @@ export const OPENAI_TTS_VOICES = [
 ] as const;
 
 /**
+ * Reglas de empresas medianas, pequeñas o alternativas compatibles con OpenAI.
+ */
+export interface IndieProviderRule {
+  id: string;
+  name: string;
+  baseUrl: string;
+  domain: string;
+  prefixes: string[];
+  pricingHint: 'free' | 'free_tier' | 'paid' | 'local';
+  privacyNote: string;
+  keyUrl?: string;
+  suggestedModels: string[];
+  probeWithoutPrefix?: boolean;
+}
+
+export const KNOWN_INDIE_PROVIDERS: readonly IndieProviderRule[] = [
+  {
+    id: 'cerebras',
+    name: 'Cerebras',
+    baseUrl: 'https://api.cerebras.ai/v1',
+    domain: 'cerebras.ai',
+    prefixes: ['csk-'],
+    pricingHint: 'free_tier',
+    privacyNote: 'No entrena (API)',
+    keyUrl: 'https://cloud.cerebras.ai',
+    suggestedModels: ['llama-3.3-70b', 'llama3.1-8b'],
+  },
+  {
+    id: 'perplexity',
+    name: 'Perplexity',
+    baseUrl: 'https://api.perplexity.ai',
+    domain: 'perplexity.ai',
+    prefixes: ['pplx-'],
+    pricingHint: 'paid',
+    privacyNote: 'No entrena (API)',
+    keyUrl: 'https://www.perplexity.ai/settings/api',
+    suggestedModels: ['sonar', 'sonar-pro', 'sonar-reasoning-pro'],
+  },
+  {
+    id: 'fireworks',
+    name: 'Fireworks AI',
+    baseUrl: 'https://api.fireworks.ai/inference/v1',
+    domain: 'fireworks.ai',
+    prefixes: ['fw_'],
+    pricingHint: 'paid',
+    privacyNote: 'No entrena (API)',
+    keyUrl: 'https://fireworks.ai/account/api-keys',
+    suggestedModels: ['accounts/fireworks/models/llama-v3p3-70b-instruct'],
+  },
+  {
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    domain: 'nvidia.com',
+    prefixes: ['nvapi-'],
+    pricingHint: 'free_tier',
+    privacyNote: 'No entrena (API)',
+    keyUrl: 'https://build.nvidia.com',
+    suggestedModels: ['meta/llama-3.3-70b-instruct', 'nvidia/llama-3.1-nemotron-70b-instruct'],
+  },
+  {
+    id: 'huggingface',
+    name: 'Hugging Face',
+    baseUrl: 'https://router.huggingface.co/v1',
+    domain: 'huggingface.co',
+    prefixes: ['hf_'],
+    pricingHint: 'free_tier',
+    privacyNote: 'Depende del modelo / proveedor',
+    keyUrl: 'https://huggingface.co/settings/tokens',
+    suggestedModels: ['Qwen/Qwen2.5-72B-Instruct', 'meta-llama/Llama-3.3-70B-Instruct'],
+  },
+  {
+    id: 'together',
+    name: 'Together AI',
+    baseUrl: 'https://api.together.xyz/v1',
+    domain: 'together.xyz',
+    prefixes: ['tgp_v1_'],
+    pricingHint: 'paid',
+    privacyNote: 'No entrena (API)',
+    keyUrl: 'https://api.together.xyz/settings/api-keys',
+    suggestedModels: ['meta-llama/Llama-3.3-70B-Instruct-Turbo', 'Qwen/Qwen2.5-72B-Instruct-Turbo'],
+  },
+  {
+    id: 'chutes',
+    name: 'Chutes AI',
+    baseUrl: 'https://llm.chutes.ai/v1',
+    domain: 'chutes.ai',
+    prefixes: ['cpk_'],
+    pricingHint: 'free_tier',
+    privacyNote: 'Varía según nodo / API',
+    keyUrl: 'https://chutes.ai',
+    suggestedModels: ['deepseek-ai/DeepSeek-V3', 'Qwen/Qwen2.5-72B-Instruct'],
+  },
+  {
+    id: 'sambanova',
+    name: 'SambaNova',
+    baseUrl: 'https://api.sambanova.ai/v1',
+    domain: 'sambanova.ai',
+    prefixes: [],
+    pricingHint: 'free_tier',
+    privacyNote: 'No entrena (API)',
+    keyUrl: 'https://cloud.sambanova.ai',
+    suggestedModels: ['Meta-Llama-3.3-70B-Instruct', 'DeepSeek-R1'],
+    probeWithoutPrefix: true,
+  },
+  {
+    id: 'moonshot',
+    name: 'Moonshot (Kimi)',
+    baseUrl: 'https://api.moonshot.ai/v1',
+    domain: 'moonshot.ai',
+    prefixes: [],
+    pricingHint: 'paid',
+    privacyNote: 'No entrena (API)',
+    keyUrl: 'https://platform.moonshot.ai',
+    suggestedModels: ['moonshot-v1-8k', 'kimi-latest'],
+    probeWithoutPrefix: true,
+  },
+  {
+    id: 'siliconflow',
+    name: 'SiliconFlow',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    domain: 'siliconflow.cn',
+    prefixes: [],
+    pricingHint: 'free_tier',
+    privacyNote: 'No entrena (API)',
+    keyUrl: 'https://cloud.siliconflow.cn',
+    suggestedModels: ['Qwen/Qwen2.5-7B-Instruct', 'deepseek-ai/DeepSeek-V3'],
+    probeWithoutPrefix: true,
+  },
+  {
+    id: 'hyperbolic',
+    name: 'Hyperbolic',
+    baseUrl: 'https://api.hyperbolic.xyz/v1',
+    domain: 'hyperbolic.xyz',
+    prefixes: [],
+    pricingHint: 'paid',
+    privacyNote: 'No entrena (API)',
+    keyUrl: 'https://app.hyperbolic.xyz',
+    suggestedModels: ['meta-llama/Llama-3.3-70B-Instruct'],
+  },
+  {
+    id: 'cohere',
+    name: 'Cohere',
+    baseUrl: 'https://api.cohere.ai/compatibility/v1',
+    domain: 'cohere.com',
+    prefixes: [],
+    pricingHint: 'free_tier',
+    privacyNote: 'No entrena (API)',
+    keyUrl: 'https://dashboard.cohere.com/api-keys',
+    suggestedModels: ['command-a-03-2025', 'command-r-plus'],
+  },
+  {
+    id: 'novita',
+    name: 'Novita AI',
+    baseUrl: 'https://api.novita.ai/v3/openai',
+    domain: 'novita.ai',
+    prefixes: [],
+    pricingHint: 'paid',
+    privacyNote: 'No entrena (API)',
+    keyUrl: 'https://novita.ai/settings/key-management',
+    suggestedModels: ['meta-llama/llama-3.3-70b-instruct'],
+  },
+] as const;
+
+export function detectIndieProviderFromApiKey(rawKey: string): IndieProviderRule | null {
+  const key = rawKey.trim();
+  if (!key) return null;
+  for (const rule of KNOWN_INDIE_PROVIDERS) {
+    if (rule.prefixes.some((p) => key.startsWith(p))) {
+      return rule;
+    }
+  }
+  return null;
+}
+
+export function isLocalHostUrl(rawUrl: string): boolean {
+  const clean = rawUrl.trim();
+  if (!clean) return false;
+  try {
+    const parsed = new URL(/^[a-z]+:\/\//i.test(clean) ? clean : `http://${clean}`);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
+      return true;
+    }
+    if (host.endsWith('.local')) return true;
+    if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    const m172 = /^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+    if (m172) {
+      const oct = Number(m172[1]);
+      if (oct >= 16 && oct <= 31) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function findIndieProviderByDomain(rawUrlOrDomain: string): IndieProviderRule | null {
+  const clean = rawUrlOrDomain.trim().toLowerCase();
+  if (!clean) return null;
+  let host = '';
+  try {
+    const parsed = new URL(/^[a-z]+:\/\//i.test(clean) ? clean : `https://${clean}`);
+    host = parsed.hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  for (const rule of KNOWN_INDIE_PROVIDERS) {
+    if (host === rule.domain || host.endsWith(`.${rule.domain}`) || host.includes(`.${rule.id}.`)) {
+      return rule;
+    }
+    if (rule.id === 'cohere' && (host === 'cohere.ai' || host.endsWith('.cohere.ai'))) {
+      return rule;
+    }
+  }
+  return null;
+}
+
+export function inferCompanyNameFromUrl(rawUrl: string): string {
+  const rule = findIndieProviderByDomain(rawUrl);
+  if (rule) return rule.name;
+  const clean = rawUrl.trim();
+  if (!clean) return 'IA personalizada';
+  try {
+    const parsed = new URL(/^[a-z]+:\/\//i.test(clean) ? clean : `https://${clean}`);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
+      return parsed.port ? `Servidor local :${parsed.port}` : 'Servidor local';
+    }
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+      return `Servidor LAN ${host}`;
+    }
+    const stripped = host
+      .replace(/^(?:api|llm|inference|integrate\.api|router|cloud|app|www)\./i, '')
+      .replace(/\.(?:com|ai|io|dev|net|org|xyz|co|cn|cloud|app|gg|sh|tech|me|local)$/i, '');
+    const basePart = stripped.split('.')[0] || host;
+    const words = basePart
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1));
+    return words.length > 0 ? words.join(' ') : host;
+  } catch {
+    return 'IA personalizada';
+  }
+}
+
+export function normalizeEndpointCandidates(rawUrlOrDomain: string): string[] {
+  const clean = rawUrlOrDomain.trim().replace(/\s+/g, '');
+  if (!clean) return [];
+
+  const matchedRule = findIndieProviderByDomain(clean);
+  const hasExplicitScheme = /^https?:\/\//i.test(clean);
+  const hasPath = hasExplicitScheme
+    ? (() => {
+        try {
+          const u = new URL(clean);
+          return Boolean(u.pathname && u.pathname !== '/');
+        } catch {
+          return false;
+        }
+      })()
+    : clean.includes('/');
+
+  if (matchedRule && !hasPath) {
+    return [matchedRule.baseUrl];
+  }
+
+  const stripApiSuffix = (url: string) =>
+    url
+      .replace(/\/+$/, '')
+      .replace(/\/(?:chat\/completions|completions|models|api\/tags)$/i, '')
+      .replace(/\/+$/, '');
+
+  const out: string[] = [];
+  const push = (val: string) => {
+    const trimmed = stripApiSuffix(val);
+    if (trimmed && !out.includes(trimmed)) out.push(trimmed);
+  };
+
+  if (hasExplicitScheme) {
+    push(clean);
+    if (!hasPath) {
+      push(`${stripApiSuffix(clean)}/v1`);
+    }
+    return out;
+  }
+
+  if (isLocalHostUrl(clean)) {
+    const base = `http://${stripApiSuffix(clean)}`;
+    if (!hasPath) {
+      push(`${base}/v1`);
+      push(base);
+    } else {
+      push(base);
+    }
+    return out;
+  }
+
+  const hostOnly = clean.split('/')[0].toLowerCase();
+  if (hasPath) {
+    push(`https://${clean}`);
+    return out;
+  }
+
+  if (hostOnly.startsWith('api.') || hostOnly.startsWith('llm.') || hostOnly.startsWith('router.')) {
+    push(`https://${hostOnly}/v1`);
+    push(`https://${hostOnly}`);
+  } else {
+    push(`https://api.${hostOnly}/v1`);
+    push(`https://${hostOnly}/v1`);
+    push(`https://api.${hostOnly}`);
+    push(`https://${hostOnly}`);
+  }
+  return out;
+}
+
+/**
  * Detección universal del proveedor por prefijo de API Key (arquitectura inspirada en Aura).
  */
 export function detectProviderFromApiKey(rawKey: string): AiProviderId | null {

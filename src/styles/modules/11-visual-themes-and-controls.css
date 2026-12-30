@@ -1407,14 +1407,14 @@
 
 .viewport-shell.theme-pixel .sumi-select-menu {
   border: 2px solid #4d311b;
-  border-radius: 5px;
+  border-radius: 0;
   background: #fbf2de;
   box-shadow: 0 6px 0 rgba(77, 49, 27, 0.16), 0 12px 24px rgba(36, 19, 8, 0.22);
   backdrop-filter: none;
 }
 
 .viewport-shell.theme-pixel .sumi-select-option {
-  border-radius: 4px;
+  border-radius: 0;
   color: #2b180c;
 }
 
@@ -1444,6 +1444,90 @@
 .viewport-shell.theme-pixel .sumi-select-option.is-selected .sumi-select-badge {
   background: rgba(141, 75, 35, 0.18);
   color: #7a3310;
+}
+
+/* Combobox estilizado (reemplaza <datalist> nativo del SO en los 5 temas) */
+.sumi-combobox-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
+
+.sumi-combobox-input {
+  width: 100%;
+  padding-right: 30px !important;
+  box-sizing: border-box;
+}
+
+.sumi-combobox-toggle {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #5b5248;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.sumi-combobox-toggle:hover:not(:disabled) {
+  background: rgba(28, 32, 36, 0.08);
+  color: #1c2024;
+}
+
+.sumi-combobox-toggle.is-open .sumi-select-chevron {
+  transform: rotate(180deg);
+  opacity: 1;
+}
+
+.sumi-combobox-empty {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: #6c6258;
+  text-align: center;
+}
+
+.viewport-shell.theme-dark .sumi-combobox-toggle {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .sumi-combobox-toggle:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .sumi-combobox-empty {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-sakura-warm .sumi-combobox-toggle {
+  color: #7d3f58;
+}
+
+.viewport-shell.theme-sakura-warm .sumi-combobox-toggle:hover:not(:disabled) {
+  background: rgba(181, 56, 85, 0.1);
+  color: #2f1a23;
+}
+
+.viewport-shell.theme-pixel .sumi-combobox-toggle {
+  border-radius: 0;
+  color: #4d311b;
+}
+
+.viewport-shell.theme-pixel .sumi-combobox-toggle:hover:not(:disabled) {
+  background: rgba(77, 49, 27, 0.12);
+  color: #2b180c;
 }
 
 .ai-btn-soft.is-voice-test {

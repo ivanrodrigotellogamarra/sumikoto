@@ -55,6 +55,7 @@ export interface SumikotoDesktopAPI {
   recognizeHandwriting?: (payload: HandwritingApiPayload) => Promise<string[] | null>;
   aiFetch?: (payload: AiFetchPayload) => Promise<AiFetchResult>;
   aiStreamStart?: (payload: {
+    streamId?: string;
     url: string;
     method?: 'GET' | 'POST';
     headers?: Record<string, string>;
@@ -109,6 +110,7 @@ export interface SumikotoDesktopAPI {
     quality?: AiSttQuality;
     deckWordsJa?: string[];
     hintLang?: AiLanguageMode;
+    customModelPath?: string;
   }) => Promise<{
     ok: boolean;
     quality?: AiSttQuality;
@@ -120,7 +122,34 @@ export interface SumikotoDesktopAPI {
     auto_summary?: string;
     fallbackNote?: string;
     fallback_note?: string;
+    customModelPath?: string;
+    custom_model_path?: string;
+    customModelTier?: 'fast' | 'medium' | 'high';
+    custom_model_tier?: 'fast' | 'medium' | 'high';
+    customModelSizeMb?: number;
+    custom_model_size_mb?: number;
     error?: string;
+  }>;
+  pickSttModelDialog?: () => Promise<{
+    canceled: boolean;
+    exists?: boolean;
+    isDirectory?: boolean;
+    path?: string;
+    name?: string;
+    sizeBytes?: number;
+    hasModelFiles?: boolean;
+    format?: 'ct2' | 'onnx' | 'mlx' | 'transformers' | 'ggml' | 'unknown';
+    architecture?: string;
+  } | null>;
+  inspectSttModelPath?: (rawPath: string) => Promise<{
+    exists: boolean;
+    isDirectory?: boolean;
+    path: string;
+    name?: string;
+    sizeBytes?: number;
+    hasModelFiles?: boolean;
+    format?: 'ct2' | 'onnx' | 'mlx' | 'transformers' | 'ggml' | 'unknown';
+    architecture?: string;
   }>;
   sttSetScreenContext?: (payload: {
     contextWords?: string[];

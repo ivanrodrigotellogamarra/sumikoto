@@ -149,4 +149,166 @@ describe('AiLiveCallView', () => {
     await user.click(screen.getByRole('button', { name: 'Cancelar observación' }));
     expect(props.onCancelScreenObservation).toHaveBeenCalledTimes(1);
   });
+
+  it('renders always-visible round audio lamp states (idle, audio, running)', () => {
+    const { container, rerender } = render(
+      <AiLiveCallView
+        {...makeProps({
+          callScreenOn: true,
+          callScreenSubsOn: true,
+          screenSubAudioActive: false,
+          screenSubListeningLive: false,
+        })}
+      />,
+    );
+    expect(
+      container.querySelector('.ai-call-subtitle-status .ai-sub-audio-lamp'),
+    ).toHaveAttribute('data-audio-state', 'idle');
+
+    rerender(
+      <AiLiveCallView
+        {...makeProps({
+          callScreenOn: true,
+          callScreenSubsOn: true,
+          screenSubAudioActive: true,
+          screenSubListeningLive: false,
+        })}
+      />,
+    );
+    expect(
+      container.querySelector('.ai-call-subtitle-status .ai-sub-audio-lamp'),
+    ).toHaveAttribute('data-audio-state', 'audio');
+
+    rerender(
+      <AiLiveCallView
+        {...makeProps({
+          callScreenOn: true,
+          callScreenSubsOn: true,
+          screenSubAudioActive: true,
+          screenSubListeningLive: true,
+        })}
+      />,
+    );
+    expect(
+      container.querySelector('.ai-call-subtitle-status .ai-sub-audio-lamp'),
+    ).toHaveAttribute('data-audio-state', 'running');
+  });
+
+  it('renders musical note badge (♪) only when screenSubMusicActive is true', () => {
+    const { container, rerender } = render(
+      <AiLiveCallView
+        {...makeProps({
+          callScreenOn: true,
+          callScreenSubsOn: true,
+          screenSubAudioActive: true,
+          screenSubMusicActive: false,
+        })}
+      />,
+    );
+    expect(container.querySelector('.ai-sub-music-badge')).toBeNull();
+
+    rerender(
+      <AiLiveCallView
+        {...makeProps({
+          callScreenOn: true,
+          callScreenSubsOn: true,
+          screenSubAudioActive: true,
+          screenSubMusicActive: true,
+        })}
+      />,
+    );
+    const badge = container.querySelector('.ai-sub-music-badge');
+    expect(badge).toBeInTheDocument();
+    expect(badge).toHaveTextContent('♪');
+    expect(badge).toHaveAttribute('data-music-active', 'true');
+    // Badge sits at the trailing end of .ai-call-subtitle-status so it never shifts text
+    const statusEl = container.querySelector('.ai-call-subtitle-status');
+    expect(statusEl?.lastElementChild).toBe(badge);
+  });
+
+  it('shows live Contexto IA verification status and error tooltip', () => {
+    const { rerender } = render(
+      <AiLiveCallView
+        {...makeProps({
+          callScreenOn: true,
+          callScreenSubsOn: true,
+          callScreenAiContextOn: true,
+          screenSubAiStatus: { state: 'ok', ms: 240 },
+        })}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Contexto IA · ✓ 240ms' })).toBeInTheDocument();
+
+    rerender(
+      <AiLiveCallView
+        {...makeProps({
+          callScreenOn: true,
+          callScreenSubsOn: true,
+          callScreenAiContextOn: true,
+          screenSubAiStatus: { state: 'corrected', ms: 310 },
+        })}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Contexto IA · ✦ 310ms' })).toBeInTheDocument();
+
+    rerender(
+      <AiLiveCallView
+        {...makeProps({
+          callScreenOn: true,
+          callScreenSubsOn: true,
+          callScreenAiContextOn: true,
+          screenSubAiStatus: { state: 'error', note: 'Sin conexión con LM Studio' },
+        })}
+      />,
+    );
+    const errBtn = screen.getByRole('button', { name: 'Contexto IA · ⚠' });
+    expect(errBtn).toHaveAttribute('title', expect.stringContaining('Sin conexión con LM Studio'));
+  });
+
+  it('renders previous sentence above the active real-time line', () => {
+    const { container } = render(
+      <AiLiveCallView
+        {...makeProps({
+          callScreenOn: true,
+          callScreenSubsOn: true,
+          screenSubCurrent: {
+            previousLine: '彼女の恋は',
+            text: 'いいえ、変わらない君が好きだ',
+            isFinal: true,
+          },
+          screenSubHistory: ['彼女の恋は', 'いいえ、変わらない君が好きだ'],
+        })}
+      />,
+    );
+    const prevEl = container.querySelector('.ai-call-subtitle-prev');
+    const curEl = container.querySelector('.ai-call-subtitle-text');
+    expect(prevEl).toBeInTheDocument();
+    expect(prevEl).toHaveTextContent('彼女の恋は');
+    expect(curEl).toBeInTheDocument();
+    expect(curEl).toHaveTextContent('いいえ、変わらない君が好きだ');
+    expect(prevEl!.compareDocumentPosition(curEl!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps copy and ask actions targeting previousLine after promotion clears bottom line', async () => {
+    const user = userEvent.setup();
+    const props = makeProps({
+      callScreenOn: true,
+      callScreenSubsOn: true,
+      screenSubRefined: true,
+      screenSubCurrent: {
+        previousLine: '恋は嘘をつけない',
+        text: '',
+        isFinal: true,
+      },
+      screenSubHistory: ['恋は嘘をつけない'],
+    });
+    const { container } = render(<AiLiveCallView {...props} />);
+    expect(container.querySelector('.ai-call-subtitle-prev')).toHaveTextContent('恋は嘘をつけない');
+    expect(screen.getByText('Esperando siguiente oración…')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Copiar subtítulo' }));
+    expect(props.onCopySubtitle).toHaveBeenCalledWith('恋は嘘をつけない');
+    await user.click(screen.getByRole('button', { name: 'Preguntar' }));
+    expect(props.onAskSubtitle).toHaveBeenCalledWith('恋は嘘をつけない');
+  });
 });

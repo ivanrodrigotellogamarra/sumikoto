@@ -16,6 +16,8 @@ function createSttWorkerManager({ electronDir, getUserDataDir = null, idPrefix =
   let workerReady = false;
   let bootPromise = null;
   let stdoutBuffer = '';
+  let stderrBuffer = '';
+  let consecutiveTimeouts = 0;
   let reqSeq = 1;
   const pending = new Map();
 
@@ -105,6 +107,7 @@ function createSttWorkerManager({ electronDir, getUserDataDir = null, idPrefix =
     workerReady = false;
     bootPromise = null;
     stdoutBuffer = '';
+    consecutiveTimeouts = 0;
     if (workerProc) {
       try {
         workerProc.kill();
@@ -151,12 +154,20 @@ function createSttWorkerManager({ electronDir, getUserDataDir = null, idPrefix =
           workerEnv.SUMIKOTO_WHISPER_MODELS_DIR = bundled.modelsDir;
         }
         const proc = spawn(pythonExe, ['-u', scriptPath], {
-          stdio: ['pipe', 'pipe', 'ignore'],
+          stdio: ['pipe', 'pipe', 'pipe'],
           windowsHide: true,
           env: workerEnv,
         });
         workerProc = proc;
         stdoutBuffer = '';
+        stderrBuffer = '';
+
+        if (proc.stderr) {
+          proc.stderr.setEncoding('utf8');
+          proc.stderr.on('data', (chunk) => {
+            stderrBuffer = `${stderrBuffer}${chunk}`.slice(-1500);
+          });
+        }
 
         proc.stdout.setEncoding('utf8');
         proc.stdout.on('data', (chunk) => {
@@ -188,6 +199,7 @@ function createSttWorkerManager({ electronDir, getUserDataDir = null, idPrefix =
               const entry = pending.get(msg.id);
               pending.delete(msg.id);
               clearTimeout(entry.timer);
+              consecutiveTimeouts = 0;
               entry.resolve(msg);
             }
           }
@@ -225,6 +237,12 @@ function createSttWorkerManager({ electronDir, getUserDataDir = null, idPrefix =
       const timer = setTimeout(() => {
         if (pending.has(id)) {
           pending.delete(id);
+          if (reqObj?.channel !== 'sys_ref') {
+            consecutiveTimeouts += 1;
+            if (consecutiveTimeouts >= 2) {
+              cleanupSttWorker('stt_timeout_recovery');
+            }
+          }
           resolve({ ok: false, text: '', ignored: false, error: 'stt_timeout' });
         }
       }, timeoutMs);
@@ -249,12 +267,17 @@ function createSttWorkerManager({ electronDir, getUserDataDir = null, idPrefix =
     return Boolean(workerProc && workerReady && workerProc.stdin);
   }
 
+  function getLastStderr() {
+    return stderrBuffer;
+  }
+
   return {
     findSttPythonExe,
     ensureSttWorker,
     sendSttWorkerRequest,
     cleanupSttWorker,
     isWorkerReady,
+    getLastStderr,
   };
 }
 

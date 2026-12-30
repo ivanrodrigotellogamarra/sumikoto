@@ -1,8 +1,12 @@
 import type { StoragePort } from '../platform/ports';
 import { isAiSttQuality } from '../services/ai/sttCatalog';
 import type {
+  AiAutoRoutePool,
   AiChatSession,
   AiConfig,
+  AiDiscoveredModel,
+  AiProviderId,
+  CustomAiProviderEntry,
   SubtitleHistoryLine,
   SubtitleHistorySession,
 } from '../types/ai';
@@ -26,6 +30,17 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   webSearchEnabled: false,
   targetResponseWords: 0,
   speechRate: 0.95,
+  apiKeysByProvider: {},
+  modelsByProvider: {},
+  localUrlsByProvider: {},
+  autoRouteEnabled: false,
+  autoRoutePool: 'all',
+  customProviders: [],
+  activeCustomProviderId: '',
+  customSttModelPath: '',
+  customSttModelLabel: '',
+  customSttModelTier: undefined,
+  customSttModelSizeMb: undefined,
 };
 
 export interface AiDataRepository {
@@ -55,13 +70,175 @@ export function createAiDataRepository(getStorage: () => StoragePort): AiDataRep
         rawThink === 'low' || rawThink === 'medium' || rawThink === 'high' || rawThink === 'ultra'
           ? rawThink
           : 'low';
+      const rawPool = (saved as { autoRoutePool?: unknown }).autoRoutePool;
+      const autoRoutePool: AiAutoRoutePool =
+        rawPool === 'all' || rawPool === 'free' || rawPool === 'paid' || rawPool === 'local'
+          ? rawPool
+          : 'all';
+      const activeProvider =
+        typeof saved.provider === 'string' && saved.provider.trim()
+          ? (saved.provider.trim() as AiProviderId)
+          : DEFAULT_AI_CONFIG.provider;
+      const activeApiKey = typeof saved.apiKey === 'string' ? saved.apiKey : '';
+
+      const apiKeysByProvider: Partial<Record<AiProviderId, string>> = {};
+      if (saved.apiKeysByProvider && typeof saved.apiKeysByProvider === 'object') {
+        for (const [k, v] of Object.entries(saved.apiKeysByProvider)) {
+          if (typeof v === 'string' && v.trim()) {
+            apiKeysByProvider[k as AiProviderId] = v.trim();
+          }
+        }
+      }
+      if (activeApiKey.trim() && !apiKeysByProvider[activeProvider]) {
+        apiKeysByProvider[activeProvider] = activeApiKey.trim();
+      }
+
+      const modelsByProvider: Partial<Record<AiProviderId, AiDiscoveredModel[]>> = {};
+      if (saved.modelsByProvider && typeof saved.modelsByProvider === 'object') {
+        for (const [k, list] of Object.entries(saved.modelsByProvider)) {
+          if (!Array.isArray(list)) continue;
+          const cleaned = list
+            .filter(
+              (m): m is AiDiscoveredModel =>
+                Boolean(m) && typeof m === 'object' && typeof m.id === 'string' && Boolean(m.id.trim()),
+            )
+            .slice(0, 80)
+            .map((m) => ({
+              id: m.id.trim(),
+              ...(typeof m.displayName === 'string' && m.displayName.trim()
+                ? { displayName: m.displayName.trim() }
+                : {}),
+              ...(typeof m.inputPricePer1M === 'number' && Number.isFinite(m.inputPricePer1M)
+                ? { inputPricePer1M: m.inputPricePer1M }
+                : {}),
+              ...(typeof m.outputPricePer1M === 'number' && Number.isFinite(m.outputPricePer1M)
+                ? { outputPricePer1M: m.outputPricePer1M }
+                : {}),
+              ...(typeof m.isFreeLive === 'boolean' ? { isFreeLive: m.isFreeLive } : {}),
+              ...(typeof m.supportsVision === 'boolean'
+                ? { supportsVision: m.supportsVision }
+                : {}),
+              ...(typeof m.contextWindow === 'number' && Number.isFinite(m.contextWindow)
+                ? { contextWindow: m.contextWindow }
+                : {}),
+            }));
+          if (cleaned.length > 0) {
+            modelsByProvider[k as AiProviderId] = cleaned;
+          }
+        }
+      }
+
+      const localUrlsByProvider: Partial<Record<'ollama' | 'lmstudio' | 'custom', string>> = {};
+      if (saved.localUrlsByProvider && typeof saved.localUrlsByProvider === 'object') {
+        for (const localKey of ['ollama', 'lmstudio', 'custom'] as const) {
+          const val = saved.localUrlsByProvider[localKey];
+          if (typeof val === 'string' && val.trim()) {
+            localUrlsByProvider[localKey] = val.trim();
+          }
+        }
+      }
+
+      const customProviders: CustomAiProviderEntry[] = [];
+      if (Array.isArray(saved.customProviders)) {
+        const seenIds = new Set<string>();
+        for (const item of saved.customProviders.slice(0, 25)) {
+          if (!item || typeof item !== 'object') continue;
+          const id = typeof item.id === 'string' ? item.id.trim() : '';
+          const baseUrl = typeof item.baseUrl === 'string' ? item.baseUrl.trim() : '';
+          const name = typeof item.name === 'string' ? item.name.trim() : '';
+          if (!id || !baseUrl || !name || seenIds.has(id)) continue;
+          seenIds.add(id);
+          const models: AiDiscoveredModel[] = Array.isArray(item.models)
+            ? item.models
+                .filter(
+                  (m): m is AiDiscoveredModel =>
+                    Boolean(m) &&
+                    typeof m === 'object' &&
+                    typeof m.id === 'string' &&
+                    Boolean(m.id.trim()),
+                )
+                .slice(0, 80)
+                .map((m) => ({
+                  id: m.id.trim(),
+                  ...(typeof m.displayName === 'string' && m.displayName.trim()
+                    ? { displayName: m.displayName.trim() }
+                    : {}),
+                  ...(typeof m.inputPricePer1M === 'number' && Number.isFinite(m.inputPricePer1M)
+                    ? { inputPricePer1M: m.inputPricePer1M }
+                    : {}),
+                  ...(typeof m.outputPricePer1M === 'number' && Number.isFinite(m.outputPricePer1M)
+                    ? { outputPricePer1M: m.outputPricePer1M }
+                    : {}),
+                  ...(typeof m.isFreeLive === 'boolean' ? { isFreeLive: m.isFreeLive } : {}),
+                  ...(typeof m.supportsVision === 'boolean'
+                    ? { supportsVision: m.supportsVision }
+                    : {}),
+                  ...(typeof m.contextWindow === 'number' && Number.isFinite(m.contextWindow)
+                    ? { contextWindow: m.contextWindow }
+                    : {}),
+                }))
+            : [];
+          const pricingHint =
+            item.pricingHint === 'free' ||
+            item.pricingHint === 'free_tier' ||
+            item.pricingHint === 'paid' ||
+            item.pricingHint === 'local'
+              ? item.pricingHint
+              : undefined;
+          customProviders.push({
+            id,
+            name,
+            baseUrl,
+            apiKey: typeof item.apiKey === 'string' ? item.apiKey.trim() : '',
+            models,
+            ...(typeof item.privacyNote === 'string' && item.privacyNote.trim()
+              ? { privacyNote: item.privacyNote.trim() }
+              : {}),
+            ...(pricingHint ? { pricingHint } : {}),
+            ...(typeof item.keyUrl === 'string' && item.keyUrl.trim()
+              ? { keyUrl: item.keyUrl.trim() }
+              : {}),
+          });
+        }
+      }
+
+      const rawCustomTier = (saved as { customSttModelTier?: unknown }).customSttModelTier;
+      const customSttModelTier: AiConfig['customSttModelTier'] =
+        rawCustomTier === 'fast' || rawCustomTier === 'medium' || rawCustomTier === 'high'
+          ? rawCustomTier
+          : undefined;
+      const rawCustomSize = (saved as { customSttModelSizeMb?: unknown }).customSttModelSizeMb;
+      const customSttModelSizeMb =
+        typeof rawCustomSize === 'number' && Number.isFinite(rawCustomSize) && rawCustomSize > 0
+          ? rawCustomSize
+          : undefined;
+      const customSttModelPath =
+        typeof saved.customSttModelPath === 'string' ? saved.customSttModelPath.trim() : '';
+      const customSttModelLabel =
+        typeof saved.customSttModelLabel === 'string' ? saved.customSttModelLabel.trim() : '';
+      const activeCustomProviderId =
+        typeof saved.activeCustomProviderId === 'string' ? saved.activeCustomProviderId.trim() : '';
+
       return {
         ...DEFAULT_AI_CONFIG,
         ...saved,
+        provider: activeProvider,
         languageMode,
         sttQuality,
         thinkingLevel,
-        apiKey: typeof saved.apiKey === 'string' ? saved.apiKey : '',
+        apiKey: activeApiKey,
+        apiKeysByProvider,
+        modelsByProvider,
+        localUrlsByProvider,
+        customProviders,
+        activeCustomProviderId,
+        customSttModelPath,
+        customSttModelLabel,
+        customSttModelTier,
+        customSttModelSizeMb,
+        autoRouteEnabled:
+          typeof saved.autoRouteEnabled === 'boolean' ? saved.autoRouteEnabled : false,
+        autoRoutePool,
         baseUrl:
           typeof saved.baseUrl === 'string' && saved.baseUrl.trim()
             ? saved.baseUrl.trim()

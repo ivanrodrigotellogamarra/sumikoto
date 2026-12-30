@@ -65,7 +65,10 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
         onToggleModelMenu();
       }}
     >
-      <span>{shortModelLabel(aiConfig.model)}</span>
+      <span>
+        {aiConfig.autoRouteEnabled ? 'Auto · ' : ''}
+        {shortModelLabel(aiConfig.model)}
+      </span>
       <span className="ai-caret" aria-hidden="true">
         {modelMenuOpen ? '▴' : '▾'}
       </span>

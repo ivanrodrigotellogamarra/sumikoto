@@ -7,7 +7,6 @@ import { ManualCardEditorItem } from './ManualCardEditorItem';
 import { ManualGrammarEditorList } from './ManualGrammarEditorList';
 import {
   MAX_AUDIO_BYTES,
-  SUGGESTED_CATEGORIES,
   buildFinalizedCustomDeck,
   cardToDraft,
   emptyCardDraft,
@@ -351,12 +350,6 @@ export const DeckManualBuilder: React.FC<DeckManualBuilderProps> = ({
 
   return (
     <div className="manual-builder-shell">
-      <datalist id="sumikoto-manual-categories">
-        {SUGGESTED_CATEGORIES.map((cat) => (
-          <option key={cat} value={cat} />
-        ))}
-      </datalist>
-
       <div className="manual-builder-topbar">
         <label className="manual-deck-name-field">
           <span>Mazo</span>

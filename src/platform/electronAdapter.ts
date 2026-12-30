@@ -121,6 +121,12 @@ export function createElectronPlatformAdapter(
         api.sttSetConfig
           ? api.sttSetConfig(payload)
           : Promise.resolve({ ok: false, error: 'sttSetConfig no disponible' }),
+      pickModelDialog: () =>
+        api.pickSttModelDialog ? api.pickSttModelDialog() : Promise.resolve(null),
+      inspectModelPath: (rawPath) =>
+        api.inspectSttModelPath
+          ? api.inspectSttModelPath(rawPath)
+          : Promise.resolve({ exists: false, path: rawPath }),
       setScreenContext: (payload) =>
         api.sttSetScreenContext ? api.sttSetScreenContext(payload) : Promise.resolve({ ok: false }),
     },

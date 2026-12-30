@@ -179,6 +179,7 @@ export async function captureLiveTrackFrame(
   options?: {
     quality?: number;
     lumaScratchRef?: React.MutableRefObject<HTMLCanvasElement | null>;
+    cropBottomFraction?: number;
   },
 ): Promise<{ base64: string; mimeType: string; luma?: Uint8Array | null } | null> {
   const quality = options?.quality ?? 0.78;
@@ -188,9 +189,13 @@ export async function captureLiveTrackFrame(
     srcH: number,
   ): { base64: string; mimeType: string; luma?: Uint8Array | null } | null => {
     if (!srcW || !srcH) return null;
-    const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
+    const cropFrac = options?.cropBottomFraction;
+    const useCrop = typeof cropFrac === 'number' && cropFrac > 0 && cropFrac < 1;
+    const cropH = useCrop ? Math.max(1, Math.round(srcH * cropFrac)) : srcH;
+    const cropY = useCrop ? Math.max(0, srcH - cropH) : 0;
+    const scale = Math.min(1, maxSide / Math.max(srcW, cropH));
     const w = Math.max(1, Math.round(srcW * scale));
-    const h = Math.max(1, Math.round(srcH * scale));
+    const h = Math.max(1, Math.round(cropH * scale));
     let canvas = canvasRef.current;
     if (!canvas) {
       canvas = document.createElement('canvas');
@@ -201,7 +206,11 @@ export async function captureLiveTrackFrame(
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     // Dibujar siempre sin espejo para que la IA lea texto y kanji en orientación correcta
-    ctx.drawImage(src, 0, 0, w, h);
+    if (useCrop) {
+      ctx.drawImage(src, 0, cropY, srcW, cropH, 0, 0, w, h);
+    } else {
+      ctx.drawImage(src, 0, 0, w, h);
+    }
     const luma = options?.lumaScratchRef
       ? computeCanvasLuma16(canvas, options.lumaScratchRef)
       : undefined;

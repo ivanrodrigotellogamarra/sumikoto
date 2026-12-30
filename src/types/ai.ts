@@ -16,6 +16,31 @@ export type AiProviderId =
 export type AiVoiceProvider = 'native' | 'gemini_tts' | 'openai_tts' | 'kokoro_local';
 export type AiScriptDisplay = 'kana' | 'furigana' | 'kanji';
 export type AiLanguageMode = 'jp_only' | 'mixed' | 'es_only';
+export type AiAutoRoutePool = 'all' | 'free' | 'paid' | 'local';
+export type AiModelFilterId = 'all' | 'local' | 'free' | 'paid' | 'no_train' | 'vision';
+export type AiModelPricingTier = 'local' | 'free' | 'free_tier' | 'paid';
+export type AiModelPrivacyTier = 'no_train' | 'may_train_free' | 'zdr_varies';
+
+export interface AiDiscoveredModel {
+  id: string;
+  displayName?: string;
+  inputPricePer1M?: number;
+  outputPricePer1M?: number;
+  isFreeLive?: boolean;
+  supportsVision?: boolean;
+  contextWindow?: number;
+}
+
+export interface CustomAiProviderEntry {
+  id: string;
+  name: string;
+  baseUrl: string;
+  apiKey: string;
+  models: AiDiscoveredModel[];
+  privacyNote?: string;
+  pricingHint?: 'free' | 'free_tier' | 'paid' | 'local';
+  keyUrl?: string;
+}
 export type AiSttQuality =
   | 'auto'
   | 'cohere_nano'
@@ -53,8 +78,13 @@ export interface SttStreamChunkResult {
   ok: boolean;
   state: 'idle' | 'hearing_words' | 'final';
   word_detected?: boolean;
+  in_speech?: boolean;
+  vad_prob?: number;
+  music_detected?: boolean;
   partial_text?: string;
+  kana_hint?: string;
   text?: string;
+  ended_sentence?: boolean;
   language?: string;
   ignored?: boolean;
   echo_blocked?: boolean;
@@ -81,6 +111,17 @@ export interface AiConfig {
   webSearchEnabled: boolean;
   targetResponseWords: number;
   speechRate: number;
+  apiKeysByProvider?: Partial<Record<AiProviderId, string>>;
+  modelsByProvider?: Partial<Record<AiProviderId, AiDiscoveredModel[]>>;
+  localUrlsByProvider?: Partial<Record<'ollama' | 'lmstudio' | 'custom', string>>;
+  autoRouteEnabled?: boolean;
+  autoRoutePool?: AiAutoRoutePool;
+  customProviders?: CustomAiProviderEntry[];
+  activeCustomProviderId?: string;
+  customSttModelPath?: string;
+  customSttModelLabel?: string;
+  customSttModelTier?: 'fast' | 'medium' | 'high';
+  customSttModelSizeMb?: number;
 }
 
 export interface AiWebSource {
@@ -177,17 +218,25 @@ export interface SubtitleOverlaySegment {
   isParticle?: boolean;
   isGrammar?: boolean;
   needsLookup?: boolean;
+  isLiveKana?: boolean;
+  isLiveDraft?: boolean;
 }
 
 export interface SubtitleOverlayPayload {
   text: string;
   segments: SubtitleOverlaySegment[];
+  previousText?: string;
+  previousSegments?: SubtitleOverlaySegment[];
   isLive: boolean;
   isRefining?: boolean;
   isRefined?: boolean;
   historyIndex: number;
   historyTotal: number;
   theme: VisualTheme;
+  statusNote?: string;
+  aiStatusLabel?: string;
+  audioActive?: boolean;
+  isMusic?: boolean;
 }
 
 export interface SubtitleHistoryLine {

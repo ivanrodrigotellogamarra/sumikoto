@@ -345,25 +345,41 @@ export function sumikotoDevPlugin(): Plugin {
         void readJsonBody(req)
           .then(async (body) => {
             res.setHeader('Content-Type', 'application/json');
-            const result = await sttWorker.sendSttWorkerRequest(
-              {
-                cmd: 'set_config',
-                quality:
-                  body.quality === 'fast' || body.quality === 'medium' || body.quality === 'deep'
-                    ? body.quality
-                    : undefined,
-                hint_lang:
-                  body.hintLang === 'jp_only' ||
-                  body.hintLang === 'mixed' ||
-                  body.hintLang === 'es_only'
-                    ? body.hintLang
-                    : undefined,
-                deck_words_ja: Array.isArray(body.deckWordsJa)
-                  ? body.deckWordsJa.slice(0, 40)
+            const validSttQualities = new Set([
+              'auto',
+              'cohere_nano',
+              'cohere',
+              'qwen3_asr',
+              'qwen3_asr_large',
+              'voxtral',
+              'anime_whisper',
+              'kotoba',
+              'parakeet_es',
+              'turbo',
+              'medium',
+              'fast',
+              'deep',
+            ]);
+            const reqObj: Record<string, unknown> = {
+              cmd: 'set_config',
+              quality:
+                typeof body.quality === 'string' && validSttQualities.has(body.quality)
+                  ? body.quality
                   : undefined,
-              },
-              180000,
-            );
+              hint_lang:
+                body.hintLang === 'jp_only' ||
+                body.hintLang === 'mixed' ||
+                body.hintLang === 'es_only'
+                  ? body.hintLang
+                  : undefined,
+              deck_words_ja: Array.isArray(body.deckWordsJa)
+                ? body.deckWordsJa.slice(0, 40)
+                : undefined,
+            };
+            if (typeof body.customModelPath === 'string') {
+              reqObj.custom_model_path = body.customModelPath.trim().slice(0, 500);
+            }
+            const result = await sttWorker.sendSttWorkerRequest(reqObj, 180000);
             res.end(JSON.stringify(result));
           })
           .catch((err) => {

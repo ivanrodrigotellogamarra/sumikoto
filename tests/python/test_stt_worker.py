@@ -750,19 +750,51 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         )
         self.assertEqual(pick_cpu, "medium")
 
-        # Windows/CPU runtime fallback honesty
+        # Windows/CPU runtime fallback honesty (CPU avoids slow large-v3-turbo)
         self.assertEqual(
-            stt_worker.resolve_effective_quality("qwen3_asr", False, False),
+            stt_worker.resolve_effective_quality("qwen3_asr", False, False, has_mlx=False),
+            ("medium", "Solo Mac MLX"),
+        )
+        self.assertEqual(
+            stt_worker.resolve_effective_quality("cohere", False, False, has_mlx=False),
+            ("medium", "Solo Mac MLX"),
+        )
+        self.assertEqual(
+            stt_worker.resolve_effective_quality("voxtral", False, False, has_mlx=False),
+            ("medium", "Solo Mac MLX"),
+        )
+        # Apple Silicon sin mlx-audio pero con mlx-whisper GPU mantiene turbo/deep
+        self.assertEqual(
+            stt_worker.resolve_effective_quality("qwen3_asr", False, False, has_mlx=True),
             ("turbo", "Solo Mac MLX"),
         )
         self.assertEqual(
-            stt_worker.resolve_effective_quality("cohere", False, False),
+            stt_worker.resolve_effective_quality("cohere", False, False, has_mlx=True),
             ("deep", "Solo Mac MLX"),
         )
-        self.assertEqual(
-            stt_worker.resolve_effective_quality("voxtral", False, False),
-            ("turbo", "Solo Mac MLX"),
+        # En CPU Windows, auto evita turbo/deep aunque estén en caché HF
+        pick_win_cached, _r = stt_worker.resolve_auto_quality(
+            hint_lang="mixed",
+            has_mlx=False,
+            has_mlx_audio_rt=False,
+            has_onnx_asr_rt=False,
+            ram_gb=16.0,
+            cached_qualities={"turbo", "medium", "fast"},
         )
+        self.assertEqual(pick_win_cached, "medium")
+
+        # Intervalos CPU más holgados en faster-whisper
+        sessions = {
+            "mic": stt_worker.StreamSession(subtitle_mode=False, practice_mode=False),
+            "screen_sub": stt_worker.StreamSession(subtitle_mode=True, practice_mode=False),
+            "practice": stt_worker.StreamSession(subtitle_mode=False, practice_mode=True),
+        }
+        stt_worker._apply_session_intervals(sessions, "medium", "faster-whisper")
+        self.assertEqual(sessions["screen_sub"].first_peek_samples, 22400)
+        self.assertEqual(sessions["screen_sub"].peek_interval, 32000)
+        stt_worker._apply_session_intervals(sessions, "turbo", "faster-whisper")
+        self.assertEqual(sessions["screen_sub"].first_peek_samples, 38400)
+        self.assertEqual(sessions["screen_sub"].peek_interval, 48000)
         self.assertEqual(
             stt_worker.resolve_effective_quality("parakeet_es", False, False),
             ("medium", "Requiere onnx-asr"),
@@ -1155,6 +1187,576 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         self.assertEqual(ok["id"], "r3")
         self.assertTrue(ok["ok"])
         self.assertEqual(ok["text"], "Prueba directa")
+
+    def test_detect_custom_model_tier_and_missing_fallback(self):
+        self.assertEqual(stt_worker.detect_custom_model_tier("whisper-tiny-es"), ("fast", "Rápido", None))
+        self.assertEqual(stt_worker.detect_custom_model_tier("faster-whisper-small"), ("medium", "Medio", None))
+        self.assertEqual(stt_worker.detect_custom_model_tier("distil-large-v3"), ("medium", "Medio", None))
+        self.assertEqual(stt_worker.detect_custom_model_tier("kotoba-whisper-v2"), ("high", "Alto", None))
+
+        tier_fast, label_fast, mb_fast = stt_worker.detect_custom_model_tier("custom", size_bytes=150 * 1024 * 1024)
+        self.assertEqual((tier_fast, label_fast), ("fast", "Rápido"))
+        self.assertAlmostEqual(mb_fast, 150.0, places=1)
+
+        tier_med, label_med, _ = stt_worker.detect_custom_model_tier("custom", size_bytes=600 * 1024 * 1024)
+        self.assertEqual((tier_med, label_med), ("medium", "Medio"))
+
+        tier_high, label_high, _ = stt_worker.detect_custom_model_tier("custom", size_bytes=1800 * 1024 * 1024)
+        self.assertEqual((tier_high, label_high), ("high", "Alto"))
+
+        with self.assertRaises(FileNotFoundError):
+            stt_worker.load_custom_stt_model(os.path.join(tempfile.gettempdir(), "sumikoto_missing_model_xyz"))
+
+    def test_inspect_universal_asr_metadata_and_http_ggml_handling(self):
+        self.assertEqual(stt_worker.inspect_custom_model_metadata("FunAudioLLM/SenseVoiceSmall")["family"], "sensevoice")
+        self.assertEqual(stt_worker.inspect_custom_model_metadata("UsefulSensors/moonshine-tiny")["family"], "moonshine")
+        self.assertEqual(stt_worker.inspect_custom_model_metadata("Qwen/Qwen3-ASR-0.6B")["family"], "qwen")
+        self.assertEqual(stt_worker.inspect_custom_model_metadata("http://127.0.0.1:8000/v1")["format"], "http")
+
+        self.assertEqual(stt_worker.detect_custom_model_tier("Qwen/Qwen3-ASR-1.7B"), ("high", "Alto", None))
+        self.assertEqual(stt_worker.detect_custom_model_tier("Qwen/Qwen3-ASR-0.6B"), ("medium", "Medio", None))
+        self.assertEqual(stt_worker.detect_custom_model_tier("UsefulSensors/moonshine-tiny"), ("fast", "Rápido", None))
+
+        self.assertIsNone(stt_worker.load_custom_stt_model("http://127.0.0.1:8000/v1"))
+        with self.assertRaises(ValueError):
+            stt_worker.load_custom_stt_model("org/whisper-model.gguf")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            qwen_dir = Path(tmpdir) / "modelo_sin_nombre"
+            qwen_dir.mkdir()
+            (qwen_dir / "config.json").write_text('{"model_type": "qwen3_asr"}', encoding="utf-8")
+            (qwen_dir / "model.safetensors").write_bytes(b"ok")
+            meta = stt_worker.inspect_custom_model_metadata(str(qwen_dir))
+            self.assertEqual(meta["family"], "qwen")
+            self.assertEqual(meta["format"], "transformers")
+            self.assertEqual(meta["architecture"], "qwen3_asr")
+
+            onnx_dir = Path(tmpdir) / "onnx_dir"
+            onnx_dir.mkdir()
+            (onnx_dir / "encoder.int8.onnx").write_bytes(b"ok")
+            self.assertEqual(stt_worker.inspect_custom_model_metadata(str(onnx_dir))["format"], "onnx")
+
+    def test_trim_audio_silence_and_compute_max_new_tokens(self):
+        # 1.0s dead silence + 0.8s speech + 1.0s dead silence -> trims to ~1.04s (0.8s + 2 * 0.12s pad)
+        silence = np.zeros((SR,), dtype=np.float32)
+        speech = make_sine(440.0, 0.8, amp=0.1)
+        padded = np.concatenate([silence, speech, silence])
+        trimmed = stt_worker.trim_audio_silence(padded, SR, pad_ms=120, rms_thresh=0.0025)
+        self.assertLess(trimmed.size, int(SR * 1.2))
+        self.assertGreaterEqual(trimmed.size, int(SR * 0.95))
+
+        # Pure silence stays untouched (let downstream VAD/RMS decide)
+        pure_sil = np.zeros((SR * 2,), dtype=np.float32)
+        self.assertEqual(stt_worker.trim_audio_silence(pure_sil, SR).size, pure_sil.size)
+
+        # Very short audio stays untouched
+        tiny_sig = make_sine(440.0, 0.05, amp=0.1)
+        self.assertEqual(stt_worker.trim_audio_silence(tiny_sig, SR).size, tiny_sig.size)
+
+        # compute_max_new_tokens scales proportionally and clamps cleanly
+        self.assertEqual(stt_worker.compute_max_new_tokens(int(SR * 0.2), is_peek=True), 36)
+        self.assertEqual(stt_worker.compute_max_new_tokens(int(SR * 3.0), is_peek=True), 88)
+        self.assertEqual(stt_worker.compute_max_new_tokens(int(SR * 15.0), is_peek=True), 144)
+        self.assertEqual(stt_worker.compute_max_new_tokens(int(SR * 0.2), is_peek=False), 64)
+        self.assertEqual(stt_worker.compute_max_new_tokens(int(SR * 3.0), is_peek=False), 118)
+        self.assertEqual(stt_worker.compute_max_new_tokens(int(SR * 20.0), is_peek=False), 240)
+
+    def test_transcribe_locked_lang_skip_vad_and_max_tokens_fallback(self):
+        class CountingModel(FakeWhisperModel):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.detect_calls = 0
+
+            def detect_language(self, audio):
+                self.detect_calls += 1
+                return super().detect_language(audio)
+
+        class CountingVad:
+            def __init__(self):
+                self.calls = 0
+
+            class VadOptions:
+                def __init__(self, **kwargs):
+                    self.kwargs = kwargs
+
+            def get_speech_timestamps(self, audio, opts):
+                self.calls += 1
+                return [{"start": 0, "end": audio.size}]
+
+            def collect_chunks(self, audio, ts):
+                return audio
+
+        wm = CountingModel(segments=[FakeSegment("Hola mundo")])
+        vad = CountingVad()
+        audio_sample = make_sine(440.0, 0.8, amp=0.1)
+
+        res = stt_worker.transcribe_es_ja(
+            wm,
+            vad,
+            audio_sample,
+            hint_lang="mixed",
+            is_peek=True,
+            locked_lang="es",
+            skip_vad=True,
+            fast_audio_clean=True,
+        )
+        self.assertFalse(res["ignored"])
+        self.assertEqual(res["language"], "es")
+        self.assertEqual(wm.detect_calls, 0)
+        self.assertEqual(vad.calls, 0)
+        self.assertIn("max_new_tokens", wm.last_transcribe_kwargs)
+
+        # Older faster-whisper / strict mock that rejects max_new_tokens falls back cleanly
+        class NoMaxTokensModel:
+            engine_name = "faster-whisper"
+            japanese_only = False
+            spanish_only = False
+            native_auto_lang = False
+
+            def __init__(self):
+                self.calls = 0
+
+            def transcribe(
+                self,
+                audio,
+                language=None,
+                initial_prompt=None,
+                beam_size=1,
+                best_of=1,
+                temperature=0.0,
+                repetition_penalty=1.08,
+                no_repeat_ngram_size=4,
+                without_timestamps=True,
+                vad_filter=False,
+                no_speech_threshold=0.55,
+                log_prob_threshold=-1.05,
+                compression_ratio_threshold=2.0,
+                condition_on_previous_text=False,
+            ):
+                self.calls += 1
+                return iter([FakeSegment("大丈夫です")]), {"language": language or "ja"}
+
+        strict_wm = NoMaxTokensModel()
+        res_fb = stt_worker.transcribe_es_ja(
+            strict_wm,
+            vad,
+            audio_sample,
+            force_lang="ja",
+            is_peek=True,
+        )
+        self.assertFalse(res_fb["ignored"])
+        self.assertEqual(res_fb["text"], "大丈夫です")
+        self.assertEqual(strict_wm.calls, 1)
+
+    def test_short_ct2_frames_and_kana_prompt(self):
+        # 80-mel models (tiny/base/small/medium/kotoba/anime) clamp cleanly between 300 and 3000 (even)
+        self.assertEqual(stt_worker._compute_short_ct2_frames(50, 80), 300)
+        self.assertEqual(stt_worker._compute_short_ct2_frames(151, 80), 352)
+        self.assertEqual(stt_worker._compute_short_ct2_frames(2900, 80), 3000)
+        # 128-mel models (large-v3-turbo) enforce >= 1000 frames to avoid repetition loops
+        self.assertEqual(stt_worker._compute_short_ct2_frames(120, 128), 1000)
+        self.assertEqual(stt_worker._compute_short_ct2_frames(901, 128), 1152)
+        self.assertEqual(stt_worker._compute_short_ct2_frames(2900, 128), 3000)
+
+        # Live peek omits initial_prompt to prevent prompt leaks on instrumental music (same for kotoba/anime_whisper)
+        audio_sample = make_sine(440.0, 0.6, amp=0.1)
+        vad = FakeFwVad()
+        with patch.object(stt_worker, "is_likely_music_audio", return_value=False):
+            wm_std = FakeWhisperModel(
+                segments=[FakeSegment("こころ")],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            stt_worker.transcribe_es_ja(wm_std, vad, audio_sample, force_lang="ja", is_peek=True)
+            self.assertIsNone(wm_std.last_transcribe_kwargs["initial_prompt"])
+
+            wm_ja_only = FakeWhisperModel(
+                segments=[FakeSegment("こころ")],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            wm_ja_only.japanese_only = True
+            stt_worker.transcribe_es_ja(wm_ja_only, vad, audio_sample, force_lang="ja", is_peek=True)
+            self.assertIsNone(wm_ja_only.last_transcribe_kwargs["initial_prompt"])
+
+        # allow_vocal_over_music=True lets strong singing over BGM transcribe while default still blocks music_peek
+        with patch.object(stt_worker, "is_likely_music_audio", return_value=True):
+            wm_song = FakeWhisperModel(
+                segments=[FakeSegment("この心に", avg_logprob=-0.1, no_speech_prob=0.05)],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            blocked = stt_worker.transcribe_es_ja(wm_song, vad, audio_sample, force_lang="ja", is_peek=True)
+            self.assertTrue(blocked["ignored"])
+            self.assertEqual(blocked["reason"], "music_peek")
+            self.assertTrue(blocked["music_detected"])
+
+            allowed = stt_worker.transcribe_es_ja(
+                wm_song, vad, audio_sample, force_lang="ja", is_peek=True, allow_vocal_over_music=True
+            )
+            self.assertFalse(allowed["ignored"])
+            self.assertEqual(allowed["text"], "この心に")
+            self.assertTrue(allowed["music_detected"])
+
+    def test_stream_session_early_commit_adaptive_pacing_and_fast_peek_routing(self):
+        with patch.object(stt_worker, "is_likely_music_audio", return_value=False):
+            vad_hi = FakeVadModel(np.array([0.9], dtype=np.float32))
+            vad_soft_ok = FakeVadModel(np.array([0.40], dtype=np.float32))
+            vad_soft_low = FakeVadModel(np.array([0.30], dtype=np.float32))
+            fw_vad = FakeFwVad()
+            chunk_01s = make_sine(440.0, 0.1, amp=0.1)
+            chunk_024s = make_sine(440.0, 0.24, amp=0.1)
+            chunk_1s = make_sine(440.0, 1.0, amp=0.1)
+
+            # 0) Instant onset telemetry + tuned soft/BGM onset assist (0.30 stays idle; 0.40 triggers)
+            sub_onset = stt_worker.StreamSession(subtitle_mode=True)
+            wm_idle = FakeWhisperModel(segments=[FakeSegment("おはよう")])
+            r_low = sub_onset.push_chunk(chunk_01s, vad_soft_low, wm_idle, fw_vad, "jp_only", [])
+            self.assertEqual(r_low["state"], "idle")
+            self.assertFalse(r_low["in_speech"])
+            r_soft = sub_onset.push_chunk(chunk_01s, vad_soft_ok, wm_idle, fw_vad, "jp_only", [])
+            self.assertEqual(r_soft["state"], "idle")
+            self.assertTrue(r_soft["in_speech"])
+
+            # 0b) Rolling music_detected flag propagates cleanly during subtitle_mode
+            with patch.object(stt_worker, "is_likely_music_audio", return_value=True):
+                sub_mus = stt_worker.StreamSession(subtitle_mode=True)
+                r_mus = sub_mus.push_chunk(chunk_1s, vad_soft_low, wm_idle, fw_vad, "jp_only", [])
+                self.assertTrue(r_mus.get("music_detected"))
+                sub_mus.reset(clear_music=True)
+                self.assertFalse(sub_mus.music_active)
+
+            # 1) Early-commit works on '。' (via ended_sentence=True even though normalize strips '。')
+            sub_s = stt_worker.StreamSession(subtitle_mode=True)
+            sub_s.first_peek_samples = 11200
+            sub_s.peek_interval = 32000  # larger than first_peek_samples -> verifies first-peek bug fix
+            wm_primary = FakeWhisperModel(
+                segments=[FakeSegment("おはようございます。")],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            # 1.0s onset does not drop chunk -> triggers peek immediately at >= 11200
+            r0 = sub_s.push_chunk(chunk_1s, vad_hi, wm_primary, fw_vad, "jp_only", [])
+            self.assertEqual(r0["state"], "hearing_words")
+            self.assertTrue(r0["in_speech"])
+            # 2.0s: 32000-16000=16000 < 32000 -> cached partial
+            r1 = sub_s.push_chunk(chunk_1s, vad_hi, wm_primary, fw_vad, "jp_only", [])
+            self.assertEqual(r1["state"], "hearing_words")
+            # 3.0s: 48000-16000=32000 >= 32000 -> second matching peek with ended_sentence=True -> early commit
+            r2 = sub_s.push_chunk(chunk_1s, vad_hi, wm_primary, fw_vad, "jp_only", [])
+            self.assertEqual(r2["state"], "final")
+            self.assertEqual(r2["text"], "おはようございます")
+            self.assertTrue(r2.get("ended_sentence"))
+            self.assertEqual(r2.get("kana_hint"), "おはようございます")
+            self.assertFalse(sub_s.in_speech)
+
+            # Final path forwards ended_sentence=True when raw text ends with '。' and False otherwise
+            sub_end_t = stt_worker.StreamSession(subtitle_mode=True)
+            sub_end_t.push_chunk(chunk_1s, vad_hi, wm_primary, fw_vad, "jp_only", [])
+            rf_end_t = sub_end_t.push_chunk(
+                np.zeros((0,), dtype=np.float32), vad_hi, wm_primary, fw_vad, "jp_only", [], finalize=True
+            )
+            self.assertEqual(rf_end_t["state"], "final")
+            self.assertTrue(rf_end_t.get("ended_sentence"))
+
+            wm_no_punct = FakeWhisperModel(
+                segments=[FakeSegment("おはようございます")],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            sub_end_f = stt_worker.StreamSession(subtitle_mode=True)
+            sub_end_f.push_chunk(chunk_1s, vad_hi, wm_no_punct, fw_vad, "jp_only", [])
+            rf_end_f = sub_end_f.push_chunk(
+                np.zeros((0,), dtype=np.float32), vad_hi, wm_no_punct, fw_vad, "jp_only", [], finalize=True
+            )
+            self.assertEqual(rf_end_f["state"], "final")
+            self.assertFalse(rf_end_f.get("ended_sentence"))
+
+            # 2) Dual-speed fast_peek_wm triggers at 3840 samples (0.24s), keeps kana_hint, updates freely (no freeze), never early-commits
+            class CountingWhisper(FakeWhisperModel):
+                def __init__(self, text, seq=None):
+                    super().__init__(
+                        segments=[FakeSegment(text)],
+                        detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+                    )
+                    self.tx_calls = 0
+                    self._seq = list(seq) if seq else []
+
+                def transcribe(self, audio, **kwargs):
+                    self.tx_calls += 1
+                    if self._seq:
+                        t = self._seq.pop(0)
+                        self.segments = [FakeSegment(t)]
+                    return super().transcribe(audio, **kwargs)
+
+            sub_dual = stt_worker.StreamSession(subtitle_mode=True)
+            sub_dual.first_peek_samples = 22400
+            sub_dual.peek_interval = 32000
+            primary_wm = CountingWhisper("今日はとてもいい天気です！")
+            helper_wm = CountingWhisper(
+                "なりもか",
+                seq=["なりもか", "なりもか", "何もかも書いてある"],
+            )
+
+            rp0 = sub_dual.push_chunk(chunk_024s, vad_hi, primary_wm, fw_vad, "jp_only", [], fast_peek_wm=helper_wm)
+            self.assertEqual(rp0["state"], "hearing_words")
+            self.assertEqual(rp0["partial_text"], "なりもか")
+            self.assertEqual(primary_wm.tx_calls, 0)
+            self.assertEqual(helper_wm.tx_calls, 1)
+
+            rp1 = sub_dual.push_chunk(chunk_1s, vad_hi, primary_wm, fw_vad, "jp_only", [], fast_peek_wm=helper_wm)
+            rp2 = sub_dual.push_chunk(chunk_1s, vad_hi, primary_wm, fw_vad, "jp_only", [], fast_peek_wm=helper_wm)
+            self.assertEqual(rp1["state"], "hearing_words")
+            self.assertEqual(rp2["state"], "hearing_words")
+            # Helper live draft updates freely from kana -> kanji without freezing on old prefix
+            self.assertEqual(rp2["partial_text"], "何もかも書いてある")
+            # Must NOT early-commit from helper_wm
+            self.assertNotEqual(rp2["state"], "final")
+            self.assertEqual(primary_wm.tx_calls, 0)
+            self.assertEqual(helper_wm.tx_calls, 3)
+
+            rf = sub_dual.push_chunk(
+                np.zeros((0,), dtype=np.float32),
+                vad_hi,
+                primary_wm,
+                fw_vad,
+                "jp_only",
+                [],
+                finalize=True,
+                fast_peek_wm=helper_wm,
+            )
+            self.assertEqual(rf["state"], "final")
+            self.assertEqual(rf["text"], "今日はとてもいい天気です！")
+            self.assertEqual(rf.get("kana_hint"), "何もかも書いてある")
+            self.assertEqual(primary_wm.tx_calls, 1)
+
+            # 3) Adaptive pacing widens BOTH eff_first_peek and eff_peek_interval when avg_tx_ms > 800
+            sub_slow = stt_worker.StreamSession(subtitle_mode=True)
+            sub_slow.avg_tx_ms = 2000.0  # -> min(3.5, 2.0 * 1.45) = 2.9s = 46400 samples
+            slow_wm = CountingWhisper("テスト")
+            sub_slow.push_chunk(chunk_1s, vad_hi, slow_wm, fw_vad, "jp_only", [])  # 1s < 2.9s
+            sub_slow.push_chunk(chunk_1s, vad_hi, slow_wm, fw_vad, "jp_only", [])  # 2s < 2.9s
+            self.assertEqual(slow_wm.tx_calls, 0)
+            sub_slow.push_chunk(chunk_1s, vad_hi, slow_wm, fw_vad, "jp_only", [])  # 3s >= 2.9s -> peek fires
+            self.assertEqual(slow_wm.tx_calls, 1)
+
+    def test_subtitle_peek_hallucination_guards_and_vad_onset_preservation(self):
+        vad = FakeFwVad()
+        audio_sample = make_sine(440.0, 0.8, amp=0.1)
+
+        with patch.object(stt_worker, "is_likely_music_audio", return_value=False):
+            # 1) Pure-katakana peek guard blocks low-confidence katakana peeks, allows confident peek & final
+            wm_egg = FakeWhisperModel(
+                segments=[FakeSegment("エッグ", avg_logprob=-0.28, no_speech_prob=0.22)],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            egg_peek = stt_worker.transcribe_es_ja(
+                wm_egg, vad, audio_sample, force_lang="ja", is_peek=True
+            )
+            self.assertTrue(egg_peek["ignored"])
+            self.assertEqual(egg_peek["reason"], "no_words")
+
+            egg_final = stt_worker.transcribe_es_ja(
+                wm_egg, vad, audio_sample, force_lang="ja", is_peek=False
+            )
+            self.assertFalse(egg_final["ignored"])
+            self.assertEqual(egg_final["text"], "エッグ")
+
+            wm_digit_kata = FakeWhisperModel(
+                segments=[FakeSegment("3スイッチ", avg_logprob=-0.20, no_speech_prob=0.18)],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            digit_kata_peek = stt_worker.transcribe_es_ja(
+                wm_digit_kata, vad, audio_sample, force_lang="ja", is_peek=True
+            )
+            self.assertTrue(digit_kata_peek["ignored"])
+            self.assertEqual(digit_kata_peek["reason"], "no_words")
+
+            wm_test_hi = FakeWhisperModel(
+                segments=[FakeSegment("テスト", avg_logprob=0.0, no_speech_prob=0.0)],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            test_peek = stt_worker.transcribe_es_ja(
+                wm_test_hi, vad, audio_sample, force_lang="ja", is_peek=True
+            )
+            self.assertFalse(test_peek["ignored"])
+            self.assertEqual(test_peek["text"], "テスト")
+
+            # 2) Vowel-stub peek guard over music (via session_music_active=True even with allow_vocal_over_music=True)
+            wm_vowel = FakeWhisperModel(
+                segments=[FakeSegment("おー!", avg_logprob=-0.05, no_speech_prob=0.02)],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            vowel_res = stt_worker.transcribe_es_ja(
+                wm_vowel,
+                vad,
+                audio_sample,
+                force_lang="ja",
+                is_peek=True,
+                allow_vocal_over_music=True,
+                session_music_active=True,
+            )
+            self.assertTrue(vowel_res["ignored"])
+            self.assertEqual(vowel_res["reason"], "no_words")
+
+            wm_lyric = FakeWhisperModel(
+                segments=[FakeSegment("この心に", avg_logprob=-0.05, no_speech_prob=0.02)],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            lyric_res = stt_worker.transcribe_es_ja(
+                wm_lyric,
+                vad,
+                audio_sample,
+                force_lang="ja",
+                is_peek=True,
+                allow_vocal_over_music=True,
+                session_music_active=True,
+            )
+            self.assertFalse(lyric_res["ignored"])
+            self.assertEqual(lyric_res["text"], "この心に")
+
+            # 3) session_music_active suppresses initial_prompt on final & prompt-echo guard blocks low-conf repeats
+            wm_mus_final = FakeWhisperModel(
+                segments=[FakeSegment("恋は嘘をつけない", avg_logprob=-0.04, no_speech_prob=0.03)],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            stt_worker.transcribe_es_ja(
+                wm_mus_final,
+                vad,
+                audio_sample,
+                force_lang="ja",
+                is_peek=False,
+                screen_recent_lines=["前の行"],
+                session_music_active=True,
+            )
+            self.assertIsNone(wm_mus_final.last_transcribe_kwargs["initial_prompt"])
+
+            wm_echo_low = FakeWhisperModel(
+                segments=[FakeSegment("前の行。", avg_logprob=-0.10, no_speech_prob=0.45)],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            echo_blocked = stt_worker.transcribe_es_ja(
+                wm_echo_low,
+                vad,
+                audio_sample,
+                force_lang="ja",
+                is_peek=False,
+                screen_recent_lines=["前の行"],
+            )
+            self.assertTrue(echo_blocked["ignored"])
+            self.assertEqual(echo_blocked["reason"], "no_words")
+
+            wm_echo_hi = FakeWhisperModel(
+                segments=[FakeSegment("前の行。", avg_logprob=-0.04, no_speech_prob=0.05)],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            echo_allowed = stt_worker.transcribe_es_ja(
+                wm_echo_hi,
+                vad,
+                audio_sample,
+                force_lang="ja",
+                is_peek=False,
+                screen_recent_lines=["前の行"],
+            )
+            self.assertFalse(echo_allowed["ignored"])
+            self.assertEqual(echo_allowed["text"], "前の行")
+
+            # 4) Short ja utterance preserves full cleaned_audio after fw_vad confirms speech
+            class LateStartVad:
+                class VadOptions:
+                    def __init__(self, **kwargs):
+                        self.kwargs = kwargs
+
+                def get_speech_timestamps(self, audio, opts):
+                    return [{"start": int(SR * 0.9), "end": audio.size}]
+
+                def collect_chunks(self, audio, ts):
+                    raise AssertionError("collect_chunks should not run for short ja utterances")
+
+            seen_lengths = []
+
+            class LengthRecordingModel(FakeWhisperModel):
+                def transcribe(self, audio, **kwargs):
+                    seen_lengths.append(int(audio.size))
+                    return super().transcribe(audio, **kwargs)
+
+            long_utt = make_sine(440.0, 2.5, amp=0.1)
+            rec_wm = LengthRecordingModel(
+                segments=[FakeSegment("この心に")],
+                detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+            )
+            res_span = stt_worker.transcribe_es_ja(
+                rec_wm, LateStartVad(), long_utt, force_lang="ja", is_peek=False
+            )
+            self.assertFalse(res_span["ignored"])
+            self.assertEqual(len(seen_lengths), 1)
+            # Full 2.5s speech kept intact (>> 1.6s sliced length)
+            self.assertGreaterEqual(seen_lengths[0], int(SR * 2.4))
+
+            # 5) StreamSession suppresses unconfirmed fast_peek_wm on low-VAD chunks & retains trailing preroll
+            class CountingPeekModel(FakeWhisperModel):
+                def __init__(self, text):
+                    super().__init__(
+                        segments=[FakeSegment(text)],
+                        detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
+                    )
+                    self.tx_calls = 0
+
+                def transcribe(self, audio, **kwargs):
+                    self.tx_calls += 1
+                    return super().transcribe(audio, **kwargs)
+
+            sess = stt_worker.StreamSession(subtitle_mode=True)
+            self.assertEqual(sess.preroll.maxlen, 8)
+            vad_hi = FakeVadModel(np.array([0.9], dtype=np.float32))
+            vad_low = FakeVadModel(np.array([0.1], dtype=np.float32))
+            chunk_01s = make_sine(440.0, 0.1, amp=0.1)
+            chunk_03s = make_sine(440.0, 0.3, amp=0.1)
+            primary_wm = CountingPeekModel("恋は嘘をつけない")
+            helper_wm = CountingPeekModel("こいは")
+
+            sess.push_chunk(chunk_01s, vad_hi, primary_wm, vad, "jp_only", [], fast_peek_wm=helper_wm)
+            r_low_peek = sess.push_chunk(
+                chunk_03s, vad_low, primary_wm, vad, "jp_only", [], fast_peek_wm=helper_wm
+            )
+            self.assertEqual(r_low_peek["state"], "idle")
+            self.assertEqual(helper_wm.tx_calls, 0)
+
+            # Force non-finalize end via max_samples silence/limit -> trailing preroll retained
+            for _ in range(7):
+                r_end = sess.push_chunk(
+                    chunk_01s, vad_low, primary_wm, vad, "jp_only", [], fast_peek_wm=helper_wm
+                )
+                if r_end.get("state") == "final":
+                    break
+            self.assertEqual(r_end["state"], "final")
+            self.assertFalse(sess.in_speech)
+            self.assertGreater(len(sess.preroll), 0)
+            self.assertLessEqual(len(sess.preroll), 5)
+
+        # 6) Music detection hysteresis avoids flickering off on brief dips or a single False probe
+        sess_hyst = stt_worker.StreamSession(subtitle_mode=True)
+        quiet_64ms = np.zeros((1024,), dtype=np.float32)
+        loud_05s = make_sine(440.0, 0.5, amp=0.1)
+        vad_zero = FakeVadModel(np.array([0.0], dtype=np.float32))
+        wm_hyst = FakeWhisperModel(segments=[FakeSegment("test")])
+
+        with patch.object(stt_worker, "is_likely_music_audio", return_value=True):
+            r_on = sess_hyst.push_chunk(loud_05s, vad_zero, wm_hyst, vad, "jp_only", [])
+            self.assertTrue(r_on["music_detected"])
+
+        with patch.object(stt_worker, "is_likely_music_audio", return_value=False):
+            # Single 64ms quiet chunk does not flicker music off
+            r_dip = sess_hyst.push_chunk(quiet_64ms, vad_zero, wm_hyst, vad, "jp_only", [])
+            self.assertTrue(r_dip["music_detected"])
+            # Single False probe does not clear music_active
+            r_p1 = sess_hyst.push_chunk(loud_05s, vad_zero, wm_hyst, vad, "jp_only", [])
+            self.assertTrue(r_p1["music_detected"])
+            # Second consecutive False probe clears music_active
+            r_p2 = sess_hyst.push_chunk(loud_05s, vad_zero, wm_hyst, vad, "jp_only", [])
+            self.assertFalse(r_p2["music_detected"])
+
+        # >= 320ms of quiet audio also clears music_active
+        with patch.object(stt_worker, "is_likely_music_audio", return_value=True):
+            self.assertTrue(sess_hyst.push_chunk(loud_05s, vad_zero, wm_hyst, vad, "jp_only", [])["music_detected"])
+        for _ in range(4):
+            self.assertTrue(sess_hyst.push_chunk(quiet_64ms, vad_zero, wm_hyst, vad, "jp_only", [])["music_detected"])
+        self.assertFalse(sess_hyst.push_chunk(quiet_64ms, vad_zero, wm_hyst, vad, "jp_only", [])["music_detected"])
 
 
 if __name__ == "__main__":

@@ -116,6 +116,7 @@ export interface SttPort {
     quality?: AiSttQuality;
     deckWordsJa?: string[];
     hintLang?: AiLanguageMode;
+    customModelPath?: string;
   }): Promise<{
     ok: boolean;
     quality?: AiSttQuality;
@@ -127,7 +128,34 @@ export interface SttPort {
     auto_summary?: string;
     fallbackNote?: string;
     fallback_note?: string;
+    customModelPath?: string;
+    custom_model_path?: string;
+    customModelTier?: 'fast' | 'medium' | 'high';
+    custom_model_tier?: 'fast' | 'medium' | 'high';
+    customModelSizeMb?: number;
+    custom_model_size_mb?: number;
     error?: string;
+  }>;
+  pickModelDialog?: () => Promise<{
+    canceled: boolean;
+    exists?: boolean;
+    isDirectory?: boolean;
+    path?: string;
+    name?: string;
+    sizeBytes?: number;
+    hasModelFiles?: boolean;
+    format?: 'ct2' | 'onnx' | 'mlx' | 'transformers' | 'ggml' | 'unknown';
+    architecture?: string;
+  } | null>;
+  inspectModelPath?: (rawPath: string) => Promise<{
+    exists: boolean;
+    isDirectory?: boolean;
+    path: string;
+    name?: string;
+    sizeBytes?: number;
+    hasModelFiles?: boolean;
+    format?: 'ct2' | 'onnx' | 'mlx' | 'transformers' | 'ggml' | 'unknown';
+    architecture?: string;
   }>;
   setScreenContext(payload: {
     contextWords?: string[];

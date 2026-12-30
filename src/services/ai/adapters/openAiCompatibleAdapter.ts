@@ -291,8 +291,9 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
       );
     };
 
-    let res = await attemptOpenAiStream(Boolean(reasoningEffort), hasImage, true);
-    if (!res.ok && (res.status === 400 || res.status === 422)) {
+    const wantUsage = Boolean(callbacks.onUsage);
+    let res = await attemptOpenAiStream(Boolean(reasoningEffort), hasImage, wantUsage);
+    if (!res.ok && (res.status === 400 || res.status === 422) && wantUsage) {
       res = await attemptOpenAiStream(Boolean(reasoningEffort), hasImage, false);
     }
     if (!res.ok && (res.status === 400 || res.status === 422) && reasoningEffort) {

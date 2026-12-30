@@ -146,6 +146,10 @@ describe('electron/main/net.cjs', () => {
     expect(net.isAllowedAiUrl('https://api.openai.com/v1')).toBe(true);
     expect(net.isAllowedAiUrl('http://127.0.0.1:11434')).toBe(true);
     expect(net.isAllowedAiUrl('http://localhost:1234/v1')).toBe(true);
+    expect(net.isAllowedAiUrl('http://192.168.1.50:1234/v1')).toBe(true);
+    expect(net.isAllowedAiUrl('http://macmini.local:8080/v1')).toBe(true);
+    expect(net.isAllowedAiUrl('http://localhost.evil.com/v1')).toBe(false);
+    expect(net.isAllowedAiUrl('http://169.254.169.254/latest/meta-data')).toBe(false);
     expect(net.isAllowedAiUrl('http://example.com')).toBe(false);
 
     expect(net.isTrustedLocalUrl('file:///app/index.html')).toBe(true);
@@ -243,15 +247,38 @@ describe('electron/main/ipcHandlers.cjs safeStorage helpers', () => {
 
     const written = ipcHandlers.encryptSensitiveSave(
       'ai_config',
-      { provider: 'gemini', apiKey: 'AIza-secret' },
+      {
+        provider: 'gemini',
+        apiKey: 'AIza-secret',
+        apiKeysByProvider: { gemini: 'AIza-secret', openrouter: 'sk-or-v1-abc' },
+      },
       mockSafeStorage,
     );
     expect(written.apiKey).toBe('');
     expect(typeof written.apiKeyEncrypted).toBe('string');
+    expect(written.apiKeysByProvider).toEqual({});
+    expect(typeof written.apiKeysEncrypted).toBe('string');
 
     const readBack = ipcHandlers.decryptSensitiveSave('ai_config', written, mockSafeStorage);
     expect(readBack.apiKey).toBe('AIza-secret');
     expect(readBack.apiKeyEncrypted).toBeUndefined();
+    expect(readBack.apiKeysByProvider).toEqual({
+      gemini: 'AIza-secret',
+      openrouter: 'sk-or-v1-abc',
+    });
+    expect(readBack.apiKeysEncrypted).toBeUndefined();
+
+    // P0: si decryptString falla temporalmente, preservar apiKeyEncrypted y apiKeysEncrypted
+    const failingSafeStorage = {
+      isEncryptionAvailable: () => true,
+      encryptString: (s: string) => Buffer.from(s, 'utf8'),
+      decryptString: () => {
+        throw new Error('keychain locked');
+      },
+    };
+    const preserved = ipcHandlers.decryptSensitiveSave('ai_config', written, failingSafeStorage);
+    expect(preserved.apiKeyEncrypted).toBe(written.apiKeyEncrypted);
+    expect(preserved.apiKeysEncrypted).toBe(written.apiKeysEncrypted);
 
     const legacy = ipcHandlers.decryptSensitiveSave(
       'ai_config',
@@ -266,5 +293,76 @@ describe('electron/main/ipcHandlers.cjs safeStorage helpers', () => {
       mockSafeStorage,
     );
     expect(untouched.apiKey).toBe('not-ai-config');
+
+    // customProviders[].apiKey encryption + P0 preservation
+    const withCustom = ipcHandlers.encryptSensitiveSave(
+      'ai_config',
+      {
+        provider: 'custom',
+        activeCustomProviderId: 'cerebras',
+        customProviders: [
+          {
+            id: 'cerebras',
+            name: 'Cerebras',
+            baseUrl: 'https://api.cerebras.ai/v1',
+            apiKey: 'csk-secret-99',
+            models: [{ id: 'llama-3.3-70b' }],
+          },
+        ],
+      },
+      mockSafeStorage,
+    );
+    expect((withCustom.customProviders as Array<{ apiKey: string }>)[0].apiKey).toBe('');
+    expect(typeof withCustom.customProviderKeysEncrypted).toBe('string');
+
+    const restoredCustom = ipcHandlers.decryptSensitiveSave('ai_config', withCustom, mockSafeStorage);
+    expect((restoredCustom.customProviders as Array<{ apiKey: string }>)[0].apiKey).toBe(
+      'csk-secret-99',
+    );
+    expect(restoredCustom.customProviderKeysEncrypted).toBeUndefined();
+
+    const preservedCustom = ipcHandlers.decryptSensitiveSave(
+      'ai_config',
+      withCustom,
+      failingSafeStorage,
+    );
+    expect(preservedCustom.customProviderKeysEncrypted).toBe(withCustom.customProviderKeysEncrypted);
+  });
+
+  it('inspects custom ASR model folders including config.json architecture and format', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const ipc = require(path.join(mainDir, 'ipcHandlers.cjs')) as {
+      inspectSttModelTarget: (rawPath: string) => {
+        exists: boolean;
+        isDirectory: boolean;
+        format?: string;
+        architecture?: string;
+        hasModelFiles: boolean;
+      };
+    };
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sumikoto-asr-'));
+    try {
+      const qwenDir = path.join(tmpRoot, 'mi_modelo');
+      fs.mkdirSync(qwenDir);
+      fs.writeFileSync(path.join(qwenDir, 'config.json'), JSON.stringify({ model_type: 'qwen3_asr' }));
+      fs.writeFileSync(path.join(qwenDir, 'model.safetensors'), 'weights');
+      const qwenInfo = ipc.inspectSttModelTarget(qwenDir);
+      expect(qwenInfo.exists).toBe(true);
+      expect(qwenInfo.isDirectory).toBe(true);
+      expect(qwenInfo.format).toBe('transformers');
+      expect(qwenInfo.architecture).toBe('qwen3_asr');
+      expect(qwenInfo.hasModelFiles).toBe(true);
+
+      const onnxDir = path.join(tmpRoot, 'parakeet_local');
+      fs.mkdirSync(onnxDir);
+      fs.writeFileSync(path.join(onnxDir, 'encoder.int8.onnx'), 'onnx-data');
+      const onnxInfo = ipc.inspectSttModelTarget(onnxDir);
+      expect(onnxInfo.format).toBe('onnx');
+      expect(onnxInfo.hasModelFiles).toBe(true);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });

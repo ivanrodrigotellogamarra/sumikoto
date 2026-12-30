@@ -224,6 +224,8 @@ export function createWebDevPlatformAdapter(deps: WebDevAdapterDeps = {}): Platf
       streamReset: (channel) => postJson(fetchFn, '/api/stt-reset', { channel }, { ok: false }),
       canSilentSystemLoopback: async () => false,
       setConfig: (payload) => postJson(fetchFn, '/api/stt-config', payload, { ok: false }),
+      pickModelDialog: async () => null,
+      inspectModelPath: async (rawPath) => ({ exists: false, path: rawPath }),
       setScreenContext: (payload) =>
         postJson(fetchFn, '/api/stt-screen-context', payload, { ok: false }),
     },
