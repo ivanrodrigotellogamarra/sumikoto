@@ -272,14 +272,16 @@ describe('first encounter, discoverWordInSrs, and classifyRecallGrade', () => {
 });
 
 describe('recordSrsOutcome', () => {
-  it('handles first-encounter intro without gifting level 1 or incrementing lapses', () => {
+  it('handles first-encounter intro cleanly on pass and marks trouble on fail', () => {
     const okMap = recordSrsOutcome({}, 'w1', true, true, BASE_ISO, 0, {
       isFirstEncounterIntro: true,
       practiceMode: 'word',
       poolSize: 20,
     });
+    expect(okMap.w1.status).toBe('learning');
     expect(okMap.w1.wordModeLevel).toBe(0);
     expect(okMap.w1.wordIntroSeen).toBe(true);
+    expect(okMap.w1.wrongCount).toBe(0);
     expect(okMap.w1.lapses).toBe(0);
     expect(okMap.w1.wordInterval).toBe(4);
     expect(okMap.w1.wordDueAtStep).toBe(5);
@@ -289,9 +291,11 @@ describe('recordSrsOutcome', () => {
       practiceMode: 'word',
       poolSize: 20,
     });
+    expect(badMap.w2.status).toBe('trouble');
     expect(badMap.w2.wordModeLevel).toBe(0);
     expect(badMap.w2.wordIntroSeen).toBe(false);
-    expect(badMap.w2.lapses).toBe(0);
+    expect(badMap.w2.wrongCount).toBe(1);
+    expect(badMap.w2.lapses).toBe(1);
     expect(badMap.w2.wordInterval).toBe(3);
   });
 

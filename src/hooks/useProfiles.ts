@@ -43,7 +43,10 @@ export function useProfiles() {
   }, []);
 
   const createNewProfile = useCallback(
-    async (params: { name: string; seal: HankoSealConfig }, currentOptions: AppOptions) => {
+    async (
+      params: { name: string; seal: HankoSealConfig },
+      currentOptions: AppOptions,
+    ): Promise<Profile> => {
       const next = await createProfile({
         name: params.name,
         seal: params.seal,
@@ -52,6 +55,7 @@ export function useProfiles() {
       setProfiles(next.profiles);
       setActiveProfileId(next.activeProfileId);
       setCustomDecks([]);
+      return next.created;
     },
     [],
   );

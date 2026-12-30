@@ -338,9 +338,11 @@ export const ImportDeckModal: React.FC<ImportDeckModalProps> = ({
             </div>
           </div>
 
-          <div className="kotobako-ink-tags">
+          <div className="kotobako-ink-tags" role="tablist" aria-label="Secciones de mazos">
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'import'}
               className={`kotobako-ink-btn is-header-action ${tab === 'import' ? 'is-mode-active' : ''}`}
               onClick={() => {
                 soundEngine.playHover();
@@ -352,6 +354,8 @@ export const ImportDeckModal: React.FC<ImportDeckModalProps> = ({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'create'}
               className={`kotobako-ink-btn is-header-action ${tab === 'create' ? 'is-mode-active' : ''}`}
               onClick={() => {
                 soundEngine.playHover();
@@ -365,6 +369,8 @@ export const ImportDeckModal: React.FC<ImportDeckModalProps> = ({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'decks'}
               className={`kotobako-ink-btn is-header-action ${tab === 'decks' ? 'is-mode-active' : ''}`}
               onClick={() => {
                 soundEngine.playHover();

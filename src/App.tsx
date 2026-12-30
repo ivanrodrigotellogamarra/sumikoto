@@ -1,16 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { MainMenu, type MenuActionId } from './components/MainMenu';
 import { SakuraCanvas } from './components/SakuraCanvas';
-import { AiPracticeModal } from './components/modals/AiPracticeModal';
-import { GrammarModal } from './components/modals/GrammarModal';
-import { ImportDeckModal } from './components/modals/ImportDeckModal';
-import { KanaModal } from './components/modals/KanaModal';
-import { KanjiModal } from './components/modals/KanjiModal';
-import { OptionsModal, type ChapterId } from './components/modals/OptionsModal';
-import { PracticeModal } from './components/modals/PracticeModal';
-import { ProfilesModal } from './components/modals/ProfilesModal';
-import { ProgressModal } from './components/modals/ProgressModal';
-import { SrsStatusModal } from './components/modals/SrsStatusModal';
+import type { ChapterId } from './components/modals/OptionsModal';
 import { loadCustomDecks, loadOptions, loadProfilesState } from './core/storage';
 import { KOTOBAKO_WORDS } from './data/kotobakoWords';
 import { computeShellAppearance, useAppOptions } from './hooks/useAppOptions';
@@ -18,6 +9,37 @@ import { useProfiles } from './hooks/useProfiles';
 import { useSrsClock } from './hooks/useSrsClock';
 import { useWindowDisplay } from './hooks/useWindowDisplay';
 import type { ActiveModal, AppOptions, HankoSealConfig, PracticeCard } from './types/app';
+
+const AiPracticeModal = lazy(() =>
+  import('./components/modals/AiPracticeModal').then((m) => ({ default: m.AiPracticeModal })),
+);
+const GrammarModal = lazy(() =>
+  import('./components/modals/GrammarModal').then((m) => ({ default: m.GrammarModal })),
+);
+const ImportDeckModal = lazy(() =>
+  import('./components/modals/ImportDeckModal').then((m) => ({ default: m.ImportDeckModal })),
+);
+const KanaModal = lazy(() =>
+  import('./components/modals/KanaModal').then((m) => ({ default: m.KanaModal })),
+);
+const KanjiModal = lazy(() =>
+  import('./components/modals/KanjiModal').then((m) => ({ default: m.KanjiModal })),
+);
+const OptionsModal = lazy(() =>
+  import('./components/modals/OptionsModal').then((m) => ({ default: m.OptionsModal })),
+);
+const PracticeModal = lazy(() =>
+  import('./components/modals/PracticeModal').then((m) => ({ default: m.PracticeModal })),
+);
+const ProfilesModal = lazy(() =>
+  import('./components/modals/ProfilesModal').then((m) => ({ default: m.ProfilesModal })),
+);
+const ProgressModal = lazy(() =>
+  import('./components/modals/ProgressModal').then((m) => ({ default: m.ProgressModal })),
+);
+const SrsStatusModal = lazy(() =>
+  import('./components/modals/SrsStatusModal').then((m) => ({ default: m.SrsStatusModal })),
+);
 
 const BUILTIN_CARDS: PracticeCard[] = KOTOBAKO_WORDS as PracticeCard[];
 
@@ -326,7 +348,8 @@ export const App: React.FC = () => {
               isClosingModal ? 'is-closing' : ''
             }`}
           >
-            {visibleModal === 'profiles' ? (
+            <Suspense fallback={null}>
+              {visibleModal === 'profiles' ? (
               <ProfilesModal
                 profiles={profiles}
                 activeProfileId={activeProfileId}
@@ -490,6 +513,7 @@ export const App: React.FC = () => {
                 }}
               />
             ) : null}
+            </Suspense>
           </div>
         ) : null}
       </div>

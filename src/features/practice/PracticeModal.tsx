@@ -170,7 +170,7 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
   const consecutiveReviewsRef = useRef<number>(0);
   const cardShownAtRef = useRef<number>(performance.now());
   const rebuildSigRef = useRef(
-    `${activeDeckId}|${options.practiceMode}|${options.deckScope}|${options.orderMode}|${options.roundSize}`,
+    `${activeDeckId}|${options.deckScope}|${options.orderMode}|${options.roundSize}`,
   );
   const profileSeedRef = useRef<{ id: string | null; srsMap?: SrsProgressMap; studyStep?: number }>(
     {
@@ -385,7 +385,7 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
   }, [activeDeckId, activeProfile?.id, isSrsMode]);
 
   useEffect(() => {
-    const sig = `${activeDeckId}|${options.practiceMode}|${options.deckScope}|${options.orderMode}|${options.roundSize}`;
+    const sig = `${activeDeckId}|${options.deckScope}|${options.orderMode}|${options.roundSize}`;
     if (sig === rebuildSigRef.current) return;
     rebuildSigRef.current = sig;
     if (!isSrsMode) {
@@ -430,7 +430,24 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
     soundEngine.playHover();
     const nextOpts = { ...options, practiceMode: mode };
     onUpdateOptions(nextOpts);
-    if (!isSrsMode) {
+
+    if (isSrsMode) {
+      clearAdvanceTimer();
+      setRawInput('');
+      setPhase('typing');
+      setWrongAttempts(0);
+      setWrongShake(false);
+      setLastIntervalHint(null);
+      setCardTurnSeq((n) => n + 1);
+      resetImeState();
+      cardShownAtRef.current = performance.now();
+      return;
+    }
+
+    const sig = `${activeDeckId}|${nextOpts.deckScope}|${nextOpts.orderMode}|${nextOpts.roundSize}`;
+    rebuildSigRef.current = sig;
+
+    if (view !== 'session' || roundDone) {
       if (nextOpts.orderMode === 'adaptive') {
         startAdaptiveRound(nextOpts, selectedIdsRef.current);
       } else {
@@ -438,7 +455,53 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
           buildDeck(sourceCards, nextOpts, activeDeckId, false, selectedIdsRef.current),
         );
       }
+      return;
     }
+
+    // Preservar progreso, racha y botón Resumen al cambiar de modo en medio de la sesión
+    clearAdvanceTimer();
+    setRawInput('');
+    setPhase('typing');
+    setWrongAttempts(0);
+    setWrongShake(false);
+    setLastIntervalHint(null);
+    setCardTurnSeq((n) => n + 1);
+    resetImeState();
+    cardShownAtRef.current = performance.now();
+
+    if (nextOpts.orderMode === 'adaptive') {
+      const nextPool = buildEligiblePool(
+        sourceCards,
+        nextOpts,
+        activeDeckId,
+        selectedIdsRef.current,
+      );
+      setDeck(nextPool);
+      const keepCard = currentCard ? (nextPool.find((c) => c.id === currentCard.id) ?? null) : null;
+      const basePick = pickNextAdaptiveCard(
+        nextPool,
+        liveSrsRef.current,
+        liveStepRef.current,
+        null,
+        nextOpts.practiceMode,
+      );
+      if (keepCard && basePick) {
+        const blockCtx = getBlockContextForCard(nextPool, keepCard.id);
+        setAdaptivePick({
+          ...basePick,
+          card: keepCard,
+          cardBlockNumber: blockCtx?.blockNumber ?? basePick.cardBlockNumber,
+        });
+      } else {
+        setAdaptivePick(basePick);
+      }
+      return;
+    }
+
+    const nextDeck = buildDeck(sourceCards, nextOpts, activeDeckId, false, selectedIdsRef.current);
+    setDeck(nextDeck);
+    const keepIdx = currentCard ? nextDeck.findIndex((c) => c.id === currentCard.id) : -1;
+    setIndex(keepIdx >= 0 ? keepIdx : 0);
   };
 
   const advanceToNext = useCallback(() => {
@@ -931,6 +994,49 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
     });
   }, []);
 
+  const sessionProgressPct = useMemo(() => {
+    if (view !== 'session' || roundDone) return 0;
+    if (isAdaptiveMode && options.roundSize > 0) {
+      return Math.min(100, Math.round((sessionStepsDone / options.roundSize) * 100));
+    }
+    if (isAdaptiveMode && options.roundSize === 0 && adaptivePick) {
+      const [rangeStart, rangeEnd] = adaptivePick.activeBlockRange;
+      const blockCards = eligibleOrderedPool.filter(
+        (c) => c.rank >= rangeStart && c.rank <= rangeEnd,
+      );
+      if (blockCards.length > 0) {
+        const touched = blockCards.filter((c) => {
+          const entry = liveSrsMap[c.id];
+          if (!entry) return false;
+          if (isSentenceMode) {
+            return (entry.sentenceModeLevel ?? 0) >= 1 || Boolean(entry.sentenceIntroSeen);
+          }
+          return (entry.wordModeLevel ?? 0) >= 1 || Boolean(entry.wordIntroSeen);
+        }).length;
+        if (touched > 0) {
+          return Math.min(100, Math.round((touched / blockCards.length) * 100));
+        }
+      }
+      return Math.min(100, Math.round(((sessionStepsDone % 5) / 5) * 100));
+    }
+    const denom = Math.max(1, deck.length);
+    const done = index + (phase !== 'typing' ? 1 : 0);
+    return Math.min(100, Math.round((done / denom) * 100));
+  }, [
+    adaptivePick,
+    deck.length,
+    eligibleOrderedPool,
+    index,
+    isAdaptiveMode,
+    isSentenceMode,
+    liveSrsMap,
+    options.roundSize,
+    phase,
+    roundDone,
+    sessionStepsDone,
+    view,
+  ]);
+
   return (
     <div
       className={`kotobako-screen ${!isPixel ? 'is-pizarron' : ''}`}
@@ -942,6 +1048,19 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
       <img src={scrollBg} alt="" className="kotobako-bg" draggable={false} />
 
       <div className="kotobako-scroll-safe">
+        {view === 'session' && !roundDone ? (
+          <div
+            className="kotobako-progress-track"
+            role="progressbar"
+            aria-label="Progreso de la sesión"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={sessionProgressPct}
+          >
+            <div className="kotobako-progress-fill" style={{ width: `${sessionProgressPct}%` }} />
+          </div>
+        ) : null}
+
         <PracticeHeader
           isSrsMode={isSrsMode}
           view={view}

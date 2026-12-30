@@ -56,7 +56,12 @@ describe('ProfilesModal', () => {
   });
 
   it('validates empty name and creates a profile on mandatory welcome screen', async () => {
-    const onCreateProfile = vi.fn(async () => {});
+    const onCreateProfile = vi.fn(async (params: { name: string; seal: Profile['seal'] }) => ({
+      ...PROFILES[0],
+      id: 'p_created',
+      name: params.name,
+      seal: params.seal,
+    }));
     const onClose = vi.fn();
 
     render(
@@ -103,7 +108,7 @@ describe('ProfilesModal', () => {
         totalBuiltinCount={200}
         options={{ ...DEFAULT_OPTIONS }}
         onClose={vi.fn()}
-        onCreateProfile={vi.fn(async () => {})}
+        onCreateProfile={vi.fn(async () => PROFILES[0])}
         onSelectProfile={vi.fn(async () => {})}
         onUpdateProfile={onUpdateProfile}
         onResetProgress={vi.fn(async () => {})}

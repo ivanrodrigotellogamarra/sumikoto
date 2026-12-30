@@ -633,8 +633,9 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     ])
       .then(([cfg, gram, loadedSessions]) => {
         if (cancelled) return;
+        aiConfigRef.current = cfg;
         setAiConfig(cfg);
-        setDraftConfig(cfg);
+        setDraftConfig({ ...cfg });
         lastSttQualityRef.current = cfg.sttQuality;
         setAiConfigLoaded(true);
         setStudiedGrammarIds(gram.studiedIds);
@@ -949,6 +950,14 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     sttModelSwitchingRef,
   ]);
 
+  useEffect(() => {
+    if (!configOpen) {
+      setDraftConfig((prev) =>
+        prev.sttQuality === aiConfig.sttQuality ? prev : { ...prev, sttQuality: aiConfig.sttQuality },
+      );
+    }
+  }, [aiConfig.sttQuality, configOpen]);
+
   const probeActiveLocalProvider = useCallback(async (cfg: AiConfig) => {
     const preset = AI_PROVIDER_PRESETS[cfg.provider];
     let local = Boolean(preset?.isLocal);
@@ -1095,7 +1104,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     closePopovers();
     const current = aiConfigRef.current;
     const track = trackFromProvider(current.provider);
-    setDraftConfig(current);
+    setDraftConfig({ ...current });
     setSetupTrack(track);
     setDetectedProvider(detectProviderFromApiKey(current.apiKey));
     setShowApiKey(false);

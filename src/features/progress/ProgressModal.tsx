@@ -341,9 +341,13 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
                             {w.kana} · {w.meaningEs}
                           </strong>
                           <small>
-                            Palabra {entry.wordModeLevel ?? 0}/5
+                            {(entry.wordModeLevel ?? 0) === 0 && entry.wordIntroSeen
+                              ? 'Intro vista (0/5)'
+                              : `Palabra ${entry.wordModeLevel ?? 0}/5`}
                             {hasSentenceContext(w)
-                              ? ` · Oración ${entry.sentenceModeLevel ?? 0}/5`
+                              ? (entry.sentenceModeLevel ?? 0) === 0 && entry.sentenceIntroSeen
+                                ? ' · Oración intro (0/5)'
+                                : ` · Oración ${entry.sentenceModeLevel ?? 0}/5`
                               : ''}
                             {' · '}
                             {formatReviewDueLabel(entry, currentStudyStep, true)}

@@ -94,6 +94,7 @@ export interface BookSegmentedProps<T extends string | number> {
   optionKey: keyof AppOptions;
   choices: [T, string][];
   disabled?: boolean;
+  disabledValues?: T[];
   onUpdate: <K extends keyof AppOptions>(key: K, value: AppOptions[K]) => void;
 }
 
@@ -103,6 +104,7 @@ export function BookSegmented<T extends string | number>({
   optionKey,
   choices,
   disabled = false,
+  disabledValues,
   onUpdate,
 }: BookSegmentedProps<T>) {
   const currentVal = options[optionKey] as unknown as T;
@@ -115,20 +117,28 @@ export function BookSegmented<T extends string | number>({
         <StatusDot isActive={!disabled && !isOffVal} />
       </span>
       <div className="book-segmented">
-        {choices.map(([val, text]) => (
-          <button
-            key={String(val)}
-            type="button"
-            disabled={disabled}
-            className={`book-seg-btn ${currentVal === val ? 'is-active' : ''}`}
-            onClick={() => {
-              soundEngine.playHover();
-              onUpdate(optionKey, val as unknown as AppOptions[typeof optionKey]);
-            }}
-          >
-            {text}
-          </button>
-        ))}
+        {choices.map(([val, text]) => {
+          const itemDisabled = disabled || Boolean(disabledValues?.includes(val));
+          return (
+            <button
+              key={String(val)}
+              type="button"
+              disabled={itemDisabled}
+              title={
+                !disabled && itemDisabled
+                  ? 'Disponible solo en la aplicación de escritorio (Electron)'
+                  : undefined
+              }
+              className={`book-seg-btn ${currentVal === val ? 'is-active' : ''}`}
+              onClick={() => {
+                soundEngine.playHover();
+                onUpdate(optionKey, val as unknown as AppOptions[typeof optionKey]);
+              }}
+            >
+              {text}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

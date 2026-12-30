@@ -128,8 +128,43 @@ body,
 
 .viewport-shell.font-scale-small { font-size: 92%; }
 .viewport-shell.font-scale-large { font-size: 108%; }
-.viewport-shell.cursor-size-small { cursor: default; }
-.viewport-shell.cursor-size-large { cursor: default; }
+.viewport-shell.cursor-size-small {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M2 1.5L12 8.2L7.5 9.1L5.4 13.5L2 1.5Z' fill='%232b180c' stroke='%23fffaf0' stroke-width='1.1' stroke-linejoin='round'/%3E%3C/svg%3E") 2 2, default;
+}
+
+.viewport-shell.cursor-size-small button,
+.viewport-shell.cursor-size-small a,
+.viewport-shell.cursor-size-small [role="button"],
+.viewport-shell.cursor-size-small [role="tab"],
+.viewport-shell.cursor-size-small select,
+.viewport-shell.cursor-size-small input[type="range"] {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M6 1.5V8.5L3.6 7.4L2.6 8.6L6.6 13.8H12.2L13 7.5L11.2 6.8V5.5L9.4 5V4.4L7.6 4.2V1.5H6Z' fill='%239e2a20' stroke='%23fffaf0' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E") 6 2, pointer;
+}
+
+.viewport-shell.cursor-size-large {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M3 2L25 16.5L15 18.6L10.5 28L3 2Z' fill='%232b180c' stroke='%23fffaf0' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E") 3 2, default;
+}
+
+.viewport-shell.cursor-size-large button,
+.viewport-shell.cursor-size-large a,
+.viewport-shell.cursor-size-large [role="button"],
+.viewport-shell.cursor-size-large [role="tab"],
+.viewport-shell.cursor-size-large select,
+.viewport-shell.cursor-size-large input[type="range"] {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M11.5 3V17.5L6.8 15L4.8 17.5L13 28.5H24.5L26 15.5L22.5 14V11.2L19 10.2V8.8L15 8.2V3H11.5Z' fill='%239e2a20' stroke='%23fffaf0' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E") 12 3, pointer;
+}
+
+.viewport-shell.cursor-size-small input[type="text"],
+.viewport-shell.cursor-size-small textarea,
+.viewport-shell.cursor-size-large input[type="text"],
+.viewport-shell.cursor-size-large textarea {
+  cursor: text;
+}
+
+.viewport-shell.cursor-size-small canvas,
+.viewport-shell.cursor-size-large canvas {
+  cursor: crosshair;
+}
 
 .viewport-shell.no-text-animation * {
   animation-duration: 0.01ms !important;

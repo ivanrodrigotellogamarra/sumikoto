@@ -641,18 +641,25 @@ export function recordSrsOutcome(
     return { ...map, [wordId]: updatedEntry };
   }
 
-  // Rama dedicada: primera vez que se muestra cómo se dice la palabra/oración (sin penalizar ni regalar Nivel 1)
+  // Rama dedicada: primera vez que se muestra cómo se dice la palabra/oración (sin regalar Nivel 1 en acierto limpio, pero marcando Difícil si hubo error)
   if (telemetry?.isFirstEncounterIntro) {
     const nextCorrect = (prev?.correctCount ?? 0) + (isCorrect ? 1 : 0);
+    const nextWrong =
+      (prev?.wrongCount ?? 0) +
+      (hasError ? (!isCorrect ? 1 : 0) + (wrongAttempts > 0 ? wrongAttempts : 0) : 0);
+    const nextLapses = hasError ? prevLapses + 1 : prevLapses;
+    const nextDifficulty = hasError
+      ? clamp(Number((prevDiff + (isCorrect ? 0.08 : 0.14)).toFixed(3)), 0.15, 1.0)
+      : prevDiff;
     const introInterval = Math.min(
-      isCorrect ? 4 : 3,
+      hasError ? 3 : 4,
       Math.max(1, computeMaxInterval(poolSize)),
     );
     const introDueAtStep = nextStep + introInterval;
     const keepStatus: Exclude<WordMasteryStatus, 'unknown'> =
       prev?.status === 'mastered'
         ? 'mastered'
-        : prev?.status === 'trouble'
+        : hasError || prev?.status === 'trouble'
           ? 'trouble'
           : 'learning';
     const wordIntroSeen = isSentence ? Boolean(prev?.wordIntroSeen) : isCorrect;
@@ -660,19 +667,24 @@ export function recordSrsOutcome(
     const updatedEntry: WordSrsEntry = {
       wordId,
       status: keepStatus,
-      box: keepStatus === 'mastered' ? 6 : Math.min(6, Math.max(prev?.box ?? 0, 0)),
-      streak: isCorrect ? (prev?.streak ?? 0) + 1 : 0,
+      box:
+        keepStatus === 'mastered'
+          ? 6
+          : keepStatus === 'trouble'
+            ? 0
+            : Math.min(6, Math.max(prev?.box ?? 0, 0)),
+      streak: !hasError ? (prev?.streak ?? 0) + 1 : 0,
       correctCount: nextCorrect,
-      wrongCount: prev?.wrongCount ?? 0,
+      wrongCount: nextWrong,
       discoveredInGame: Boolean(prev?.discoveredInGame || discoveredInGame),
       lastReviewedAt: nowIso,
       nextReviewAt:
         prev?.nextReviewAt || new Date(safeNowMs + BOX_INTERVAL_MS[0]).toISOString(),
       cardInterval: introInterval,
       dueAtStep: introDueAtStep,
-      difficulty: prevDiff,
-      lapses: prevLapses,
-      cleanStreak: isCorrect ? prevClean : 0,
+      difficulty: nextDifficulty,
+      lapses: nextLapses,
+      cleanStreak: !hasError ? prevClean : 0,
       avgResponseMs,
       srsLevel: hasSentence ? Math.min(prevWordLevel, prevSentenceLevel) : prevWordLevel,
       wordModeLevel: prevWordLevel,

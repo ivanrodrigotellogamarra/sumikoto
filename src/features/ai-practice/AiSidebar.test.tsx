@@ -101,7 +101,7 @@ describe('AiSidebar', () => {
     await user.click(screen.getByRole('button', { name: /Voz auto/ }));
     expect(props.onUpdateAiPrefs).toHaveBeenCalledWith({ autoSpeakChat: true });
 
-    await user.click(screen.getByRole('button', { name: /Online/ }));
+    await user.click(screen.getByRole('button', { name: /Buscar web/ }));
     expect(props.onToggleWebSearch).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: '1k' }));

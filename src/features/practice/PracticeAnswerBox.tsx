@@ -142,8 +142,12 @@ export const PracticeAnswerBox: React.FC<PracticeAnswerBoxProps> = ({
           <p className="kotobako-ink-prompt">
             {isListeningMode
               ? activeListeningSentence
-                ? 'Escribe la oración que escuchaste en japonés y pulsa Enter'
-                : 'Escribe la palabra que escuchaste en japonés y pulsa Enter'
+                ? isTabletMode
+                  ? 'Traza la oración que escuchaste en japonés y pulsa OK'
+                  : 'Escribe la oración que escuchaste en japonés y pulsa Enter'
+                : isTabletMode
+                  ? 'Traza la palabra que escuchaste en japonés y pulsa OK'
+                  : 'Escribe la palabra que escuchaste en japonés y pulsa Enter'
               : isSentenceMode
                 ? isTabletMode
                   ? 'Traza la oración completa en japonés y pulsa OK'
@@ -335,6 +339,8 @@ export const PracticeAnswerBox: React.FC<PracticeAnswerBoxProps> = ({
             onBlur={() => onFocusChange(false)}
             className="kotobako-hidden-input"
             aria-label="Escribe la oración completa en japonés"
+            readOnly={phase !== 'typing'}
+            style={phase !== 'typing' ? { pointerEvents: 'none' } : undefined}
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"
@@ -411,6 +417,8 @@ export const PracticeAnswerBox: React.FC<PracticeAnswerBoxProps> = ({
             onBlur={() => onFocusChange(false)}
             className="kotobako-hidden-input"
             aria-label="Escribe la palabra en japonés"
+            readOnly={phase !== 'typing'}
+            style={phase !== 'typing' ? { pointerEvents: 'none' } : undefined}
             autoComplete="new-password"
             autoCorrect="off"
             autoCapitalize="off"

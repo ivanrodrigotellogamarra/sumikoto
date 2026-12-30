@@ -690,13 +690,50 @@
   100% { transform: scale(1); }
 }
 
+.kotobako-progress-track {
+  position: relative;
+  width: 96%;
+  margin: 0 auto calc(0.32 * var(--ku));
+  height: calc(0.34 * var(--ku));
+  border-radius: 99px;
+  background: rgba(77, 49, 27, 0.16);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.kotobako-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #b83226 0%, #8b2016 100%);
+  transition: width 0.25s ease-out;
+}
+
+.kotobako-input-frame-svg {
+  pointer-events: none;
+}
+
 .kotobako-hidden-input {
   position: absolute;
   inset: 0;
+  z-index: 3;
   width: 100%;
   height: 100%;
-  opacity: 0;
+  opacity: 1;
+  color: transparent;
+  caret-color: transparent;
+  background: transparent;
+  border: 0;
+  outline: none;
+  resize: none;
+  padding: 0;
+  margin: 0;
+  font-size: 16px;
   cursor: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.kotobako-hidden-input::selection {
+  background: transparent;
+  color: transparent;
 }
 
 .kotobako-live-kana {

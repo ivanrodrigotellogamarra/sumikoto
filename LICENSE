@@ -1,0 +1,63 @@
+SUMIKOTO — Proprietary License / Licencia Propietaria
+Copyright (c) 2026 SUMIKOTO Contributors. All rights reserved.
+
+------------------------------------------------------------------------
+ENGLISH
+------------------------------------------------------------------------
+
+This software, including all source code, assets, documentation, design,
+data files, and associated media (collectively, the "Software"), is the
+exclusive property of SUMIKOTO Contributors.
+
+No permission is granted to any person or entity to use, copy, modify,
+merge, publish, distribute, sublicense, sell, or create derivative works
+of the Software, in whole or in part, for personal, educational, or
+commercial purposes, without the prior express written authorization of
+the copyright holder.
+
+Any unauthorized use, reproduction, modification, or distribution of the
+Software is strictly prohibited and may result in civil and/or criminal
+liability.
+
+Third-party open-source dependencies, libraries, and bundled fonts
+(including those listed in `public/fonts/LICENSES.txt`) remain subject
+to their respective original licenses.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES,
+OR OTHER LIABILITY ARISING FROM, OUT OF, OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------
+ESPAÑOL
+------------------------------------------------------------------------
+
+Copyright (c) 2026 SUMIKOTO Contributors. Todos los derechos
+reservados.
+
+Este software, incluyendo todo su código fuente, recursos visuales y de
+audio, documentación, diseño, archivos de datos y contenido asociado (en
+conjunto, el "Software"), es propiedad exclusiva de Ivan Rodrigo Tello
+Gamarra.
+
+No se concede permiso a ninguna persona o entidad para usar, copiar,
+modificar, fusionar, publicar, distribuir, sublicenciar, vender ni crear
+obras derivadas del Software, total o parcialmente, con fines personales,
+educativos o comerciales, sin autorización previa y por escrito del
+titular de los derechos de autor.
+
+Cualquier uso, reproducción, modificación o distribución no autorizados
+del Software queda estrictamente prohibido y puede dar lugar a
+responsabilidades civiles y/o penales.
+
+Las dependencias de código abierto, librerías y tipografías de terceros
+incluidas en el proyecto (entre ellas las indicadas en
+`public/fonts/LICENSES.txt`) conservan sus respectivas licencias
+originales.
+
+EL SOFTWARE SE PROPORCIONA "TAL CUAL", SIN GARANTÍA DE NINGÚN TIPO,
+EXPRESA O IMPLÍCITA. EN NINGÚN CASO EL TITULAR DE LOS DERECHOS SERÁ
+RESPONSABLE POR RECLAMOS, DAÑOS U OTRAS RESPONSABILIDADES DERIVADAS DEL
+USO O LA IMPOSIBILIDAD DE USO DEL SOFTWARE.

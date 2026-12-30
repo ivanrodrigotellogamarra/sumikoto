@@ -1582,7 +1582,15 @@
 .profiles-manage-btns {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+}
+
+.profiles-manage-btns .kotobako-ink-btn {
+  min-height: 30px;
+  height: auto;
+  padding: 5px 10px;
+  line-height: 1.25;
 }
 
 .kotobako-ink-btn.is-danger {

@@ -487,11 +487,17 @@ export const DeckManualBuilder: React.FC<DeckManualBuilderProps> = ({
       <footer className="manual-builder-footer">
         <div className="manual-summary-stats">
           <span>
-            <strong>{validCardsCount}</strong> válidas
+            <strong>{validCardsCount}</strong> {validCardsCount === 1 ? 'válida' : 'válidas'}
           </span>
-          <span>· {sentencesCount} oraciones</span>
-          <span>· {drawingsCount} dibujos</span>
-          <span>· {audiosCount} audios</span>
+          <span>
+            · {sentencesCount} {sentencesCount === 1 ? 'oración' : 'oraciones'}
+          </span>
+          <span>
+            · {drawingsCount} {drawingsCount === 1 ? 'dibujo' : 'dibujos'}
+          </span>
+          <span>
+            · {audiosCount} {audiosCount === 1 ? 'audio' : 'audios'}
+          </span>
           <span>· {validGrammarCount} gramática</span>
         </div>
 

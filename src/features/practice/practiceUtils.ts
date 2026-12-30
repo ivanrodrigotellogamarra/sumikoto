@@ -236,13 +236,22 @@ export function formatIntervalFeedbackHint(params: IntervalFeedbackParams): {
 
   const hasError = !isCorrect || attemptsUsed > 0;
 
-  if (isFirstEncounter && isCorrect && updated) {
+  if (isFirstEncounter && !hasError && updated) {
     const interval = updated.cardInterval ?? 4;
     const unit = interval === 1 ? 'palabra' : 'palabras';
     return {
       hint: isAdaptiveMode
         ? `Primera vez aprendida · En ${interval} ${unit} la recordarás sin ayuda`
         : 'Primera vez registrada · La próxima vez la recordarás sin ayuda',
+      shouldRequeueCard: false,
+    };
+  }
+
+  if (isFirstEncounter && hasError && updated) {
+    const interval = updated.cardInterval ?? 3;
+    const unit = interval === 1 ? 'palabra' : 'palabras';
+    return {
+      hint: `Primera vez marcada como difícil · vuelve en ${interval} ${unit}`,
       shouldRequeueCard: false,
     };
   }

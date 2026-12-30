@@ -209,8 +209,8 @@ export const STT_MODEL_FAMILIES: readonly SttModelFamilyMeta[] = [
     id: 'cohere',
     label: 'Cohere Transcribe 2',
     sidebarLabel: 'Oído: Cohere 2',
-    badge: 'JA + ES',
-    description: 'Mínimas alucinaciones en silencio; excelente en JA y ES.',
+    badge: 'ES + JP',
+    description: 'Mínimas alucinaciones en silencio; excelente en ES y JP.',
     defaultQuality: 'cohere_nano',
     tiers: [
       {
@@ -231,7 +231,7 @@ export const STT_MODEL_FAMILIES: readonly SttModelFamilyMeta[] = [
     id: 'qwen3',
     label: 'Qwen3-ASR',
     sidebarLabel: 'Oído: Qwen3-ASR',
-    badge: 'JA + ES',
+    badge: 'ES + JP',
     description: 'Sólido en japonés y audio sucio/anime.',
     defaultQuality: 'qwen3_asr',
     tiers: [
@@ -280,8 +280,8 @@ export const STT_MODEL_FAMILIES: readonly SttModelFamilyMeta[] = [
     id: 'voxtral',
     label: 'Voxtral 4B Realtime',
     sidebarLabel: 'Oído: Voxtral 4B',
-    badge: '~3 GB',
-    description: 'Streaming JA + ES en 4-bit (~3 GB RAM, pesado en 8 GB).',
+    badge: 'ES + JP',
+    description: 'Streaming ES + JP en 4-bit (~3 GB RAM, pesado en 8 GB).',
     defaultQuality: 'voxtral',
     tiers: [],
   },

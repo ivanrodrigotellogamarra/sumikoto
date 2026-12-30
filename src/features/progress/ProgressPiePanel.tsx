@@ -163,7 +163,7 @@ export const ProgressPiePanel: React.FC<ProgressPiePanelProps> = ({
           ? `Próximos repasos por tiempo listos · Meta diaria: ${dailyReviewWords}`
           : timeSrsSummary.totalInTimeSrs > 0
             ? `SRS al día (${timeSrsSummary.countdownLabel}) · ${stats.learning + stats.trouble} en bloques`
-            : `0 en Repaso SRS · ${stats.learning + stats.trouble} en bloques (meta ${dailyReviewWords})`}
+            : `0 en Repaso SRS (suben tras Nivel 5 ×3) · ${stats.learning + stats.trouble} en bloques (meta ${dailyReviewWords})`}
     </small>
   </aside>
 );

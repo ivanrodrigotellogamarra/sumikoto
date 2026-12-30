@@ -21,7 +21,7 @@ export interface ProfilesModalProps {
   options: AppOptions;
   mandatory?: boolean;
   onClose: () => void;
-  onCreateProfile: (params: { name: string; seal: HankoSealConfig }) => Promise<void>;
+  onCreateProfile: (params: { name: string; seal: HankoSealConfig }) => Promise<Profile>;
   onSelectProfile: (profileId: string) => Promise<void>;
   onUpdateProfile: (
     profileId: string,
@@ -111,11 +111,24 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
       setCreating(true);
       return;
     }
-    if (!creating && selectedProfile) {
-      setDraftName(selectedProfile.name);
-      setDraftSeal({ ...selectedProfile.seal });
+    if (!creating) {
+      if (!selectedId || !profiles.some((p) => p.id === selectedId)) {
+        const fallback = profiles.find((p) => p.id === activeProfileId) ?? profiles[0] ?? null;
+        setSelectedId(fallback?.id ?? null);
+        setConfirmDelete(false);
+        setConfirmReset(false);
+        if (fallback) {
+          setDraftName(fallback.name);
+          setDraftSeal({ ...fallback.seal });
+        }
+        return;
+      }
+      if (selectedProfile) {
+        setDraftName(selectedProfile.name);
+        setDraftSeal({ ...selectedProfile.seal });
+      }
     }
-  }, [creating, mandatory, profiles.length, selectedProfile]);
+  }, [activeProfileId, creating, mandatory, profiles, selectedId, selectedProfile]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -163,10 +176,13 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
     }
     setErrorMsg('');
     if (creating) {
-      await onCreateProfile({ name: clean, seal: draftSeal });
+      const created = await onCreateProfile({ name: clean, seal: draftSeal });
       soundEngine.playKanjiTransform();
+      setSelectedId(created.id);
+      setDraftName(created.name);
+      setDraftSeal({ ...created.seal });
       setCreating(false);
-      setStatusMsg('Perfil creado y activado.');
+      setStatusMsg(`Perfil «${created.name}» creado y activado.`);
       if (mandatory) {
         onClose();
       }

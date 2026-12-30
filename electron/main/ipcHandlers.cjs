@@ -29,6 +29,41 @@ const VALID_STT_QUALITIES = new Set([
   'deep',
 ]);
 
+function encryptSensitiveSave(key, data, safeStorage) {
+  if (key !== 'ai_config' || !data || typeof data !== 'object') return data;
+  const copy = { ...data };
+  if (typeof copy.apiKey === 'string' && copy.apiKey.trim()) {
+    try {
+      if (safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable()) {
+        copy.apiKeyEncrypted = safeStorage.encryptString(copy.apiKey).toString('base64');
+        copy.apiKey = '';
+      }
+    } catch (err) {
+      console.warn('safeStorage encrypt fallback:', err?.message || err);
+    }
+  } else {
+    delete copy.apiKeyEncrypted;
+  }
+  return copy;
+}
+
+function decryptSensitiveSave(key, data, safeStorage) {
+  if (key !== 'ai_config' || !data || typeof data !== 'object') return data;
+  const copy = { ...data };
+  if (typeof copy.apiKeyEncrypted === 'string' && copy.apiKeyEncrypted) {
+    try {
+      if (safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable()) {
+        const buf = Buffer.from(copy.apiKeyEncrypted, 'base64');
+        copy.apiKey = safeStorage.decryptString(buf);
+      }
+    } catch (err) {
+      console.warn('safeStorage decrypt fallback:', err?.message || err);
+    }
+    delete copy.apiKeyEncrypted;
+  }
+  return copy;
+}
+
 function registerIpcHandlers({
   ipcMain,
   app,
@@ -36,6 +71,7 @@ function registerIpcHandlers({
   desktopCapturer,
   shell,
   systemPreferences,
+  safeStorage,
   getSavesDir,
   windowManager,
   subtitleOverlay,
@@ -50,7 +86,7 @@ function registerIpcHandlers({
       const filePath = path.join(getSavesDir(), sanitizeSaveKey(key));
       if (!fs.existsSync(filePath)) return null;
       const raw = fs.readFileSync(filePath, 'utf8');
-      return JSON.parse(raw);
+      return decryptSensitiveSave(key, JSON.parse(raw), safeStorage);
     } catch (err) {
       console.error('storage:read error:', err);
       return null;
@@ -62,7 +98,8 @@ function registerIpcHandlers({
       const savesDir = getSavesDir();
       const filePath = path.join(savesDir, sanitizeSaveKey(key));
       const tmpPath = `${filePath}.tmp`;
-      fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+      const payload = encryptSensitiveSave(key, data, safeStorage);
+      fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf8');
       fs.renameSync(tmpPath, filePath);
       return true;
     } catch (err) {
@@ -559,4 +596,6 @@ function registerIpcHandlers({
 
 module.exports = {
   registerIpcHandlers,
+  encryptSensitiveSave,
+  decryptSensitiveSave,
 };

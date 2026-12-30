@@ -211,3 +211,60 @@ describe('electron/main/sttWorker.cjs', () => {
     expect(sttWorker.normalizeSttChannel('unknown')).toBe('mic');
   });
 });
+
+describe('electron/main/ipcHandlers.cjs safeStorage helpers', () => {
+  const ipcHandlers = require(path.join(mainDir, 'ipcHandlers.cjs')) as {
+    encryptSensitiveSave: (
+      key: string,
+      data: Record<string, unknown>,
+      safeStorage: {
+        isEncryptionAvailable: () => boolean;
+        encryptString: (s: string) => Buffer;
+        decryptString: (b: Buffer) => string;
+      },
+    ) => Record<string, unknown>;
+    decryptSensitiveSave: (
+      key: string,
+      data: Record<string, unknown>,
+      safeStorage: {
+        isEncryptionAvailable: () => boolean;
+        encryptString: (s: string) => Buffer;
+        decryptString: (b: Buffer) => string;
+      },
+    ) => Record<string, unknown>;
+  };
+
+  it('encrypts ai_config.apiKey at rest and keeps legacy plaintext readable', () => {
+    const mockSafeStorage = {
+      isEncryptionAvailable: () => true,
+      encryptString: (s: string) => Buffer.from(`enc:${s}`, 'utf8'),
+      decryptString: (b: Buffer) => b.toString('utf8').replace(/^enc:/, ''),
+    };
+
+    const written = ipcHandlers.encryptSensitiveSave(
+      'ai_config',
+      { provider: 'gemini', apiKey: 'AIza-secret' },
+      mockSafeStorage,
+    );
+    expect(written.apiKey).toBe('');
+    expect(typeof written.apiKeyEncrypted).toBe('string');
+
+    const readBack = ipcHandlers.decryptSensitiveSave('ai_config', written, mockSafeStorage);
+    expect(readBack.apiKey).toBe('AIza-secret');
+    expect(readBack.apiKeyEncrypted).toBeUndefined();
+
+    const legacy = ipcHandlers.decryptSensitiveSave(
+      'ai_config',
+      { provider: 'gemini', apiKey: 'legacy-plain-key' },
+      mockSafeStorage,
+    );
+    expect(legacy.apiKey).toBe('legacy-plain-key');
+
+    const untouched = ipcHandlers.encryptSensitiveSave(
+      'profiles',
+      { apiKey: 'not-ai-config' },
+      mockSafeStorage,
+    );
+    expect(untouched.apiKey).toBe('not-ai-config');
+  });
+});

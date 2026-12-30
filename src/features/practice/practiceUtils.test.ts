@@ -183,6 +183,26 @@ describe('formatIntervalFeedbackHint', () => {
       shouldRequeueCard: false,
     });
 
+    expect(
+      formatIntervalFeedbackHint({
+        isFirstEncounter: true,
+        isTimeSrsSession: false,
+        isAdaptiveMode: true,
+        isSentenceMode: false,
+        isCorrect: false,
+        attemptsUsed: 2,
+        wasMastered: false,
+        wasInTimeSrs: false,
+        hasSentence: true,
+        updated: { status: 'trouble', cardInterval: 3 } as never,
+        nextSrs: {},
+        blockCtx: baseBlockCtx,
+      }),
+    ).toEqual({
+      hint: 'Primera vez marcada como difícil · vuelve en 3 palabras',
+      shouldRequeueCard: false,
+    });
+
     const nowMs = Date.parse('2026-01-01T12:00:00.000Z');
     const srsFail = formatIntervalFeedbackHint({
       isFirstEncounter: false,

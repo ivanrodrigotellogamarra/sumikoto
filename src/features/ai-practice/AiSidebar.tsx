@@ -301,7 +301,7 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
               >
                 <span className="ai-side-btn-label">
                   <IconWifi online={aiConfig.webSearchEnabled} />
-                  <span>{aiConfig.webSearchEnabled ? 'Online' : 'Offline'}</span>
+                  <span>Buscar web</span>
                 </span>
                 <span
                   className={`ai-mini-switch ${aiConfig.webSearchEnabled ? 'is-on' : ''}`}
@@ -364,7 +364,9 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
           <details className="ai-side-advanced-details">
             <summary className="ai-side-advanced-summary">
               <span>Ajustes y uso</span>
-              <small className="ai-side-summary-meta">{activeSttFamily.label}</small>
+              <small className="ai-side-summary-meta">
+                {activeSttFamily.sidebarLabel.replace(/^Oído:\s*/i, '')}
+              </small>
             </summary>
             <div className="ai-side-advanced-body">
               <SumiSelect
