@@ -225,6 +225,11 @@ describe('AiDataRepository', () => {
     expect(cfg.speechRate).toBe(1.5);
     expect(cfg.targetResponseWords).toBe(0);
 
+    data.set('ai_config', { sttQuality: 'kotoba' });
+    expect((await repo.loadAiConfig()).sttQuality).toBe('kotoba');
+    data.set('ai_config', { sttQuality: 'turbo' });
+    expect((await repo.loadAiConfig()).sttQuality).toBe('turbo');
+
     const sessions = Array.from({ length: 30 }, (_, i) => ({
       id: `s-${i}`,
       title: `S${i}`,

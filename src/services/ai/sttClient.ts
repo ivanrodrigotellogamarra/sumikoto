@@ -221,7 +221,7 @@ export async function configureLocalStt(payload: {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(180000),
+        signal: AbortSignal.timeout(300000),
       });
       if (!resp.ok) return null;
       return (await resp.json()) as {

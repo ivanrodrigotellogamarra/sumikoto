@@ -643,8 +643,86 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
     def test_stream_session_presets_and_lifecycle(self):
         self.assertEqual(
             stt_worker.QUALITY_TO_MODEL,
-            {"fast": "base", "medium": "small", "deep": "medium"},
+            {
+                "fast": "base",
+                "medium": "small",
+                "turbo": "deepdml/faster-whisper-large-v3-turbo-ct2",
+                "kotoba": "kotoba-tech/kotoba-whisper-v2.0-faster",
+                "deep": "medium",
+            },
         )
+        self.assertIn("kotoba", stt_worker.MLX_QUALITY_TO_MODEL)
+        self.assertIn("turbo", stt_worker.MLX_QUALITY_TO_MODEL)
+        self.assertIn("kotoba", stt_worker.JAPANESE_ONLY_QUALITIES)
+
+        # LocalAgreementBuffer: 2 matching passes lock prefix, unstable tail doesn't erase it
+        la = stt_worker.LocalAgreementBuffer()
+        c1, d1 = la.update("おはようございます。")
+        self.assertEqual(c1, "")
+        self.assertEqual(d1, "おはようございます。")
+        c2, d2 = la.update("おはよう今日は")
+        self.assertEqual(c2, "おはよう")
+        self.assertEqual(d2, "おはよう今日は")
+        c3, d3 = la.update("別のテキスト")
+        self.assertEqual(c3, "おはよう")
+        self.assertEqual(d3, "おはよう")
+        la.reset()
+        self.assertEqual(la.committed, "")
+        la.update("わかりました。")
+        la.update("わかりました。")
+        self.assertTrue(la.has_confirmed_sentence())
+
+        # Kotoba (japanese_only=True) + bilingual helper routing
+        class TaggedFakeWhisper(FakeWhisperModel):
+            def __init__(self, *args, japanese_only=False, engine_name="faster-whisper", **kwargs):
+                super().__init__(*args, **kwargs)
+                self.japanese_only = japanese_only
+                self.engine_name = engine_name
+                self.transcribe_calls = 0
+
+            def transcribe(self, audio, **kwargs):
+                self.transcribe_calls += 1
+                return super().transcribe(audio, **kwargs)
+
+        kotoba_wm = TaggedFakeWhisper(
+            segments=[FakeSegment("日本語のテスト")],
+            japanese_only=True,
+            engine_name="mlx-whisper",
+        )
+        helper_wm = TaggedFakeWhisper(
+            segments=[FakeSegment("Hola en español")],
+            detect_result=("es", 0.95, [("es", 0.95), ("ja", 0.02)]),
+            engine_name="faster-whisper",
+        )
+        audio_sample = make_sine(440.0, 0.6, amp=0.1)
+        res_sub = stt_worker.transcribe_es_ja(
+            kotoba_wm, FakeFwVad(), audio_sample, force_lang="ja", es_helper_wm=helper_wm
+        )
+        self.assertEqual(res_sub["text"], "日本語のテスト")
+        self.assertEqual(res_sub["engine"], "mlx-whisper")
+        self.assertEqual(kotoba_wm.transcribe_calls, 1)
+        self.assertEqual(helper_wm.transcribe_calls, 0)
+
+        res_es = stt_worker.transcribe_es_ja(
+            kotoba_wm, FakeFwVad(), audio_sample, hint_lang="mixed", es_helper_wm=helper_wm
+        )
+        self.assertEqual(res_es["text"], "Hola en español")
+        self.assertEqual(res_es["language"], "es")
+        self.assertEqual(helper_wm.transcribe_calls, 1)
+
+        helper_ja = TaggedFakeWhisper(
+            segments=[FakeSegment("skip")],
+            detect_result=("ja", 0.96, [("ja", 0.96), ("es", 0.02)]),
+            engine_name="faster-whisper",
+        )
+        res_ja_mic = stt_worker.transcribe_es_ja(
+            kotoba_wm, FakeFwVad(), audio_sample, hint_lang="mixed", es_helper_wm=helper_ja
+        )
+        self.assertEqual(res_ja_mic["text"], "日本語のテスト")
+        self.assertEqual(res_ja_mic["language"], "ja")
+        self.assertEqual(kotoba_wm.transcribe_calls, 2)
+        self.assertEqual(helper_ja.transcribe_calls, 0)
+
         no_pre = stt_worker.prepare_clean_speech_audio(
             make_sine(1000.0, 0.5, amp=0.12), SR, apply_preemphasis=False
         )

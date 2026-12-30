@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
-SUMIKOTO — Worker local persistente de voz con Silero VAD ONNX + faster-whisper.
-- Soporta 3 niveles de precisión en caliente (cmd: "set_config"):
-    fast   -> base   (74M)
-    medium -> small  (244M, recomendado para japonés)
-    deep   -> medium (769M)
+SUMIKOTO — Worker local persistente de voz con Silero VAD ONNX + MLX Whisper / faster-whisper.
+- Soporta 5 modelos seleccionables en caliente (cmd: "set_config") enfocados en ES + JP:
+    fast   -> base (ES/JP ligero)
+    medium -> small (ES/JP equilibrado)
+    turbo  -> large-v3-turbo (ES/JP · MLX GPU q4 en Apple Silicon)
+    kotoba -> kotoba-whisper-v2.0 (especialista JP + auxiliar ES/JP)
+    deep   -> medium / large-v3-turbo fp16 (ES/JP profunda)
 - Recibe las palabras prioritarias del mazo activo para guiar a Whisper (initial_prompt).
 - Ignora ruido de fondo, música, golpes e idiomas distintos de español o japonés.
-- Aprovecha los hilos de CPU (hasta 8) y evita la doble resta espectral que suaviza consonantes.
+- Confirmación de prefijo estable LocalAgreement-2 para subtítulos en vivo.
 """
 
 import base64
@@ -41,8 +43,210 @@ else:
 QUALITY_TO_MODEL = {
     "fast": "base",
     "medium": "small",
+    "turbo": "deepdml/faster-whisper-large-v3-turbo-ct2",
+    "kotoba": "kotoba-tech/kotoba-whisper-v2.0-faster",
     "deep": "medium",
 }
+
+MLX_QUALITY_TO_MODEL = {
+    "fast": "mlx-community/whisper-base-mlx",
+    "medium": "mlx-community/whisper-small-mlx",
+    "turbo": "mlx-community/whisper-large-v3-turbo-q4",
+    "kotoba": "kaiinui/kotoba-whisper-v2.0-mlx",
+    "deep": "mlx-community/whisper-large-v3-turbo",
+}
+
+JAPANESE_ONLY_QUALITIES = {"kotoba"}
+_MLX_AVAILABLE_CACHE = None
+
+
+def has_mlx_whisper() -> bool:
+    """Devuelve True solo en Apple Silicon (macOS arm64) cuando mlx-whisper está instalado."""
+    global _MLX_AVAILABLE_CACHE
+    if _MLX_AVAILABLE_CACHE is not None:
+        return _MLX_AVAILABLE_CACHE
+    if sys.platform != "darwin" or platform.machine().lower() not in ("arm64", "aarch64"):
+        _MLX_AVAILABLE_CACHE = False
+        return False
+    try:
+        import mlx_whisper  # noqa: F401
+
+        _MLX_AVAILABLE_CACHE = True
+    except Exception:
+        _MLX_AVAILABLE_CACHE = False
+    return _MLX_AVAILABLE_CACHE
+
+
+class SimpleSegment:
+    """Segmento ligero compatible con la interfaz de faster-whisper."""
+
+    def __init__(self, text: str, avg_logprob: float = 0.0, no_speech_prob: float = 0.0):
+        self.text = text
+        self.avg_logprob = float(avg_logprob)
+        self.no_speech_prob = float(no_speech_prob)
+
+
+class MlxWhisperAdapter:
+    """Adaptador para correr modelos Whisper en la GPU de Apple Silicon vía mlx-whisper."""
+
+    def __init__(self, repo_id: str, japanese_only: bool = False, allow_download: bool = True):
+        import mlx.core as mx
+        import mlx_whisper
+        from mlx_whisper.load_models import load_model
+        from mlx_whisper.tokenizer import get_tokenizer
+
+        self.repo_id = repo_id
+        self.japanese_only = bool(japanese_only)
+        self.engine_name = "mlx-whisper"
+        self._mx = mx
+        self._mlx_whisper = mlx_whisper
+
+        if not allow_download:
+            from huggingface_hub import snapshot_download
+
+            local_path = snapshot_download(repo_id=repo_id, local_files_only=True)
+        else:
+            local_path = repo_id
+
+        self.local_path = local_path
+        self.model = load_model(local_path, dtype=mx.float16)
+        self._tokenizer = get_tokenizer(
+            multilingual=self.model.is_multilingual,
+            num_languages=self.model.num_languages,
+            task="transcribe",
+        )
+        # Pre-poblar caché interna de ModelHolder para evitar recargas en transcribe()
+        holder = mlx_whisper.transcribe.__globals__.get("ModelHolder")
+        if holder is not None:
+            holder.model = self.model
+            holder.model_path = local_path
+
+    def detect_language(self, audio_f32: np.ndarray):
+        if self.japanese_only:
+            return "ja", 1.0, [("ja", 1.0)]
+        from mlx_whisper.audio import log_mel_spectrogram, pad_or_trim
+        from mlx_whisper.decoding import detect_language as mlx_detect_lang
+
+        audio_arr = self._mx.array(np.asarray(audio_f32, dtype=np.float32))
+        mel = log_mel_spectrogram(pad_or_trim(audio_arr), n_mels=self.model.dims.n_mels)
+        _tok, probs_list = mlx_detect_lang(self.model, mel, tokenizer=self._tokenizer)
+        prob_dict = (
+            probs_list
+            if isinstance(probs_list, dict)
+            else (probs_list[0] if probs_list else {})
+        )
+        if not prob_dict:
+            return "es", 0.5, [("es", 0.5)]
+        sorted_probs = sorted(
+            ((str(k), float(v)) for k, v in prob_dict.items()),
+            key=lambda kv: kv[1],
+            reverse=True,
+        )
+        top_lang, top_prob = sorted_probs[0]
+        return top_lang, top_prob, sorted_probs
+
+    def transcribe(
+        self,
+        audio_f32: np.ndarray,
+        language=None,
+        initial_prompt=None,
+        beam_size=None,
+        best_of=None,
+        temperature=0.0,
+        repetition_penalty=None,
+        no_repeat_ngram_size=None,
+        without_timestamps=True,
+        vad_filter=False,
+        no_speech_threshold=0.6,
+        log_prob_threshold=-1.0,
+        compression_ratio_threshold=2.4,
+        condition_on_previous_text=False,
+    ):
+        audio_arr = np.asarray(audio_f32, dtype=np.float32)
+        kwargs = {
+            "path_or_hf_repo": self.local_path,
+            "verbose": False,
+            "temperature": temperature,
+            "compression_ratio_threshold": compression_ratio_threshold,
+            "logprob_threshold": log_prob_threshold,
+            "no_speech_threshold": no_speech_threshold,
+            "condition_on_previous_text": condition_on_previous_text,
+            "fp16": True,
+        }
+        if language:
+            kwargs["language"] = language
+        if initial_prompt:
+            kwargs["initial_prompt"] = initial_prompt
+        if without_timestamps:
+            kwargs["without_timestamps"] = True
+
+        result = self._mlx_whisper.transcribe(audio_arr, **kwargs)
+        raw_segs = result.get("segments") or []
+        segs = []
+        for s in raw_segs:
+            txt = str(s.get("text", "") or "")
+            if not txt:
+                continue
+            segs.append(
+                SimpleSegment(
+                    text=txt,
+                    avg_logprob=float(s.get("avg_logprob", 0.0) or 0.0),
+                    no_speech_prob=float(s.get("no_speech_prob", 0.0) or 0.0),
+                )
+            )
+        if not segs and result.get("text"):
+            segs.append(SimpleSegment(str(result.get("text", "") or ""), 0.0, 0.0))
+        return iter(segs), {"language": language, "engine": self.engine_name}
+
+
+def _longest_common_prefix(a: str, b: str) -> str:
+    n = min(len(a), len(b))
+    i = 0
+    while i < n and a[i] == b[i]:
+        i += 1
+    return a[:i]
+
+
+class LocalAgreementBuffer:
+    """Confirmación incremental por prefijo estable en 2 pasadas (LocalAgreement-2)."""
+
+    def __init__(self):
+        self.prev_hypothesis = ""
+        self.committed = ""
+
+    def reset(self):
+        self.prev_hypothesis = ""
+        self.committed = ""
+
+    def update(self, hypothesis: str):
+        hyp = str(hypothesis or "").strip()
+        if not hyp:
+            return self.committed, self.committed
+
+        if not self.prev_hypothesis:
+            self.prev_hypothesis = hyp
+            if self.committed and not hyp.startswith(self.committed):
+                return self.committed, self.committed + hyp
+            return self.committed, hyp
+
+        lcp = _longest_common_prefix(self.prev_hypothesis, hyp).rstrip("、,，・ ")
+        if len(lcp) >= len(self.committed) + 2 and (
+            not self.committed or lcp.startswith(self.committed)
+        ):
+            self.committed = lcp
+
+        self.prev_hypothesis = hyp
+        if self.committed and not hyp.startswith(self.committed):
+            return self.committed, self.committed
+        return self.committed, hyp
+
+    def has_confirmed_sentence(self) -> bool:
+        c = self.committed.rstrip()
+        if len(c) >= 4 and c.endswith(("。", "！", "？", "!", "?")):
+            return True
+        if len(c) >= 20:
+            return True
+        return False
 
 
 def emit(obj):
@@ -567,6 +771,7 @@ def transcribe_es_ja(
     screen_context_words=None,
     screen_recent_lines=None,
     max_agc_gain: float = 8.0,
+    es_helper_wm=None,
 ):
     t0 = time.perf_counter()
     if audio_f32.size == 0:
@@ -652,7 +857,12 @@ def transcribe_es_ja(
         p_es = 0.0
         top_prob_f = 1.0
     else:
-        top_lang, top_prob, all_probs = wm.detect_language(speech_audio)
+        detect_wm = (
+            es_helper_wm
+            if (getattr(wm, "japanese_only", False) and es_helper_wm is not None)
+            else wm
+        )
+        top_lang, top_prob, all_probs = detect_wm.detect_language(speech_audio)
         prob_map = dict(all_probs) if all_probs else {}
         p_es = float(prob_map.get("es", 0.0))
         p_ja = float(prob_map.get("ja", 0.0))
@@ -708,9 +918,10 @@ def transcribe_es_ja(
         else []
     )
     if force_lang == "ja":
+        # Kotoba-Whisper v2.0 (destilado sin prompt conditioning) omite el primer tramo si recibe initial_prompt.
         initial_prompt = (
             None
-            if likely_music
+            if (likely_music or getattr(wm, "japanese_only", False))
             else build_subtitle_prompt(
                 deck_words_ja,
                 screen_context_words,
@@ -720,7 +931,18 @@ def transcribe_es_ja(
     else:
         initial_prompt = build_initial_prompt(chosen, deck_words_ja)
 
-    segments_iter, _info = wm.transcribe(
+    active_wm = (
+        es_helper_wm
+        if (
+            chosen == "es"
+            and getattr(wm, "japanese_only", False)
+            and es_helper_wm is not None
+        )
+        else wm
+    )
+    active_engine = str(getattr(active_wm, "engine_name", "faster-whisper"))
+
+    segments_iter, _info = active_wm.transcribe(
         speech_audio,
         language=chosen,
         initial_prompt=initial_prompt,
@@ -798,7 +1020,7 @@ def transcribe_es_ja(
         "language": chosen,
         "prob": round(max(p_es, p_ja, top_prob_f), 3),
         "ignored": False,
-        "engine": "faster-whisper",
+        "engine": active_engine,
         "ms": elapsed_ms,
     }
 
@@ -1083,6 +1305,7 @@ class StreamSession:
         self.word_confirmed = False
         self.confirmed_preview = ""
         self.confirmed_lang = ""
+        self.agreement = LocalAgreementBuffer()
         if subtitle_mode:
             self.preroll = deque(maxlen=2)  # ~512 ms para arranque ágil
             self.vad_onset = 0.48
@@ -1118,6 +1341,7 @@ class StreamSession:
         self.word_confirmed = False
         self.confirmed_preview = ""
         self.confirmed_lang = ""
+        self.agreement.reset()
 
     def push_chunk(
         self,
@@ -1131,6 +1355,7 @@ class StreamSession:
         screen_context_words=None,
         screen_recent_lines=None,
         sys_ref_buf=None,
+        es_helper_wm=None,
     ):
         force_lang = "ja" if (self.subtitle_mode or self.practice_mode) else ""
         use_echo_cancel = (not self.subtitle_mode) and (not self.practice_mode)
@@ -1222,6 +1447,7 @@ class StreamSession:
         is_end = finalize or self.silence_ms >= self.end_silence_ms or self.total_samples >= self.max_samples
 
         if is_end:
+            committed_before_end = self.agreement.committed if self.subtitle_mode else ""
             full_audio = np.concatenate(self.speech_chunks).astype(np.float32)
             self.reset()
             if use_echo_cancel and (sys_ref_buf is not None):
@@ -1251,12 +1477,22 @@ class StreamSession:
                 screen_context_words=[] if self.practice_mode else screen_context_words,
                 screen_recent_lines=eff_recent_lines,
                 max_agc_gain=max_agc_gain,
+                es_helper_wm=es_helper_wm,
             )
-            if not res.get("ignored") and res.get("text"):
+            final_text = str(res.get("text") or "").strip()
+            if (
+                self.subtitle_mode
+                and committed_before_end
+                and len(committed_before_end) > len(final_text)
+            ):
+                final_text = committed_before_end
+            if (not res.get("ignored") and final_text) or (
+                self.subtitle_mode and committed_before_end
+            ):
                 if (
                     use_echo_cancel
                     and (sys_ref_buf is not None)
-                    and matches_recent_sub_text(res["text"], sys_ref_buf)
+                    and matches_recent_sub_text(final_text, sys_ref_buf)
                 ):
                     return {
                         "ok": True,
@@ -1271,10 +1507,10 @@ class StreamSession:
                     "ok": True,
                     "state": "final",
                     "word_detected": True,
-                    "text": res["text"],
-                    "language": res.get("language", ""),
+                    "text": final_text,
+                    "language": res.get("language", "ja"),
                     "prob": res.get("prob", 0.0),
-                    "engine": "faster-whisper",
+                    "engine": res.get("engine", getattr(wm, "engine_name", "faster-whisper")),
                     "ms": res.get("ms", 0),
                 }
             return {
@@ -1332,6 +1568,7 @@ class StreamSession:
                 screen_context_words=[] if self.practice_mode else screen_context_words,
                 screen_recent_lines=eff_recent_lines,
                 max_agc_gain=max_agc_gain,
+                es_helper_wm=es_helper_wm,
             )
             if not peek.get("ignored") and peek.get("text"):
                 if (
@@ -1350,8 +1587,31 @@ class StreamSession:
                         "reason": "video_subtitle_echo",
                         "vad_prob": round(vad_prob, 3),
                     }
+                if self.subtitle_mode:
+                    committed_txt, display_txt = self.agreement.update(peek["text"])
+                    if (
+                        self.total_samples >= SAMPLE_RATE * 2.5
+                        and self.agreement.has_confirmed_sentence()
+                    ):
+                        final_committed = committed_txt
+                        final_lang = peek.get("language", "ja")
+                        final_engine = peek.get("engine", getattr(wm, "engine_name", "faster-whisper"))
+                        self.reset()
+                        return {
+                            "ok": True,
+                            "state": "final",
+                            "word_detected": True,
+                            "text": final_committed,
+                            "language": final_lang,
+                            "prob": peek.get("prob", 1.0),
+                            "engine": final_engine,
+                            "ms": peek.get("ms", 0),
+                        }
+                    preview_txt = display_txt
+                else:
+                    preview_txt = peek["text"]
                 self.word_confirmed = True
-                self.confirmed_preview = peek["text"]
+                self.confirmed_preview = preview_txt
                 self.confirmed_lang = peek.get("language", "")
                 return {
                     "ok": True,
@@ -1389,56 +1649,118 @@ def resolve_bundled_model_dir(model_name: str):
     return None
 
 
-def load_whisper_model(model_name: str, allow_download: bool = True):
+def load_whisper_model(
+    model_name: str,
+    allow_download: bool = True,
+    quality=None,
+    prefer_mlx: bool = True,
+):
+    is_ja_only = quality in JAPANESE_ONLY_QUALITIES
+
+    if prefer_mlx and has_mlx_whisper() and quality in MLX_QUALITY_TO_MODEL:
+        mlx_repo = MLX_QUALITY_TO_MODEL[quality]
+        try:
+            return MlxWhisperAdapter(
+                mlx_repo,
+                japanese_only=is_ja_only,
+                allow_download=allow_download,
+            )
+        except Exception:
+            if not allow_download:
+                pass
+
     from faster_whisper import WhisperModel
 
     bundled = resolve_bundled_model_dir(model_name)
     if bundled:
-        return WhisperModel(
+        wm = WhisperModel(
             bundled,
             device="cpu",
             compute_type="int8",
             cpu_threads=CPU_THREADS,
             local_files_only=True,
         )
+        wm.japanese_only = is_ja_only
+        wm.engine_name = "faster-whisper"
+        return wm
 
     try:
-        return WhisperModel(
+        wm = WhisperModel(
             model_name,
             device="cpu",
             compute_type="int8",
             cpu_threads=CPU_THREADS,
             local_files_only=True,
         )
+        wm.japanese_only = is_ja_only
+        wm.engine_name = "faster-whisper"
+        return wm
     except Exception:
         if not allow_download:
             raise
-        return WhisperModel(
+        wm = WhisperModel(
             model_name,
             device="cpu",
             compute_type="int8",
             cpu_threads=CPU_THREADS,
             local_files_only=False,
         )
+        wm.japanese_only = is_ja_only
+        wm.engine_name = "faster-whisper"
+        return wm
 
 
 def boot_models():
     from faster_whisper import vad as fw_vad
 
     vad_model = fw_vad.get_vad_model()
-    # Arranca con "small" (Medio) si está en caché (alta precisión en japonés y español),
-    # luego "base" (Rápido) o "medium" (Profundo).
-    for quality, model_name in (("medium", "small"), ("fast", "base"), ("deep", "medium")):
+    # Prioriza modelos ya cacheados: kotoba/turbo si están en disco, luego small/base/medium.
+    boot_order = [
+        ("kotoba", QUALITY_TO_MODEL["kotoba"]),
+        ("turbo", QUALITY_TO_MODEL["turbo"]),
+        ("medium", QUALITY_TO_MODEL["medium"]),
+        ("fast", QUALITY_TO_MODEL["fast"]),
+        ("deep", QUALITY_TO_MODEL["deep"]),
+    ]
+    for quality, model_name in boot_order:
         try:
-            wm = load_whisper_model(model_name, allow_download=False)
+            wm = load_whisper_model(
+                model_name,
+                allow_download=False,
+                quality=quality,
+                prefer_mlx=True,
+            )
             return wm, fw_vad, vad_model, quality, model_name
         except Exception:
             continue
-    wm = load_whisper_model("small", allow_download=True)
+    wm = load_whisper_model("small", allow_download=True, quality="medium", prefer_mlx=True)
     return wm, fw_vad, vad_model, "medium", "small"
 
 
-def handle_direct_request(wm, fw_vad, req, default_hint: str, default_deck_words):
+def _apply_session_intervals(sessions, quality: str, engine_name: str):
+    if engine_name == "mlx-whisper":
+        sessions["mic"].peek_interval = 10000
+        sessions["screen_sub"].first_peek_samples = 8000
+        sessions["screen_sub"].peek_interval = 11200 if quality == "deep" else 8000
+        sessions["practice"].peek_interval = 7000
+        return
+    sessions["mic"].peek_interval = 12000 if quality in ("medium", "deep", "turbo") else 8500
+    if quality == "fast":
+        sessions["screen_sub"].first_peek_samples = 8000
+        sessions["screen_sub"].peek_interval = 8000
+    elif quality == "deep":
+        sessions["screen_sub"].first_peek_samples = 16000
+        sessions["screen_sub"].peek_interval = 28000
+    elif quality == "kotoba":
+        sessions["screen_sub"].first_peek_samples = 10000
+        sessions["screen_sub"].peek_interval = 12000
+    else:
+        sessions["screen_sub"].first_peek_samples = 11200
+        sessions["screen_sub"].peek_interval = 14400
+    sessions["practice"].peek_interval = 9000 if quality in ("medium", "deep", "turbo") else 7000
+
+
+def handle_direct_request(wm, fw_vad, req, default_hint: str, default_deck_words, es_helper_wm=None):
     req_id = req.get("id", "")
     audio_b64 = req.get("audio_b64", "")
     mime_type = str(req.get("mime_type", "audio/wav") or "audio/wav")
@@ -1484,6 +1806,7 @@ def handle_direct_request(wm, fw_vad, req, default_hint: str, default_deck_words
             hint_lang=hint_lang,
             deck_words_ja=deck_words,
             is_peek=False,
+            es_helper_wm=es_helper_wm,
         )
         res["id"] = req_id
         return res
@@ -1510,9 +1833,37 @@ def main():
         emit({"type": "boot_error", "error": str(exc)})
         sys.exit(1)
 
+    es_helper_wm = None
+
+    def ensure_es_helper():
+        nonlocal es_helper_wm
+        if es_helper_wm is not None:
+            return es_helper_wm
+        # Carga un modelo ligero bilingüe ES/JA solo cuando el usuario habla en micrófono con kotoba
+        try:
+            es_helper_wm = load_whisper_model(
+                QUALITY_TO_MODEL["fast"],
+                allow_download=False,
+                quality="fast",
+                prefer_mlx=False,
+            )
+        except Exception:
+            try:
+                es_helper_wm = load_whisper_model(
+                    QUALITY_TO_MODEL["fast"],
+                    allow_download=True,
+                    quality="fast",
+                    prefer_mlx=False,
+                )
+            except Exception:
+                es_helper_wm = None
+        return es_helper_wm
+
+    active_engine = str(getattr(wm, "engine_name", "faster-whisper"))
     config = {
         "quality": active_quality,
         "model": active_model,
+        "engine": active_engine,
         "hint_lang": "mixed",
         "deck_words_ja": [],
         "screen_context_words": [],
@@ -1524,23 +1875,14 @@ def main():
         "practice": StreamSession(subtitle_mode=False, practice_mode=True),
     }
     sys_ref_buf = SystemAudioRefBuffer()
-    sessions["mic"].peek_interval = 12000 if active_quality in ("medium", "deep") else 8500
-    if active_quality == "fast":
-        sessions["screen_sub"].first_peek_samples = 8000
-        sessions["screen_sub"].peek_interval = 8000
-    elif active_quality == "deep":
-        sessions["screen_sub"].first_peek_samples = 16000
-        sessions["screen_sub"].peek_interval = 28000
-    else:
-        sessions["screen_sub"].first_peek_samples = 11200
-        sessions["screen_sub"].peek_interval = 14400
-    sessions["practice"].peek_interval = 9000 if active_quality in ("medium", "deep") else 7000
+    _apply_session_intervals(sessions, active_quality, active_engine)
 
     emit({
         "type": "ready",
-        "engine": "faster-whisper",
+        "engine": active_engine,
         "quality": active_quality,
         "model": active_model,
+        "mlx_available": has_mlx_whisper(),
         "vad": "silero",
         "cpu_threads": CPU_THREADS,
     })
@@ -1574,30 +1916,32 @@ def main():
             if req_quality in QUALITY_TO_MODEL and req_quality != config["quality"]:
                 target_model = QUALITY_TO_MODEL[req_quality]
                 try:
-                    new_wm = load_whisper_model(target_model, allow_download=True)
+                    new_wm = load_whisper_model(
+                        target_model,
+                        allow_download=True,
+                        quality=req_quality,
+                        prefer_mlx=True,
+                    )
                     old_wm = wm
                     wm = new_wm
                     del old_wm
                     gc.collect()
                     config["quality"] = req_quality
-                    config["model"] = target_model
-                    sessions["mic"].peek_interval = 12000 if req_quality in ("medium", "deep") else 8500
-                    if req_quality == "fast":
-                        sessions["screen_sub"].first_peek_samples = 8000
-                        sessions["screen_sub"].peek_interval = 8000
-                    elif req_quality == "deep":
-                        sessions["screen_sub"].first_peek_samples = 16000
-                        sessions["screen_sub"].peek_interval = 28000
-                    else:
-                        sessions["screen_sub"].first_peek_samples = 11200
-                        sessions["screen_sub"].peek_interval = 14400
-                    sessions["practice"].peek_interval = 9000 if req_quality in ("medium", "deep") else 7000
+                    config["model"] = (
+                        MLX_QUALITY_TO_MODEL[req_quality]
+                        if getattr(wm, "engine_name", "") == "mlx-whisper"
+                        and req_quality in MLX_QUALITY_TO_MODEL
+                        else target_model
+                    )
+                    config["engine"] = str(getattr(wm, "engine_name", "faster-whisper"))
+                    _apply_session_intervals(sessions, req_quality, config["engine"])
                 except Exception as exc:
                     emit({
                         "id": req_id,
                         "ok": False,
                         "quality": config["quality"],
                         "model": config["model"],
+                        "engine": config["engine"],
                         "error": str(exc),
                     })
                     continue
@@ -1606,6 +1950,7 @@ def main():
                 "ok": True,
                 "quality": config["quality"],
                 "model": config["model"],
+                "engine": config["engine"],
                 "deck_words_count": len(config["deck_words_ja"]),
                 "ms": int((time.perf_counter() - t0) * 1000),
             })
@@ -1673,6 +2018,11 @@ def main():
                 if not isinstance(deck_words, list):
                     deck_words = [] if channel == "practice" else config["deck_words_ja"]
                 active_session = sessions.get(channel, sessions["mic"])
+                helper_for_call = (
+                    ensure_es_helper()
+                    if (channel == "mic" and getattr(wm, "japanese_only", False))
+                    else None
+                )
                 res = active_session.push_chunk(
                     chunk_f32,
                     vad_model,
@@ -1684,6 +2034,7 @@ def main():
                     screen_context_words=[] if channel == "practice" else config["screen_context_words"],
                     screen_recent_lines=[] if channel == "practice" else config["screen_recent_lines"],
                     sys_ref_buf=sys_ref_buf if channel == "mic" else None,
+                    es_helper_wm=helper_for_call,
                 )
                 if channel == "screen_sub":
                     if res.get("partial_text"):
@@ -1696,7 +2047,17 @@ def main():
                 emit({"id": req_id, "ok": False, "state": "idle", "word_detected": False, "error": str(exc)})
             continue
 
-        emit(handle_direct_request(wm, fw_vad, req, config["hint_lang"], config["deck_words_ja"]))
+        helper_for_direct = ensure_es_helper() if getattr(wm, "japanese_only", False) else None
+        emit(
+            handle_direct_request(
+                wm,
+                fw_vad,
+                req,
+                config["hint_lang"],
+                config["deck_words_ja"],
+                es_helper_wm=helper_for_direct,
+            )
+        )
 
 
 if __name__ == "__main__":

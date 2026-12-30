@@ -340,33 +340,23 @@ export const AiSidebar: React.FC<AiSidebarProps> = ({
         <details className="ai-side-advanced-details">
           <summary className="ai-side-advanced-summary">Ajustes y uso</summary>
           <div className="ai-side-advanced-body">
-            <div
-              className="ai-side-script-seg ai-side-stt-seg"
-              role="group"
-              aria-label="Precisión del oído (Whisper)"
-              title="Oído local (Whisper) para transcribir tu voz y subtítulos"
-            >
-              {(
-                [
-                  ['fast', 'Oído: Ráp', 'Whisper base · ligero'],
-                  ['medium', 'Med', 'Whisper small · recomendado para japonés (alta claridad)'],
-                  ['deep', 'Prof', 'Whisper medium · máxima precisión (más pesado)'],
-                ] as [AiSttQuality, string, string][]
-              ).map(([q, label, tip]) => (
-                <button
-                  key={q}
-                  type="button"
-                  className={`ai-seg-btn ${aiConfig.sttQuality === q ? 'is-active' : ''}`}
-                  title={tip}
-                  onClick={() => {
-                    soundEngine.playHover();
-                    onUpdateAiPrefs({ sttQuality: q });
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <SumiSelect
+              className="ai-side-select"
+              value={aiConfig.sttQuality}
+              ariaLabel="Modelo de voz (Whisper)"
+              title="Elegir modelo local de Whisper para subtítulos JP y voz ES/JP"
+              options={[
+                { value: 'kotoba', label: 'Oído: Kotoba v2.0 (JP + ES)' },
+                { value: 'turbo', label: 'Oído: Large v3 Turbo (ES/JP)' },
+                { value: 'medium', label: 'Oído: Small (ES/JP equilibrado)' },
+                { value: 'fast', label: 'Oído: Base (ES/JP ligero)' },
+                { value: 'deep', label: 'Oído: Medium (ES/JP profundo)' },
+              ]}
+              onChange={(val) => {
+                soundEngine.playHover();
+                onUpdateAiPrefs({ sttQuality: val as AiSttQuality });
+              }}
+            />
             {sttLoadingLabel ? <div className="ai-side-stt-status">{sttLoadingLabel}</div> : null}
 
             {onUpdateOptions ? (

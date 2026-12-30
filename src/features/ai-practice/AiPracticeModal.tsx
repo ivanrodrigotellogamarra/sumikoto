@@ -897,9 +897,11 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
 
     let cancelled = false;
     const labelMap: Record<AiSttQuality, string> = {
-      fast: 'Rápido',
-      medium: 'Medio',
-      deep: 'Profundo',
+      fast: 'Base',
+      medium: 'Small',
+      turbo: 'Large v3 Turbo',
+      kotoba: 'Kotoba v2.0 (JP)',
+      deep: 'Medium',
     };
     if (isQualityChange) {
       sttModelSwitchingRef.current = true;

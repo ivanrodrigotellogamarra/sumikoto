@@ -49,7 +49,13 @@ export function createAiDataRepository(getStorage: () => StoragePort): AiDataRep
         rawLang === 'jp_only' || rawLang === 'mixed' || rawLang === 'es_only' ? rawLang : 'mixed';
       const rawSttQ = (saved as { sttQuality?: unknown }).sttQuality;
       const sttQuality: AiConfig['sttQuality'] =
-        rawSttQ === 'fast' || rawSttQ === 'medium' || rawSttQ === 'deep' ? rawSttQ : 'medium';
+        rawSttQ === 'fast' ||
+        rawSttQ === 'medium' ||
+        rawSttQ === 'turbo' ||
+        rawSttQ === 'kotoba' ||
+        rawSttQ === 'deep'
+          ? rawSttQ
+          : 'medium';
       const rawThink = (saved as { thinkingLevel?: unknown }).thinkingLevel;
       const thinkingLevel: AiConfig['thinkingLevel'] =
         rawThink === 'low' || rawThink === 'medium' || rawThink === 'high' || rawThink === 'ultra'

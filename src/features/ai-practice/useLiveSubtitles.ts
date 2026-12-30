@@ -105,6 +105,7 @@ export function useLiveSubtitles({
   );
   const lastVisionModelKeyRef = useRef('');
   const screenAudioCtxRef = useRef<AudioContext | null>(null);
+  const screenLowpassRef = useRef<BiquadFilterNode | null>(null);
   const screenSinkAudioRef = useRef<HTMLAudioElement | null>(null);
   const screenPcmProcRef = useRef<ScriptProcessorNode | null>(null);
   const screenPcmMuteGainRef = useRef<GainNode | null>(null);
@@ -390,6 +391,14 @@ export function useLiveSubtitles({
       }
       screenPcmMuteGainRef.current = null;
     }
+    if (screenLowpassRef.current) {
+      try {
+        screenLowpassRef.current.disconnect();
+      } catch {
+        // Ignorar
+      }
+      screenLowpassRef.current = null;
+    }
     if (screenAudioCtxRef.current) {
       screenAudioCtxRef.current.close().catch(() => {});
       screenAudioCtxRef.current = null;
@@ -618,12 +627,19 @@ export function useLiveSubtitles({
           // Opcional: si falla el elemento sink, seguimos con ScriptProcessorNode
         }
         const source = audioCtx.createMediaStreamSource(audioOnlyStream);
+        // Filtro pasa-bajos anti-aliasing (~7.2 kHz) antes de bajar de 48 kHz -> 16 kHz
+        const lowpass = audioCtx.createBiquadFilter();
+        lowpass.type = 'lowpass';
+        lowpass.frequency.value = 7200;
+        lowpass.Q.value = 0.707;
         const processor = audioCtx.createScriptProcessor(4096, 1, 1);
         const muteGain = audioCtx.createGain();
         muteGain.gain.value = 0;
+        screenLowpassRef.current = lowpass;
         screenPcmProcRef.current = processor;
         screenPcmMuteGainRef.current = muteGain;
-        source.connect(processor);
+        source.connect(lowpass);
+        lowpass.connect(processor);
         processor.connect(muteGain);
         muteGain.connect(audioCtx.destination);
         const myGen = screenSubGenRef.current;

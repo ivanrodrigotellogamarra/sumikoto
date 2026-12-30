@@ -267,7 +267,11 @@ function registerIpcHandlers({
 
   ipcMain.handle('stt:setConfig', async (_event, payload) => {
     const quality =
-      payload?.quality === 'fast' || payload?.quality === 'medium' || payload?.quality === 'deep'
+      payload?.quality === 'fast' ||
+      payload?.quality === 'medium' ||
+      payload?.quality === 'turbo' ||
+      payload?.quality === 'kotoba' ||
+      payload?.quality === 'deep'
         ? payload.quality
         : undefined;
     const hintLang =
@@ -284,7 +288,7 @@ function registerIpcHandlers({
       : undefined;
     return sttWorker.sendSttWorkerRequest(
       { cmd: 'set_config', quality, hint_lang: hintLang, deck_words_ja: deckWordsJa },
-      180000,
+      300000,
     );
   });
 

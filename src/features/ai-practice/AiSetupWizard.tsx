@@ -540,9 +540,17 @@ export const AiSetupWizard: React.FC<AiSetupWizardProps> = ({
               ariaLabel="Precisión del oído (Whisper local)"
               value={draftConfig.sttQuality}
               options={[
-                { value: 'fast', label: 'Rápido (base · ligero)' },
-                { value: 'medium', label: 'Medio (small · recomendado para japonés)' },
-                { value: 'deep', label: 'Profundo (medium · máxima precisión)' },
+                {
+                  value: 'kotoba',
+                  label: 'Kotoba-Whisper v2.0 (especialista JP + auxiliar ES)',
+                },
+                {
+                  value: 'turbo',
+                  label: 'Whisper Large v3 Turbo (ES/JP · MLX GPU en Mac)',
+                },
+                { value: 'medium', label: 'Whisper Small (ES/JP · equilibrado)' },
+                { value: 'fast', label: 'Whisper Base (ES/JP · ligero)' },
+                { value: 'deep', label: 'Whisper Medium (ES/JP · profundo)' },
               ]}
               onChange={(val) =>
                 onDraftConfigChange((prev) => ({
