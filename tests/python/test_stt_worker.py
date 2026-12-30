@@ -710,6 +710,16 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         )
         self.assertEqual(pick_16g_no_nano, "qwen3_asr_large")
 
+        pick_mixed_no_kotoba, _r = stt_worker.resolve_auto_quality(
+            hint_lang="mixed",
+            has_mlx=True,
+            has_mlx_audio_rt=True,
+            has_onnx_asr_rt=True,
+            ram_gb=8.0,
+            cached_qualities={"kotoba", "turbo"},
+        )
+        self.assertEqual(pick_mixed_no_kotoba, "turbo")
+
         pick_jp, _r = stt_worker.resolve_auto_quality(
             hint_lang="jp_only",
             has_mlx=True,
@@ -854,7 +864,7 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         self.assertTrue(res_nat_en["ignored"])
         self.assertEqual(res_nat_en["reason"], "no_es_ja_words")
 
-        # spanish_only (parakeet_es) routing: ES -> parakeet, JP -> jp_helper_wm
+        # spanish_only (parakeet_es): mic locks strictly to ES; screen_sub delegates to jp_helper_wm
         class FakeParakeetModel(FakeWhisperModel):
             def __init__(self):
                 super().__init__(segments=[FakeSegment("Hola con Parakeet")])
@@ -866,23 +876,27 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
 
             def transcribe(self, audio, **kwargs):
                 self.transcribe_calls += 1
+                self.last_transcribe_kwargs = kwargs
                 return super().transcribe(audio, **kwargs)
 
         parakeet_wm = FakeParakeetModel()
-        jp_helper_es = FakeWhisperModel(
-            segments=[FakeSegment("unused")],
-            detect_result=("es", 0.94, [("es", 0.94), ("ja", 0.03)]),
+        jp_helper_unused = FakeWhisperModel(
+            segments=[FakeSegment("should_not_run")],
+            detect_result=("ja", 0.99, [("ja", 0.99), ("es", 0.01)]),
         )
         res_pk_es = stt_worker.transcribe_es_ja(
             parakeet_wm,
             FakeFwVad(),
             audio_sample,
             hint_lang="mixed",
-            jp_helper_wm=jp_helper_es,
+            jp_helper_wm=jp_helper_unused,
         )
         self.assertEqual(res_pk_es["text"], "Hola con Parakeet")
+        self.assertEqual(res_pk_es["language"], "es")
         self.assertEqual(res_pk_es["engine"], "onnx-asr")
         self.assertEqual(parakeet_wm.transcribe_calls, 1)
+        self.assertEqual(parakeet_wm.last_transcribe_kwargs["language"], "es")
+        self.assertIsNone(jp_helper_unused.last_transcribe_kwargs)
 
         jp_helper_ja = FakeWhisperModel(
             segments=[FakeSegment("日本語のテストです")],
@@ -933,7 +947,7 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
             engine_name="mlx-whisper",
         )
         helper_wm = TaggedFakeWhisper(
-            segments=[FakeSegment("Hola en español")],
+            segments=[FakeSegment("ojayou")],
             detect_result=("es", 0.95, [("es", 0.95), ("ja", 0.02)]),
             engine_name="faster-whisper",
         )
@@ -946,25 +960,29 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         self.assertEqual(kotoba_wm.transcribe_calls, 1)
         self.assertEqual(helper_wm.transcribe_calls, 0)
 
-        res_es = stt_worker.transcribe_es_ja(
-            kotoba_wm, FakeFwVad(), audio_sample, hint_lang="mixed", es_helper_wm=helper_wm
+        # On mic (even in es_only or mixed), japanese_only locks strictly to Japanese and ignores helper_wm
+        res_locked_es = stt_worker.transcribe_es_ja(
+            kotoba_wm, FakeFwVad(), audio_sample, hint_lang="es_only", es_helper_wm=helper_wm
         )
-        self.assertEqual(res_es["text"], "Hola en español")
-        self.assertEqual(res_es["language"], "es")
-        self.assertEqual(helper_wm.transcribe_calls, 1)
-
-        helper_ja = TaggedFakeWhisper(
-            segments=[FakeSegment("skip")],
-            detect_result=("ja", 0.96, [("ja", 0.96), ("es", 0.02)]),
-            engine_name="faster-whisper",
-        )
-        res_ja_mic = stt_worker.transcribe_es_ja(
-            kotoba_wm, FakeFwVad(), audio_sample, hint_lang="mixed", es_helper_wm=helper_ja
-        )
-        self.assertEqual(res_ja_mic["text"], "日本語のテスト")
-        self.assertEqual(res_ja_mic["language"], "ja")
+        self.assertEqual(res_locked_es["text"], "日本語のテスト")
+        self.assertEqual(res_locked_es["language"], "ja")
         self.assertEqual(kotoba_wm.transcribe_calls, 2)
-        self.assertEqual(helper_ja.transcribe_calls, 0)
+        self.assertEqual(kotoba_wm.last_transcribe_kwargs["language"], "ja")
+        self.assertIsNone(kotoba_wm.last_transcribe_kwargs["initial_prompt"])
+        self.assertEqual(helper_wm.transcribe_calls, 0)
+
+        # Pure Latin/Spanish hallucination from a japanese_only model is blocked
+        kotoba_latin = TaggedFakeWhisper(
+            segments=[FakeSegment("ojayou")],
+            japanese_only=True,
+            engine_name="mlx-whisper",
+        )
+        res_latin_blocked = stt_worker.transcribe_es_ja(
+            kotoba_latin, FakeFwVad(), audio_sample, hint_lang="mixed", es_helper_wm=helper_wm
+        )
+        self.assertTrue(res_latin_blocked["ignored"])
+        self.assertEqual(res_latin_blocked["reason"], "japanese_only_model")
+        self.assertEqual(helper_wm.transcribe_calls, 0)
 
         no_pre = stt_worker.prepare_clean_speech_audio(
             make_sine(1000.0, 0.5, amp=0.12), SR, apply_preemphasis=False

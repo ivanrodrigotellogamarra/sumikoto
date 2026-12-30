@@ -351,7 +351,6 @@ def resolve_auto_quality(
             "qwen3_asr_large",
             "cohere",
             "qwen3_asr",
-            "kotoba",
             "turbo",
             "medium",
             "fast",
@@ -1368,10 +1367,15 @@ def transcribe_es_ja(
     is_spanish_only = bool(getattr(wm, "spanish_only", False))
     is_japanese_only = bool(getattr(wm, "japanese_only", False))
 
-    if force_lang == "ja":
+    if force_lang == "ja" or is_japanese_only:
         chosen = "ja"
         p_ja = 1.0
         p_es = 0.0
+        top_prob_f = 1.0
+    elif is_spanish_only:
+        chosen = "es"
+        p_es = 1.0
+        p_ja = 0.0
         top_prob_f = 1.0
     elif native_auto_lang:
         # Cohere 2 / Qwen3-ASR / Voxtral detectan ES/JA nativamente en la misma pasada.
@@ -1380,12 +1384,7 @@ def transcribe_es_ja(
         p_ja = 0.5
         top_prob_f = 0.5
     else:
-        if is_japanese_only and es_helper_wm is not None:
-            detect_wm = es_helper_wm
-        elif is_spanish_only and (jp_helper_wm is not None or es_helper_wm is not None):
-            detect_wm = jp_helper_wm if jp_helper_wm is not None else es_helper_wm
-        else:
-            detect_wm = wm
+        detect_wm = wm
         top_lang, top_prob, all_probs = detect_wm.detect_language(speech_audio)
         prob_map = dict(all_probs) if all_probs else {}
         p_es = float(prob_map.get("es", 0.0))
@@ -1446,13 +1445,8 @@ def transcribe_es_ja(
             active_wm = jp_helper_wm
         else:
             active_wm = wm
-    elif native_auto_lang:
-        active_wm = wm
-    elif chosen == "es" and is_japanese_only and es_helper_wm is not None:
-        active_wm = es_helper_wm
-    elif chosen == "ja" and is_spanish_only and (jp_helper_wm is not None or es_helper_wm is not None):
-        active_wm = jp_helper_wm if jp_helper_wm is not None else es_helper_wm
     else:
+        # Los modelos exclusivos (JP o ES) nunca delegan el micrófono al idioma opuesto.
         active_wm = wm
 
     active_engine = str(getattr(active_wm, "engine_name", "faster-whisper"))
@@ -1470,7 +1464,7 @@ def transcribe_es_ja(
                 screen_recent_lines,
             )
         )
-    elif active_is_native_auto:
+    elif active_is_native_auto or active_is_ja_only:
         initial_prompt = None
     else:
         initial_prompt = build_initial_prompt(chosen, deck_words_ja)
@@ -1559,6 +1553,36 @@ def transcribe_es_ja(
     if force_lang == "ja" and is_prompt_word_list_hallucination(clean_text, prompt_words):
         clean_text = ""
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
+
+    if is_japanese_only and clean_text and not re.search(r"[\u3040-\u30ff\u4e00-\u9faf]", clean_text):
+        return {
+            "ok": True,
+            "text": "",
+            "language": "ja",
+            "prob": 1.0,
+            "ignored": True,
+            "reason": "japanese_only_model",
+            "engine": active_engine,
+            "ms": elapsed_ms,
+        }
+
+    if (
+        is_spanish_only
+        and force_lang != "ja"
+        and clean_text
+        and re.search(r"[\u3040-\u30ff\u4e00-\u9faf]", clean_text)
+        and not re.search(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]", clean_text)
+    ):
+        return {
+            "ok": True,
+            "text": "",
+            "language": "es",
+            "prob": 1.0,
+            "ignored": True,
+            "reason": "spanish_only_model",
+            "engine": active_engine,
+            "ms": elapsed_ms,
+        }
 
     if not clean_text:
         return {
@@ -2338,16 +2362,16 @@ def boot_models():
         ram_gb=get_system_ram_gb(),
         cached_qualities=cached,
     )
-    # Solo arrancar instantáneamente con modelos YA cacheados en disco (sin bloquear el inicio).
+    # Solo arrancar instantáneamente con modelos YA cacheados en disco (priorizando bilingües ES+JP en mixed).
     boot_candidates = [auto_q] + [
         "cohere_nano",
         "qwen3_asr",
-        "anime_whisper",
-        "kotoba",
         "turbo",
         "medium",
         "fast",
         "deep",
+        "anime_whisper",
+        "kotoba",
     ]
     seen = set()
     for quality in boot_candidates:
@@ -2759,14 +2783,15 @@ def main():
                 if not isinstance(deck_words, list):
                     deck_words = [] if channel == "practice" else config["deck_words_ja"]
                 active_session = sessions.get(channel, sessions["mic"])
-                helper_for_call = (
-                    ensure_es_helper()
-                    if (channel == "mic" and getattr(wm, "japanese_only", False))
-                    else None
-                )
+                # Los modelos exclusivos JP bloquean español (sin auxiliar ES).
+                helper_for_call = None
+                # Parakeet (solo ES) usa auxiliar JP únicamente para subtítulos/práctica explícitamente en japonés.
                 jp_helper_for_call = (
                     ensure_jp_helper()
-                    if getattr(wm, "spanish_only", False)
+                    if (
+                        getattr(wm, "spanish_only", False)
+                        and channel in ("screen_sub", "practice")
+                    )
                     else None
                 )
                 res = active_session.push_chunk(
@@ -2794,8 +2819,6 @@ def main():
                 emit({"id": req_id, "ok": False, "state": "idle", "word_detected": False, "error": str(exc)})
             continue
 
-        helper_for_direct = ensure_es_helper() if getattr(wm, "japanese_only", False) else None
-        jp_helper_for_direct = ensure_jp_helper() if getattr(wm, "spanish_only", False) else None
         emit(
             handle_direct_request(
                 wm,
@@ -2803,8 +2826,8 @@ def main():
                 req,
                 config["hint_lang"],
                 config["deck_words_ja"],
-                es_helper_wm=helper_for_direct,
-                jp_helper_wm=jp_helper_for_direct,
+                es_helper_wm=None,
+                jp_helper_wm=None,
             )
         )
 
