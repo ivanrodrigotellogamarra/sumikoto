@@ -82,7 +82,7 @@ function createSttWorkerManager({ electronDir, getUserDataDir = null, idPrefix =
       if (path.isAbsolute(exePath) && !fs.existsSync(exePath)) return false;
       execFileSync(exePath, ['-c', 'import faster_whisper, numpy'], {
         stdio: 'ignore',
-        timeout: 6000,
+        timeout: 20000,
         windowsHide: true,
       });
       return true;
@@ -92,7 +92,7 @@ function createSttWorkerManager({ electronDir, getUserDataDir = null, idPrefix =
   }
 
   function findSttPythonExe() {
-    if (cachedPython !== undefined) return cachedPython;
+    if (cachedPython) return cachedPython;
     const appData = process.env.APPDATA || '';
     const home = os.homedir();
     const bundled = resolveBundledSttPaths();
@@ -114,7 +114,6 @@ function createSttWorkerManager({ electronDir, getUserDataDir = null, idPrefix =
         return candidate;
       }
     }
-    cachedPython = null;
     return null;
   }
 
@@ -160,7 +159,7 @@ function createSttWorkerManager({ electronDir, getUserDataDir = null, idPrefix =
       const bootTimer = setTimeout(() => {
         cleanupSttWorker('stt_boot_timeout');
         finishBoot(false);
-      }, 25000);
+      }, 45000);
 
       try {
         const bundled = resolveBundledSttPaths();

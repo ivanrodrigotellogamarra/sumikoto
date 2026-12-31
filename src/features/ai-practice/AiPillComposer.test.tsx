@@ -114,4 +114,51 @@ describe('AiPillComposer & AiModelSelector', () => {
     await user.click(screen.getByRole('menuitemradio', { name: /Ultra/ }));
     expect(onSelectThinkingLevel).toHaveBeenCalledWith('ultra');
   });
+
+  it('filters long model lists inside scrollable listbox while keeping thinking and connect actions visible', async () => {
+    const user = userEvent.setup();
+    const manyModels = Array.from({ length: 12 }, (_, idx) => ({
+      id: idx === 10 ? 'qwen/qwen4-35b-a3b' : `openrouter/model-${idx}`,
+      label: idx === 10 ? 'qwen4-35b-a3b' : `model-${idx}`,
+      desc: idx === 10 ? 'De pago · $0.02/$0.15 · Visión' : 'Gratis ($0)',
+    }));
+
+    render(
+      <AiModelSelector
+        direction="down"
+        aiConfig={{
+          ...DEFAULT_AI_CONFIG,
+          provider: 'openrouter',
+          model: manyModels[0].id,
+          thinkingLevel: 'low',
+        }}
+        aiReady
+        modelChoices={manyModels}
+        modelMenuOpen
+        thinkingSubmenuOpen={false}
+        thinkingFlipLeft={false}
+        modelWrapRef={createRef<HTMLDivElement>()}
+        thinkingAnchorRef={createRef<HTMLDivElement>()}
+        onToggleModelMenu={vi.fn()}
+        onSelectModel={vi.fn()}
+        onOpenThinkingSubmenu={vi.fn()}
+        onCloseThinkingSubmenu={vi.fn()}
+        onToggleThinkingSubmenu={vi.fn()}
+        onSelectThinkingLevel={vi.fn()}
+        onOpenConnectModal={vi.fn()}
+      />,
+    );
+
+    const search = screen.getByLabelText('Filtrar modelo');
+    const listbox = screen.getByRole('listbox', { name: 'Modelos disponibles' });
+    expect(listbox.querySelectorAll('[role="option"]')).toHaveLength(12);
+    expect(screen.getByRole('menuitem', { name: /Nivel de pensamiento/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Conectar IA y voz/ })).toBeInTheDocument();
+
+    await user.type(search, 'qwen');
+    expect(listbox.querySelectorAll('[role="option"]')).toHaveLength(1);
+    expect(screen.getByRole('option', { name: /qwen4-35b-a3b/ })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Nivel de pensamiento/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Conectar IA y voz/ })).toBeInTheDocument();
+  });
 });

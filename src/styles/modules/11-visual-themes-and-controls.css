@@ -1702,6 +1702,20 @@
   color: var(--dk-muted);
 }
 
+.viewport-shell.theme-dark .ai-model-search-input {
+  background: var(--dk-surface);
+  border-color: var(--dk-border);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .ai-model-search-input:focus {
+  border-color: rgba(201, 61, 48, 0.72);
+}
+
+.viewport-shell.theme-dark .ai-model-empty {
+  color: var(--dk-muted);
+}
+
 .viewport-shell.theme-dark .ai-model-option.is-active {
   background: rgba(201, 61, 48, 0.16);
 }

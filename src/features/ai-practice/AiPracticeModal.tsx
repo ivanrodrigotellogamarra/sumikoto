@@ -1515,7 +1515,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
           ? availableModels
           : preset.suggestedModels;
     const unique = Array.from(new Set([aiConfig.model, ...rawIds].filter(Boolean)));
-    return unique.slice(0, 10).map((id) => {
+    return unique.slice(0, 300).map((id) => {
       const liveMeta = savedEntries.find((m) => m.id === id);
       return {
         id,

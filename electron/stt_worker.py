@@ -2083,7 +2083,8 @@ def parse_worker_request_line(raw_line: str, max_bytes: int = MAX_WORKER_LINE_CH
 
 def main():
     try:
-        wm, fw_vad, vad_model, active_quality, active_model, auto_summary = boot_models()
+        with contextlib.redirect_stdout(sys.stderr):
+            wm, fw_vad, vad_model, active_quality, active_model, auto_summary = boot_models()
     except Exception as exc:
         emit({"type": "boot_error", "error": str(exc)})
         sys.exit(1)

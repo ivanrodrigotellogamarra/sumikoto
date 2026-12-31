@@ -1,3 +1,4 @@
+const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -46,10 +47,8 @@ const SKIP_TOP_LEVEL_PKGS = new Set([
   'python_multipart',
   'opentelemetry',
   'opentelemetry_api',
-  'truststore',
   'annotated_doc',
   'annotated_types',
-  'colorama',
   'pip',
   'setuptools',
   'wheel',
@@ -168,6 +167,17 @@ function main() {
     }
     console.log(`  Modelo ${shortName}: ${dirSizeMb(dstModel).toFixed(1)} MB`);
   }
+
+  console.log('4/4 Verificando imports críticos del runtime empaquetado...');
+  const verifyPy = [
+    'import faster_whisper, av, numpy, onnxruntime, truststore, colorama',
+    'from huggingface_hub import snapshot_download, try_to_load_from_cache, hf_hub_download',
+    hasOnnxAsr
+      ? 'import onnx_asr, onnx_asr.models.cohere, onnx_asr.models.qwen'
+      : 'pass',
+    'print("STT_RUNTIME_VERIFY_OK")',
+  ].join('; ');
+  execFileSync(path.join(outPython, 'python.exe'), ['-c', verifyPy], { stdio: 'inherit' });
 
   console.log(`LISTO: ${outDir} (${dirSizeMb(outDir).toFixed(1)} MB total)`);
 }

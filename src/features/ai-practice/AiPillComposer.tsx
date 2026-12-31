@@ -53,132 +53,183 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
   onToggleThinkingSubmenu,
   onSelectThinkingLevel,
   onOpenConnectModal,
-}) => (
-  <div className="ai-model-wrap" ref={modelWrapRef}>
-    <button
-      type="button"
-      className={`ai-model-pill-btn ${modelMenuOpen ? 'is-open' : ''}`}
-      aria-haspopup="listbox"
-      aria-expanded={modelMenuOpen}
-      onClick={() => {
-        soundEngine.playHover();
-        onToggleModelMenu();
-      }}
-    >
-      <span>
-        {aiConfig.autoRouteEnabled ? 'Auto · ' : ''}
-        {shortModelLabel(aiConfig.model)}
-      </span>
-      <span className="ai-caret" aria-hidden="true">
-        {modelMenuOpen ? '▴' : '▾'}
-      </span>
-    </button>
+}) => {
+  const [modelQuery, setModelQuery] = React.useState('');
+  const hoverOpenedAtRef = React.useRef(0);
 
-    {modelMenuOpen ? (
-      <div
-        className={`ai-model-popover ${direction === 'up' ? 'is-up' : 'is-down'}`}
-        role="listbox"
+  React.useEffect(() => {
+    if (!modelMenuOpen) {
+      setModelQuery('');
+    }
+  }, [modelMenuOpen]);
+
+  const filteredChoices = React.useMemo(() => {
+    const q = modelQuery.trim().toLowerCase();
+    if (!q) return modelChoices;
+    return modelChoices.filter(
+      (choice) =>
+        choice.id.toLowerCase().includes(q) ||
+        choice.label.toLowerCase().includes(q) ||
+        choice.desc.toLowerCase().includes(q),
+    );
+  }, [modelChoices, modelQuery]);
+
+  return (
+    <div className="ai-model-wrap" ref={modelWrapRef}>
+      <button
+        type="button"
+        className={`ai-model-pill-btn ${modelMenuOpen ? 'is-open' : ''}`}
+        aria-haspopup="listbox"
+        aria-expanded={modelMenuOpen}
+        onClick={() => {
+          soundEngine.playHover();
+          onToggleModelMenu();
+        }}
       >
-        <div className="ai-model-pop-head">
-          {AI_PROVIDER_PRESETS[aiConfig.provider].name}
-          {!aiReady ? ' · Sin clave' : ''}
-        </div>
-        {modelChoices.map((choice) => {
-          const isSelected = choice.id === aiConfig.model;
-          return (
-            <button
-              key={choice.id}
-              type="button"
-              role="option"
-              aria-selected={isSelected}
-              className={`ai-model-option ${isSelected ? 'is-active' : ''}`}
-              onClick={() => {
-                soundEngine.playHover();
-                onSelectModel(choice.id);
-              }}
-            >
-              <span className="ai-model-opt-check">{isSelected ? '✓' : ''}</span>
-              <span className="ai-model-opt-text">
-                <strong>{choice.label}</strong>
-                <small>{choice.desc}</small>
-              </span>
-            </button>
-          );
-        })}
-        <div className="ai-popover-sep" />
-        <div
-          ref={thinkingAnchorRef}
-          className="ai-submenu-anchor ai-thinking-anchor"
-          onMouseEnter={onOpenThinkingSubmenu}
-          onMouseLeave={onCloseThinkingSubmenu}
-        >
-          <button
-            type="button"
-            role="menuitem"
-            aria-haspopup="menu"
-            aria-expanded={thinkingSubmenuOpen}
-            className={`ai-popover-item is-has-sub ai-thinking-trigger ${thinkingSubmenuOpen ? 'is-sub-open' : ''}`}
-            onClick={() => {
-              soundEngine.playHover();
-              onToggleThinkingSubmenu();
-            }}
-          >
-            <span className="ai-pop-ico" aria-hidden="true">
-              <IconThinking />
-            </span>
-            <span>Nivel de pensamiento</span>
-            <span className="ai-thinking-current-tag">
-              {THINKING_LEVEL_LABELS[aiConfig.thinkingLevel]}
-            </span>
-            <span className="ai-sub-chevron" aria-hidden="true">
-              ▸
-            </span>
-          </button>
+        <span>
+          {aiConfig.autoRouteEnabled ? 'Auto · ' : ''}
+          {shortModelLabel(aiConfig.model)}
+        </span>
+        <span className="ai-caret" aria-hidden="true">
+          {modelMenuOpen ? '▴' : '▾'}
+        </span>
+      </button>
 
-          {thinkingSubmenuOpen ? (
-            <div
-              className={`ai-model-submenu ${thinkingFlipLeft ? 'is-flip-left' : ''}`}
-              role="menu"
-              aria-label="Nivel de pensamiento de la IA"
-            >
-              {THINKING_LEVEL_OPTIONS.map((opt) => {
-                const isSelected = aiConfig.thinkingLevel === opt.id;
+      {modelMenuOpen ? (
+        <div className={`ai-model-popover ${direction === 'up' ? 'is-up' : 'is-down'}`}>
+          <div className="ai-model-pop-head">
+            <span>
+              {AI_PROVIDER_PRESETS[aiConfig.provider].name}
+              {!aiReady ? ' · Sin clave' : ''}
+            </span>
+            {modelChoices.length > 1 ? <span>{modelChoices.length}</span> : null}
+          </div>
+          {modelChoices.length > 6 ? (
+            <div className="ai-model-search-wrap">
+              <input
+                type="search"
+                className="ai-model-search-input"
+                placeholder="Filtrar modelo…"
+                aria-label="Filtrar modelo"
+                value={modelQuery}
+                onChange={(e) => setModelQuery(e.target.value)}
+                onClick={(e) => e.stopPropagation()}
+              />
+            </div>
+          ) : null}
+          <div className="ai-model-list-scroll" role="listbox" aria-label="Modelos disponibles">
+            {filteredChoices.length === 0 ? (
+              <div className="ai-model-empty">Sin modelos para «{modelQuery}».</div>
+            ) : (
+              filteredChoices.map((choice) => {
+                const isSelected = choice.id === aiConfig.model;
                 return (
                   <button
-                    key={opt.id}
+                    key={choice.id}
                     type="button"
-                    role="menuitemradio"
-                    aria-checked={isSelected}
-                    className={`ai-model-option ai-thinking-option ${isSelected ? 'is-active' : ''}`}
+                    role="option"
+                    aria-selected={isSelected}
+                    className={`ai-model-option ${isSelected ? 'is-active' : ''}`}
                     onClick={() => {
                       soundEngine.playHover();
-                      onSelectThinkingLevel(opt.id);
+                      onSelectModel(choice.id);
                     }}
                   >
                     <span className="ai-model-opt-check">{isSelected ? '✓' : ''}</span>
                     <span className="ai-model-opt-text">
-                      <strong>{opt.label}</strong>
-                      <small>{opt.desc}</small>
+                      <strong>{choice.label}</strong>
+                      <small>{choice.desc}</small>
                     </span>
                   </button>
                 );
-              })}
+              })
+            )}
+          </div>
+          <div className="ai-model-pop-footer">
+            <div className="ai-popover-sep" />
+            <div
+              ref={thinkingAnchorRef}
+              className="ai-submenu-anchor ai-thinking-anchor"
+              onMouseEnter={() => {
+                if (!thinkingSubmenuOpen) {
+                  hoverOpenedAtRef.current = Date.now();
+                }
+                onOpenThinkingSubmenu();
+              }}
+              onMouseLeave={onCloseThinkingSubmenu}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                aria-haspopup="menu"
+                aria-expanded={thinkingSubmenuOpen}
+                className={`ai-popover-item is-has-sub ai-thinking-trigger ${thinkingSubmenuOpen ? 'is-sub-open' : ''}`}
+                onClick={() => {
+                  soundEngine.playHover();
+                  if (thinkingSubmenuOpen && Date.now() - hoverOpenedAtRef.current < 400) {
+                    return;
+                  }
+                  onToggleThinkingSubmenu();
+                }}
+              >
+                <span className="ai-pop-ico" aria-hidden="true">
+                  <IconThinking />
+                </span>
+                <span>Nivel de pensamiento</span>
+                <span className="ai-thinking-current-tag">
+                  {THINKING_LEVEL_LABELS[aiConfig.thinkingLevel]}
+                </span>
+                <span className="ai-sub-chevron" aria-hidden="true">
+                  ▸
+                </span>
+              </button>
+
+              {thinkingSubmenuOpen ? (
+                <div
+                  className={`ai-model-submenu ${thinkingFlipLeft ? 'is-flip-left' : ''}`}
+                  role="menu"
+                  aria-label="Nivel de pensamiento de la IA"
+                >
+                  {THINKING_LEVEL_OPTIONS.map((opt) => {
+                    const isSelected = aiConfig.thinkingLevel === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isSelected}
+                        className={`ai-model-option ai-thinking-option ${isSelected ? 'is-active' : ''}`}
+                        onClick={() => {
+                          soundEngine.playHover();
+                          onSelectThinkingLevel(opt.id);
+                        }}
+                      >
+                        <span className="ai-model-opt-check">{isSelected ? '✓' : ''}</span>
+                        <span className="ai-model-opt-text">
+                          <strong>{opt.label}</strong>
+                          <small>{opt.desc}</small>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
-          ) : null}
+            <button type="button" className="ai-popover-item" onClick={onOpenConnectModal}>
+              <span className="ai-pop-ico" aria-hidden="true">
+                <IconGear />
+              </span>
+              <span>Conectar IA y voz</span>
+              <span className="ai-sub-chevron" aria-hidden="true">
+                ▸
+              </span>
+            </button>
+          </div>
         </div>
-        <button type="button" className="ai-popover-item" onClick={onOpenConnectModal}>
-          <span className="ai-pop-ico" aria-hidden="true">
-            <IconGear />
-          </span>
-          <span>Conectar IA y voz</span>
-          <span className="ai-sub-chevron" aria-hidden="true">
-            ▸
-          </span>
-        </button>
-      </div>
-    ) : null}
-  </div>
-);
+      ) : null}
+    </div>
+  );
+};
 
 export interface AiPillComposerProps {
   isDocked: boolean;
