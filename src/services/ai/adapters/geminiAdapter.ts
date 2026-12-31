@@ -1,4 +1,4 @@
-import type { AiConfig } from '../../../types/app';
+import type { AiConfig, AiThinkingLevel } from '../../../types/app';
 import { AI_PROVIDER_PRESETS, sanitizeApiKeyInput } from '../presets';
 import { getGeminiThinkingConfig } from '../thinking';
 import { aiRequest, runRawStream } from '../transport';
@@ -11,6 +11,65 @@ import {
   type StreamTutorCallbacks,
   type StreamTutorParams,
 } from './types';
+
+type GeminiThinkingStyle = 'primary' | 'budget' | 'low_level' | 'minimal_level' | 'none';
+
+const geminiThinkingStyleCache = new Map<string, GeminiThinkingStyle>();
+
+export function resetGeminiThinkingCache(): void {
+  geminiThinkingStyleCache.clear();
+}
+
+function budgetForGeminiLevel(level: AiThinkingLevel, isPro: boolean): number {
+  if (level === 'low') return isPro ? 128 : 0;
+  if (level === 'medium') return 1024;
+  if (level === 'ultra') return 16384;
+  return 4096;
+}
+
+function buildGeminiThinkingCandidates(
+  model: string,
+  level: AiThinkingLevel,
+): { style: GeminiThinkingStyle; cfg: Record<string, unknown> | null }[] {
+  const lowModel = model.toLowerCase();
+  const isGemma4 = lowModel.includes('gemma-4');
+  const isPro = lowModel.includes('pro');
+  const primary = getGeminiThinkingConfig(model, level);
+  const candidates: { style: GeminiThinkingStyle; cfg: Record<string, unknown> | null }[] = [];
+
+  if (!primary) {
+    return [{ style: 'none', cfg: null }];
+  }
+
+  candidates.push({ style: 'primary', cfg: primary });
+  if ('thinkingLevel' in primary) {
+    if (!isGemma4) {
+      candidates.push({
+        style: 'budget',
+        cfg: { thinkingBudget: budgetForGeminiLevel(level, isPro) },
+      });
+      if (primary.thinkingLevel === 'minimal') {
+        candidates.push({ style: 'low_level', cfg: { thinkingLevel: 'low' } });
+      }
+    }
+  } else if ('thinkingBudget' in primary) {
+    candidates.push({
+      style: 'minimal_level',
+      cfg: { thinkingLevel: isPro ? 'low' : 'minimal' },
+    });
+  }
+  candidates.push({ style: 'none', cfg: null });
+
+  const cachedStyle = geminiThinkingStyleCache.get(lowModel);
+  if (cachedStyle) {
+    const idx = candidates.findIndex((c) => c.style === cachedStyle);
+    if (idx > 0) {
+      const [hit] = candidates.splice(idx, 1);
+      candidates.unshift(hit);
+    }
+  }
+  return candidates;
+}
 
 function buildGeminiContents(
   params: CallTutorParams,
@@ -62,7 +121,8 @@ export const geminiAdapter: AiProviderAdapter = {
     const { base, key, model, level, maxTokens, reqTimeoutMs, callImages, hasImage } =
       resolveTutorContext(config, params, 'reading');
 
-    const thinkCfg = getGeminiThinkingConfig(model, level);
+    const thinkCandidates = buildGeminiThinkingCandidates(model, level);
+    const lowModel = model.toLowerCase();
 
     const attemptGemini = (
       thinkOverride: Record<string, unknown> | null,
@@ -93,16 +153,26 @@ export const geminiAdapter: AiProviderAdapter = {
       });
     };
 
-    let res = await attemptGemini(thinkCfg, hasImage);
-    if (!res.ok && (res.status === 400 || res.status === 422) && thinkCfg?.thinkingLevel === 'minimal') {
-      res = await attemptGemini({ thinkingLevel: 'low' }, hasImage);
-    }
-    if (!res.ok && (res.status === 400 || res.status === 422) && thinkCfg) {
-      res = await attemptGemini(null, hasImage);
+    let res = await attemptGemini(thinkCandidates[0].cfg, hasImage);
+    if (res.ok) {
+      geminiThinkingStyleCache.set(lowModel, thinkCandidates[0].style);
+    } else if (res.status === 400 || res.status === 422) {
+      for (let i = 1; i < thinkCandidates.length; i += 1) {
+        const cand = thinkCandidates[i];
+        res = await attemptGemini(cand.cfg, hasImage);
+        if (res.ok) {
+          geminiThinkingStyleCache.set(lowModel, cand.style);
+          break;
+        }
+        if (res.status !== 400 && res.status !== 422) break;
+      }
     }
     if (!res.ok && (res.status === 400 || res.status === 422) && hasImage) {
       res = await attemptGemini(null, false);
-      if (res.ok) params.onVisionUnsupported?.();
+      if (res.ok) {
+        geminiThinkingStyleCache.set(lowModel, 'none');
+        params.onVisionUnsupported?.();
+      }
     }
 
     if (!res.ok) {
@@ -161,7 +231,8 @@ export const geminiAdapter: AiProviderAdapter = {
       callbacks.onToken(delta, fullText);
     };
 
-    const thinkCfg = getGeminiThinkingConfig(model, level);
+    const thinkCandidates = buildGeminiThinkingCandidates(model, level);
+    const lowModel = model.toLowerCase();
 
     const attemptGeminiStream = async (
       thinkOverride: Record<string, unknown> | null,
@@ -245,16 +316,26 @@ export const geminiAdapter: AiProviderAdapter = {
       );
     };
 
-    let res = await attemptGeminiStream(thinkCfg, hasImage);
-    if (!res.ok && (res.status === 400 || res.status === 422) && thinkCfg?.thinkingLevel === 'minimal') {
-      res = await attemptGeminiStream({ thinkingLevel: 'low' }, hasImage);
-    }
-    if (!res.ok && (res.status === 400 || res.status === 422) && thinkCfg) {
-      res = await attemptGeminiStream(null, hasImage);
+    let res = await attemptGeminiStream(thinkCandidates[0].cfg, hasImage);
+    if (res.ok) {
+      geminiThinkingStyleCache.set(lowModel, thinkCandidates[0].style);
+    } else if (res.status === 400 || res.status === 422) {
+      for (let i = 1; i < thinkCandidates.length; i += 1) {
+        const cand = thinkCandidates[i];
+        res = await attemptGeminiStream(cand.cfg, hasImage);
+        if (res.ok) {
+          geminiThinkingStyleCache.set(lowModel, cand.style);
+          break;
+        }
+        if (res.status !== 400 && res.status !== 422) break;
+      }
     }
     if (!res.ok && (res.status === 400 || res.status === 422) && hasImage) {
       res = await attemptGeminiStream(null, false);
-      if (res.ok) params.onVisionUnsupported?.();
+      if (res.ok) {
+        geminiThinkingStyleCache.set(lowModel, 'none');
+        params.onVisionUnsupported?.();
+      }
     }
 
     if (!res.ok) {

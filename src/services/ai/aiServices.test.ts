@@ -24,9 +24,11 @@ import {
   testAiConnection,
   callAiTutorModel,
   callAiTutorModelStream,
+  clearAutoRouteHealthCache,
   wrapPcm16ToWavDataUrl,
   type AiProviderAdapter,
 } from './index';
+import { resetGeminiThinkingCache } from './adapters/geminiAdapter';
 import { getGeminiThinkingConfig } from './thinking';
 import { runRawStream } from './transport';
 
@@ -441,19 +443,143 @@ describe('Gemini thinking config & Auto-Route failover', () => {
     resetAiProviderRegistry();
   });
 
-  it('sets explicit thinking budgets for gemini-flash-latest, lite, pro-latest, gemma-4, and gemini-3', () => {
-    expect(getGeminiThinkingConfig('gemini-flash-latest', 'low')).toEqual({ thinkingBudget: 0 });
-    expect(getGeminiThinkingConfig('gemini-flash-lite-latest', 'low')).toEqual({
+  it('sets explicit thinking configs for gemini-2.5, gemma-4, *-latest, and gemini-3', () => {
+    expect(getGeminiThinkingConfig('gemini-2.5-flash', 'low')).toEqual({ thinkingBudget: 0 });
+    expect(getGeminiThinkingConfig('gemini-2.5-flash-lite', 'low')).toEqual({
       thinkingBudget: 0,
     });
-    expect(getGeminiThinkingConfig('gemini-pro-latest', 'low')).toEqual({ thinkingBudget: 128 });
-    expect(getGeminiThinkingConfig('gemma-4-31b-it', 'low')).toEqual({ thinkingBudget: 0 });
+    expect(getGeminiThinkingConfig('gemini-2.5-pro', 'low')).toEqual({ thinkingBudget: 128 });
+    expect(getGeminiThinkingConfig('gemma-4-31b-it', 'low')).toEqual({
+      thinkingLevel: 'minimal',
+    });
+    expect(getGeminiThinkingConfig('gemma-4-31b-it', 'high')).toEqual({
+      thinkingLevel: 'high',
+    });
+    expect(getGeminiThinkingConfig('gemini-flash-latest', 'low')).toEqual({
+      thinkingLevel: 'minimal',
+    });
+    expect(getGeminiThinkingConfig('gemini-flash-lite-latest', 'low')).toEqual({
+      thinkingLevel: 'minimal',
+    });
+    expect(getGeminiThinkingConfig('gemini-pro-latest', 'low')).toEqual({
+      thinkingLevel: 'low',
+    });
     expect(getGeminiThinkingConfig('gemini-3-flash-preview', 'low')).toEqual({
       thinkingLevel: 'minimal',
     });
     expect(getGeminiThinkingConfig('gemini-3.1-pro-preview', 'low')).toEqual({
       thinkingLevel: 'low',
     });
+  });
+
+  it('falls back from thinkingLevel to thinkingBudget (not null) on 400 and caches winning style per model', async () => {
+    resetGeminiThinkingCache();
+    vi.restoreAllMocks();
+    const sentThinkingConfigs: unknown[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const parsedBody = JSON.parse(String(init?.body || '{}')) as {
+        generationConfig?: { thinkingConfig?: unknown };
+      };
+      const tCfg = parsedBody.generationConfig?.thinkingConfig ?? null;
+      sentThinkingConfigs.push(tCfg);
+      if (
+        tCfg &&
+        typeof tCfg === 'object' &&
+        'thinkingLevel' in (tCfg as Record<string, unknown>)
+      ) {
+        return new Response(
+          JSON.stringify({ error: { message: 'thinkingLevel unsupported' } }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"reply":"hola"}' }] } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    const adapter = getAiProviderAdapter('gemini');
+    const cfg = makeConfig({
+      provider: 'gemini',
+      apiKey: 'AIza-key',
+      model: 'gemini-flash-latest',
+      thinkingLevel: 'low',
+    });
+
+    const firstReply = await adapter.callTutor(cfg, {
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', text: 'hola' }],
+    });
+    expect(firstReply).toBe('{"reply":"hola"}');
+    expect(sentThinkingConfigs).toEqual([{ thinkingLevel: 'minimal' }, { thinkingBudget: 0 }]);
+
+    sentThinkingConfigs.length = 0;
+    await adapter.callTutor(cfg, {
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', text: 'hola de nuevo' }],
+    });
+    // Cached winning style hit on the very first HTTP call!
+    expect(sentThinkingConfigs).toEqual([{ thinkingBudget: 0 }]);
+    resetGeminiThinkingCache();
+  });
+
+  it('cools down 404 models in Auto-Route so Turn 2 jumps straight to healthy model until cleared', async () => {
+    const calls: string[] = [];
+    const fakeGemini: AiProviderAdapter = {
+      protocol: 'gemini',
+      callTutor: vi.fn(async (cfg) => {
+        calls.push(cfg.model);
+        if (cfg.model === 'gemini-2.5-flash-lite') {
+          throw new Error('Gemini respondió 404: model not found');
+        }
+        return `ok-from-${cfg.model}`;
+      }),
+      streamTutor: vi.fn(),
+      testConnection: vi.fn(),
+    };
+    registerAiProviderAdapter('gemini', fakeGemini);
+
+    const cfg = makeConfig({
+      provider: 'gemini',
+      apiKey: 'AIza-key',
+      model: 'gemini-2.5-flash-lite',
+      autoRouteEnabled: true,
+      autoRoutePool: 'all',
+      apiKeysByProvider: { gemini: 'AIza-key' },
+      modelsByProvider: {
+        gemini: [{ id: 'gemini-2.5-flash-lite' }, { id: 'gemini-2.5-flash' }],
+      },
+    });
+
+    // Turn 1: dead flash-lite fails 404 -> falls back to flash
+    expect(
+      await callAiTutorModel(cfg, {
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', text: 'hola' }],
+      }),
+    ).toBe('ok-from-gemini-2.5-flash');
+    expect(calls).toEqual(['gemini-2.5-flash-lite', 'gemini-2.5-flash']);
+
+    // Turn 2: skips cooled-down flash-lite completely
+    calls.length = 0;
+    expect(
+      await callAiTutorModel(cfg, {
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', text: 'hola' }],
+      }),
+    ).toBe('ok-from-gemini-2.5-flash');
+    expect(calls).toEqual(['gemini-2.5-flash']);
+
+    // After clearing health cache, flash-lite is eligible first again
+    clearAutoRouteHealthCache();
+    calls.length = 0;
+    await callAiTutorModel(cfg, {
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', text: 'hola' }],
+    });
+    expect(calls).toEqual(['gemini-2.5-flash-lite', 'gemini-2.5-flash']);
   });
 
   it('classifies requests accurately in inferAutoRouteTask', () => {

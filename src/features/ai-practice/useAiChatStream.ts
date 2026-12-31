@@ -1109,6 +1109,8 @@ export function useAiChatStream({
         });
 
         let rawText = '';
+        let resolvedModelId = cfg.model;
+        let resolvedProvider = cfg.provider;
         let totalInTok = 0;
         let totalOutTok = 0;
         let totalTokSum = 0;
@@ -1236,6 +1238,10 @@ export function useAiChatStream({
                   },
                   {
                     signal: chunkAbort.signal,
+                    onModelResolved: (info) => {
+                      resolvedModelId = info.model;
+                      resolvedProvider = info.provider;
+                    },
                     onUsage: (u) => {
                       chunkUsage = u;
                     },
@@ -1518,6 +1524,10 @@ export function useAiChatStream({
             },
             {
               signal: streamAbort.signal,
+              onModelResolved: (info) => {
+                resolvedModelId = info.model;
+                resolvedProvider = info.provider;
+              },
               onUsage: (u) => {
                 reportedUsage = u;
               },
@@ -1748,8 +1758,8 @@ export function useAiChatStream({
           costUsd: computeAiTurnCostUsd(modelQuotaRef.current, inpTok, outTok, provCost),
           isLocal: modelQuotaRef.current.isLocal,
           isEstimated: isLongForm ? !hasExactUsage : !usageNow,
-          modelId: cfg.model,
-          provider: cfg.provider,
+          modelId: resolvedModelId,
+          provider: resolvedProvider,
         };
 
         const finalItem: AiChatMessageRecord = {

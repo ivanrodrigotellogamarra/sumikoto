@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import {
   AI_PROVIDER_PRESETS,
+  clearAutoRouteHealthCache,
   detectProviderFromApiKey,
   discoverLocalProviders,
   fetchProviderModels,
@@ -502,6 +503,7 @@ export function useAiSetupHandlers({
       },
     };
     sessionPromptRef.current = null;
+    clearAutoRouteHealthCache();
     aiConfigRef.current = nextConfig;
     setAiConfig(nextConfig);
     setDraftConfig(nextConfig);

@@ -8,18 +8,18 @@ Este documento sirve como **memoria técnica viva** dentro del repositorio para 
 
 ## 1. Estado actual verificado
 
-- **Rama principal**: `main` (último commit verificado en remoto: **`afae2f5`**, fix de latencia 44 s en Gemini + `IA en Automático` adaptativo/failover + `"Pensando…"` listo para push).
+- **Rama principal**: `main` (último commit verificado en remoto: **`4b4a12a`**, fix `400 BadRequest` thinkingConfig + caché de estilo y cooldown de salud en `IA en Automático` listo para push).
 - **Rama histórica**: `refactor/solid-tests-storybook` se conserva en `5d56bc4` (todo su contenido ya fue fusionado por fast-forward a `main`).
-- **Suites de verificación (estado local sobre `afae2f5`)**:
+- **Suites de verificación (estado local sobre `4b4a12a`)**:
   - `npm run test:py` (Python 3.11 en `%APPDATA%\sumikoto\stt_venv`): **55/55 OK**
   - `node --check` sobre `electron/main.cjs`, `preload.cjs`, `subtitle_preload.cjs`, módulos de `electron/main/` y scripts `.cjs`: **OK** (17 archivos)
   - `npm run typecheck`: **0 errores**
   - `npm run lint`: **0 errores, 0 warnings**
-  - `npm test` (Vitest): **63/63 archivos, 347/347 tests OK** *(incluye `thinking.ts`, `inferAutoRouteTask`, failover multi-modelo/proveedor, regex `\bmini\b`, `/auth/key` y `useLiveVoiceCall.test.tsx` 3/3)*
+  - `npm test` (Vitest): **63/63 archivos, 349/349 tests OK** *(incluye caché/fallback `thinkingLevel → thinkingBudget` en `geminiAdapter` y cooldown `404`/`503`/`401` en `IA en Automático`)*
   - `npm run build-storybook`: **OK** (24 stories, incluyendo `AiSetupWizard.stories.tsx` y `SubtitleHistoryModal.stories.tsx`)
   - `npm run build` (Vite 6): **OK**, sin warnings de chunk
-    - Bundle inicial `dist/assets/index-*.js`: **373.98 kB** (`116.31 kB` gzip) — muy debajo del límite de 500 kB.
-    - Modales pesados cargados bajo demanda: `AiPracticeModal` (~335.5 kB), `kotobakoWords` (~154.8 kB), `PracticeModal` (~151.5 kB), `ImportDeckModal` (~52.7 kB), `OptionsModal` (~33.1 kB), `KanjiModal` (~29.6 kB), `KanaModal` (~28.0 kB), `SumiCombobox` (~4.5 kB).
+    - Bundle inicial `dist/assets/index-*.js`: **373.98 kB** (`116.32 kB` gzip) — muy debajo del límite de 500 kB.
+    - Modales pesados cargados bajo demanda: `AiPracticeModal` (~337.0 kB), `kotobakoWords` (~154.8 kB), `PracticeModal` (~151.5 kB), `ImportDeckModal` (~52.7 kB), `OptionsModal` (~33.1 kB), `KanjiModal` (~29.6 kB), `KanaModal` (~28.0 kB), `SumiCombobox` (~4.5 kB).
   - Empaquetado offline Windows (`npm run build:exe`): **OK** (`release/SUMIKOTO 1.0.0.exe` = **358.2 MB**).
   - Runtime real Electron **35.7.5** en Windows (`win32`): **PASS** (`safeStorageAvailable: true`, `dpapiRoundTripOk: true`, `encryptedDiffers: true`, `setShapeAvailable: true`, `setShapeCallsOk: true`, `screenSourceCount: 1`).
   - CI en GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)): ejecuta Node 22 + Python 3.11 (`npm ci`, `typecheck`, `lint`, `test`, `unittest`, `build`).
@@ -203,7 +203,11 @@ Probados en vivo en `%APPDATA%\sumikoto\stt_venv` (entorno aislado) con WAV ES d
 ---
 
 ## 6. Historial reciente resumido (de más nuevo a más antiguo)
-- `(local)` — **Fix latencia 44 s en `gemini-flash-latest` + `IA en Automático` inteligente con failover completo + `"Pensando…"` + bug regex `ge-mini`**:
+- `(local)` — **Fix latencia `8.1 s` en Gemini/Gemma 4 (`400 BadRequest` → `thinkingConfig: null` → 267 tokens ocultos) + cooldown de salud en `IA en Automático`**:
+  - **Diagnóstico real (Google AI Studio + métricas de sesión)**: la respuesta `"hola"` de `37` chars gastó `276` tokens de salida (~`267` ocultos) en `8,121 ms`, con `1 × 400 BadRequest`, `1 × 404 NotFound` y `1 × 503 ServiceUnavailable` en el tier gratuito (RTT real a `generativelanguage.googleapis.com`: `971 ms` frío / `174 ms` caliente).
+  - **Fix (`thinking.ts`, `geminiAdapter.ts`)**: `gemma-4` envía solo `thinkingLevel: 'minimal' | 'high'`, `gemini-3`/`gemini-4`/`*-latest` envían `thinkingLevel` (`minimal`/`low`/`high`) y `gemini-2.5` mantiene `thinkingBudget`. En `geminiAdapter.ts`, `buildGeminiThinkingCandidates` prueba `thinkingLevel → thinkingBudget → low → null` (nunca `thinkingBudget` ni `low` en `gemma-4`) y cachea en memoria el estilo ganador por modelo (`resetGeminiThinkingCache()`) para evitar el `400` y el fallback a pensamiento ilimitado en los siguientes turnos.
+  - **Cooldown y métricas reales (`registry.ts`, `useAiSetupHandlers.ts`, `useAiChatStream.ts`)**: `modelCooldownUntil`/`providerCooldownUntil` (`5 min` en auth/red, `10 min` en `404`, `60 s` en `503`/`429`/`500`) priorizan candidatos sanos desde el siguiente turno (limpiado al guardar config en `handleSaveConfig`) y `turnMetrics` registra ahora `resolvedModelId`/`resolvedProvider` vía `onModelResolved`. Tests: Vitest **63/63 (349/349)**, Python **55/55**, `node --check` **17/17**, bundle **373.98 kB**, `SUMIKOTO 1.0.0.exe` (**358.2 MB**).
+- `4b4a12a` — **Fix latencia 44 s en `gemini-flash-latest` + `IA en Automático` inteligente con failover completo + `"Pensando…"` + bug regex `ge-mini`**:
   - **Latencia Gemini (`thinking.ts`, `geminiAdapter.ts`, `transport.ts`)**: `getGeminiThinkingConfig` ahora cubre `gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-pro-latest` y `gemma-4` (`thinkingBudget: 0` en `low` para Flash/Lite/Gemma-4, `128` en Pro) y `gemini-3` (`minimal`/`low`/`high` con fallback automático `minimal → low → sin thinkingConfig`). Excluidos además `nano-banana`, `-image` y `customtools` del listado y auto-route.
   - **`IA en Automático` real (`modelCatalog.ts`, `registry.ts`, `types.ts`, `AiSetupWizard.tsx`)**: `inferAutoRouteTask` ahora analiza el texto real de la petición (`fast` / `chat` / `code` / `analysis` / `vision`), `resolveAutoRouteCandidates` puntúa por idoneidad de tarea (y **corregido el bug de regex `mini` sin `\b` que hacía que `ge`**`mini`**`-2.5-pro` se clasificara como rápido/ultra-rápido**), y `callAiTutorModel`/`callAiTutorModelStream` hacen failover real hasta 8 intentos ante cualquier error (400/401/403/404/429/500/vacío) saltándose proveedores rotos (`401`/`NetworkError`) y cortando stalls sin primer token (`18 s` en `low`, `30 s` en medio/alto).
   - **UI (`AiPracticeModal.tsx`)**: `"Pensando en japonés…"` → `"Pensando…"`. Tests: Vitest **63/63 (347/347)**, Python **55/55**, `node --check` **17/17**, bundle **373.98 kB**, `SUMIKOTO 1.0.0.exe` (**358.2 MB**).

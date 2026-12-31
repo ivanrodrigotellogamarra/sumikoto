@@ -95,6 +95,7 @@ export type {
 export {
   callAiTutorModel,
   callAiTutorModelStream,
+  clearAutoRouteHealthCache,
   getAiProviderAdapter,
   inferAutoRouteTask,
   isProviderWideAuthOrNetworkError,

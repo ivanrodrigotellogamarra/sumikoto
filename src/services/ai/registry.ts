@@ -1,6 +1,6 @@
 import type { AiConfig, AiProviderId } from '../../types/app';
 import { anthropicAdapter } from './adapters/anthropicAdapter';
-import { geminiAdapter } from './adapters/geminiAdapter';
+import { geminiAdapter, resetGeminiThinkingCache } from './adapters/geminiAdapter';
 import { ollamaAdapter } from './adapters/ollamaAdapter';
 import { openAiCompatibleAdapter } from './adapters/openAiCompatibleAdapter';
 import type {
@@ -45,8 +45,61 @@ export function getAiProviderAdapter(provider: AiProviderId): AiProviderAdapter 
   return activeRegistry[provider] ?? openAiCompatibleAdapter;
 }
 
+const modelCooldownUntil = new Map<string, number>();
+const providerCooldownUntil = new Map<string, number>();
+
+export function clearAutoRouteHealthCache(): void {
+  modelCooldownUntil.clear();
+  providerCooldownUntil.clear();
+}
+
+function getAutoRouteProviderKey(cfg: AiConfig): string {
+  return `${cfg.provider}:${cfg.activeCustomProviderId || ''}`;
+}
+
+function getAutoRouteModelKey(cfg: AiConfig): string {
+  return `${cfg.provider}:${cfg.activeCustomProviderId || ''}:${cfg.model}`;
+}
+
+function recordAutoRouteFailure(candidate: AiConfig, err: unknown): void {
+  const now = Date.now();
+  const msg = err instanceof Error ? err.message : String(err || '');
+  if (isProviderWideAuthOrNetworkError(err)) {
+    providerCooldownUntil.set(getAutoRouteProviderKey(candidate), now + 5 * 60_000);
+    return;
+  }
+  if (/\b404\b|not\s*found|no se encontr[oó]/i.test(msg)) {
+    modelCooldownUntil.set(getAutoRouteModelKey(candidate), now + 10 * 60_000);
+    return;
+  }
+  modelCooldownUntil.set(getAutoRouteModelKey(candidate), now + 60_000);
+}
+
+function clearAutoRouteCooldown(candidate: AiConfig): void {
+  modelCooldownUntil.delete(getAutoRouteModelKey(candidate));
+  providerCooldownUntil.delete(getAutoRouteProviderKey(candidate));
+}
+
+function orderCandidatesByHealth(candidates: AiConfig[]): AiConfig[] {
+  const now = Date.now();
+  const healthy: AiConfig[] = [];
+  const cooledDown: AiConfig[] = [];
+  for (const c of candidates) {
+    const pUntil = providerCooldownUntil.get(getAutoRouteProviderKey(c)) ?? 0;
+    const mUntil = modelCooldownUntil.get(getAutoRouteModelKey(c)) ?? 0;
+    if (pUntil > now || mUntil > now) {
+      cooledDown.push(c);
+    } else {
+      healthy.push(c);
+    }
+  }
+  return healthy.length > 0 ? [...healthy, ...cooledDown] : candidates;
+}
+
 export function resetAiProviderRegistry(): void {
   activeRegistry = { ...DEFAULT_ADAPTERS };
+  clearAutoRouteHealthCache();
+  resetGeminiThinkingCache();
 }
 
 const MAX_AUTO_ROUTE_ATTEMPTS = 8;
@@ -97,14 +150,14 @@ export async function callAiTutorModel(config: AiConfig, params: CallTutorParams
   }
 
   const task = inferAutoRouteTask(config, params);
-  const candidates = resolveAutoRouteCandidates(config, task);
+  const candidates = orderCandidatesByHealth(resolveAutoRouteCandidates(config, task));
   const failedProviders = new Set<string>();
   let lastError: unknown;
   let attempts = 0;
 
   for (const candidate of candidates) {
     if (attempts >= MAX_AUTO_ROUTE_ATTEMPTS) break;
-    const providerKey = `${candidate.provider}:${candidate.activeCustomProviderId || ''}`;
+    const providerKey = getAutoRouteProviderKey(candidate);
     if (failedProviders.has(providerKey)) continue;
     const preset = AI_PROVIDER_PRESETS[candidate.provider];
     if (preset.needsApiKey && !getProviderApiKey(candidate, candidate.provider)) continue;
@@ -112,6 +165,7 @@ export async function callAiTutorModel(config: AiConfig, params: CallTutorParams
     attempts += 1;
     try {
       const reply = await getAiProviderAdapter(candidate.provider).callTutor(candidate, params);
+      clearAutoRouteCooldown(candidate);
       params.onModelResolved?.({
         provider: candidate.provider,
         model: candidate.model,
@@ -120,6 +174,7 @@ export async function callAiTutorModel(config: AiConfig, params: CallTutorParams
       return reply;
     } catch (err) {
       lastError = err;
+      recordAutoRouteFailure(candidate, err);
       if (isProviderWideAuthOrNetworkError(err)) {
         failedProviders.add(providerKey);
       }
@@ -145,10 +200,12 @@ export async function callAiTutorModelStream(
 
   const task = inferAutoRouteTask(config, params);
   const level = params.thinkingLevelOverride ?? config.thinkingLevel;
-  const allCandidates = resolveAutoRouteCandidates(config, task).filter((candidate) => {
-    const preset = AI_PROVIDER_PRESETS[candidate.provider];
-    return !preset.needsApiKey || Boolean(getProviderApiKey(candidate, candidate.provider));
-  });
+  const allCandidates = orderCandidatesByHealth(
+    resolveAutoRouteCandidates(config, task).filter((candidate) => {
+      const preset = AI_PROVIDER_PRESETS[candidate.provider];
+      return !preset.needsApiKey || Boolean(getProviderApiKey(candidate, candidate.provider));
+    }),
+  );
   const failedProviders = new Set<string>();
   let lastError: unknown;
   let attempts = 0;
@@ -157,15 +214,12 @@ export async function callAiTutorModelStream(
     if (attempts >= MAX_AUTO_ROUTE_ATTEMPTS) break;
     if (callbacks.signal?.aborted) break;
     const candidate = allCandidates[i];
-    const providerKey = `${candidate.provider}:${candidate.activeCustomProviderId || ''}`;
+    const providerKey = getAutoRouteProviderKey(candidate);
     if (failedProviders.has(providerKey)) continue;
 
     const hasMoreCandidates =
       attempts + 1 < MAX_AUTO_ROUTE_ATTEMPTS &&
-      allCandidates.slice(i + 1).some((c) => {
-        const pk = `${c.provider}:${c.activeCustomProviderId || ''}`;
-        return !failedProviders.has(pk);
-      });
+      allCandidates.slice(i + 1).some((c) => !failedProviders.has(getAutoRouteProviderKey(c)));
 
     attempts += 1;
     let emitted = false;
@@ -201,6 +255,7 @@ export async function callAiTutorModelStream(
           if (!emitted) {
             emitted = true;
             clearStallTimer();
+            clearAutoRouteCooldown(candidate);
             callbacks.onModelResolved?.({
               provider: candidate.provider,
               model: candidate.model,
@@ -218,6 +273,7 @@ export async function callAiTutorModelStream(
         throw new Error(`El modelo ${candidate.model} devolvió una respuesta vacía.`);
       }
       if (!emitted && reply.trim()) {
+        clearAutoRouteCooldown(candidate);
         callbacks.onModelResolved?.({
           provider: candidate.provider,
           model: candidate.model,
@@ -231,6 +287,7 @@ export async function callAiTutorModelStream(
       if (callbacks.signal?.aborted || emitted) {
         throw err;
       }
+      recordAutoRouteFailure(candidate, err);
       if (isProviderWideAuthOrNetworkError(err)) {
         failedProviders.add(providerKey);
       }

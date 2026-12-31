@@ -57,19 +57,22 @@ export function getGeminiThinkingConfig(
   level: AiThinkingLevel,
 ): Record<string, unknown> | null {
   const lowModel = model.toLowerCase();
+  if (lowModel.includes('gemma-4')) {
+    return { thinkingLevel: level === 'high' || level === 'ultra' ? 'high' : 'minimal' };
+  }
   const isPro = lowModel.includes('pro');
-  if (lowModel.includes('gemini-3')) {
+  if (
+    lowModel.includes('gemini-3') ||
+    lowModel.includes('gemini-4') ||
+    lowModel.includes('gemini-flash-latest') ||
+    lowModel.includes('gemini-flash-lite-latest') ||
+    lowModel.includes('gemini-pro-latest')
+  ) {
     if (level === 'low') return { thinkingLevel: isPro ? 'low' : 'minimal' };
     if (level === 'medium') return { thinkingLevel: 'low' };
     return { thinkingLevel: 'high' };
   }
-  if (
-    lowModel.includes('gemini-2.5') ||
-    lowModel.includes('gemini-flash-latest') ||
-    lowModel.includes('gemini-flash-lite-latest') ||
-    lowModel.includes('gemini-pro-latest') ||
-    lowModel.includes('gemma-4')
-  ) {
+  if (lowModel.includes('gemini-2.5')) {
     if (level === 'low') return { thinkingBudget: isPro ? 128 : 0 };
     if (level === 'medium') return { thinkingBudget: 1024 };
     if (level === 'ultra') return { thinkingBudget: 16384 };
