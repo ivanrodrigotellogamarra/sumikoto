@@ -1458,7 +1458,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
       ? 'IA conectada'
       : aiConnDotState === 'offline'
         ? 'IA desconectada'
-        : 'Comprobando IA…';
+        : 'Verificando…';
 
   const activeCustomEntry =
     aiConfig.provider === 'custom' && aiConfig.activeCustomProviderId

@@ -2681,3 +2681,48 @@
   color: var(--dk-text);
 }
 
+/* Polish v1.0.1: pestañas activas en reposo/hover, leyenda manual, toggles, puntos SRS y glifo Kanji */
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-mode-active,
+.viewport-shell.theme-dark .book-tab.is-active,
+.viewport-shell.theme-dark .book-page-topbar.is-right .book-tab.is-active,
+.viewport-shell.theme-dark .book-seg-btn.is-active {
+  background: var(--dk-accent);
+  border-color: var(--dk-accent);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-mode-active:hover:not(:disabled),
+.viewport-shell.theme-dark .book-tab.is-active:hover,
+.viewport-shell.theme-dark .book-page-topbar.is-right .book-tab.is-active:hover,
+.viewport-shell.theme-dark .book-seg-btn.is-active:hover {
+  background: var(--dk-accent-hover);
+  border-color: #f08a7e;
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .manual-legend-strip {
+  background: var(--dk-surface);
+  border: 1px solid var(--dk-border);
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .book-ink-toggle.is-on {
+  border-color: #79d282;
+  background: rgba(121, 210, 130, 0.16);
+  color: #d6f5d9;
+}
+
+.viewport-shell.theme-dark .book-ink-toggle.is-on:hover {
+  background: rgba(121, 210, 130, 0.24);
+  border-color: #9be8a3;
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .srs-dot.is-unknown {
+  background: rgba(196, 206, 220, 0.48);
+}
+
+.viewport-shell.theme-dark .skipped-glyph {
+  color: #ff9c90;
+}
+

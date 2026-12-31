@@ -1299,7 +1299,7 @@
 /* Fondo común: fundido limpio */
 .modal-transition-shell .scroll-desk-backdrop,
 .modal-transition-shell .book-desk-backdrop {
-  animation: sumiBackdropFade 0.22s ease-out backwards;
+  animation: sumiBackdropFade 0.15s ease-out backwards;
 }
 
 /* Salida suave sin bloquear clics posteriores */
@@ -1314,33 +1314,33 @@
 
 /* 1) COMENZAR (Pizarrón) */
 .modal-transition-shell.is-modal-practice .kotobako-bg {
-  animation: sumiBoardEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: sumiBoardEnter 0.2s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .modal-transition-shell.is-modal-practice .kotobako-ink-header {
-  animation: sumiHeaderDrop 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.06s backwards;
+  animation: sumiHeaderDrop 0.18s cubic-bezier(0.22, 1, 0.36, 1) 0.03s backwards;
 }
 
 .modal-transition-shell.is-modal-practice .practice-mode-strip,
 .modal-transition-shell.is-modal-practice .kotobako-scroll-body {
-  animation: sumiContentRise 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.1s backwards;
+  animation: sumiContentRise 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.05s backwards;
 }
 
 /* 2) OPCIONES (Libro Wahon — nunca se altera transform de .book-paper-stage) */
 .modal-transition-shell.is-modal-options .book-bg {
-  animation: sumiBookEnter 0.38s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: sumiBookEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .modal-transition-shell.is-modal-options .book-spread-full {
-  animation: sumiBookSpreadUnfold 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.04s backwards;
+  animation: sumiBookSpreadUnfold 0.22s cubic-bezier(0.22, 1, 0.36, 1) 0.02s backwards;
 }
 
 .modal-transition-shell.is-modal-options .book-sheet-inner.is-left {
-  animation: sumiPageFanLeft 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.07s backwards;
+  animation: sumiPageFanLeft 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.04s backwards;
 }
 
 .modal-transition-shell.is-modal-options .book-sheet-inner.is-right {
-  animation: sumiPageFanRight 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.07s backwards;
+  animation: sumiPageFanRight 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.04s backwards;
 }
 
 /* 3) KANA, PERFILES e IMPORTAR MAZO (Tapete Shodō + Hanshi + Bunchin) */
@@ -1349,7 +1349,7 @@
 .modal-transition-shell.is-modal-grammar .kotobako-bg,
 .modal-transition-shell.is-modal-profiles .kotobako-bg,
 .modal-transition-shell.is-modal-import .kotobako-bg {
-  animation: sumiDeskEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: sumiDeskEnter 0.2s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .modal-transition-shell.is-modal-kana .kotobako-ink-header,
@@ -1357,7 +1357,7 @@
 .modal-transition-shell.is-modal-grammar .kotobako-ink-header,
 .modal-transition-shell.is-modal-profiles .kotobako-ink-header,
 .modal-transition-shell.is-modal-import .kotobako-ink-header {
-  animation: sumiHeaderDrop 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.06s backwards;
+  animation: sumiHeaderDrop 0.18s cubic-bezier(0.22, 1, 0.36, 1) 0.03s backwards;
 }
 
 .modal-transition-shell.is-modal-kana .kana-scroll-body,
@@ -1365,32 +1365,32 @@
 .modal-transition-shell.is-modal-grammar .kotobako-scroll-body,
 .modal-transition-shell.is-modal-profiles .kotobako-scroll-body,
 .modal-transition-shell.is-modal-import .kotobako-scroll-body {
-  animation: sumiContentRise 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.1s backwards;
+  animation: sumiContentRise 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.05s backwards;
 }
 
 .modal-transition-shell.is-modal-kana .kana-matrix-col:nth-child(1) {
-  animation: sumiKanaColRise 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.09s backwards;
+  animation: sumiKanaColRise 0.18s cubic-bezier(0.22, 1, 0.36, 1) 0.04s backwards;
 }
 
 .modal-transition-shell.is-modal-kana .kana-matrix-col:nth-child(2) {
-  animation: sumiKanaColRise 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.135s backwards;
+  animation: sumiKanaColRise 0.18s cubic-bezier(0.22, 1, 0.36, 1) 0.07s backwards;
 }
 
 .modal-transition-shell.is-modal-kana .kana-matrix-col:nth-child(3) {
-  animation: sumiKanaColRise 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.18s backwards;
+  animation: sumiKanaColRise 0.18s cubic-bezier(0.22, 1, 0.36, 1) 0.1s backwards;
 }
 
 /* 4) PROGRESO (Shikishi) */
 .modal-transition-shell.is-modal-progress .kotobako-bg {
-  animation: sumiBoardEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: sumiBoardEnter 0.2s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .modal-transition-shell.is-modal-progress .kotobako-ink-header {
-  animation: sumiHeaderDrop 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.06s backwards;
+  animation: sumiHeaderDrop 0.18s cubic-bezier(0.22, 1, 0.36, 1) 0.03s backwards;
 }
 
 .modal-transition-shell.is-modal-progress .srs-pie-wrap {
-  animation: sumiPieBloom 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.09s backwards;
+  animation: sumiPieBloom 0.26s cubic-bezier(0.22, 1, 0.36, 1) 0.05s backwards;
 }
 
 .modal-transition-shell.is-modal-progress .srs-list-panel {

@@ -114,6 +114,7 @@
 .viewport-shell.theme-pixel .profiles-srs-card,
 .viewport-shell.theme-pixel .seal-glyph-btn,
 .viewport-shell.theme-pixel .seal-color-btn,
+.viewport-shell.theme-pixel .book-theme-swatch,
 .viewport-shell.theme-pixel .sumi-select-badge,
 .viewport-shell.theme-pixel .kotobako-progress-track,
 .viewport-shell.theme-pixel .selector-deck-mode-bar,
@@ -238,5 +239,15 @@
   .sumie-menu-btn {
     padding-top: 8px;
     padding-bottom: 8px;
+  }
+}
+
+@media (max-width: 960px) {
+  .profiles-manage-btns {
+    flex-wrap: wrap;
+  }
+
+  .profiles-manage-btns .kotobako-ink-btn.is-danger-outline {
+    margin-left: 0;
   }
 }
