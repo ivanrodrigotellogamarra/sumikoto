@@ -267,7 +267,7 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
 
   return (
     <div
-      className="kotobako-screen"
+      className="kotobako-screen is-framed-sheet"
       role="dialog"
       aria-modal="true"
       aria-label="Perfiles de estudio"

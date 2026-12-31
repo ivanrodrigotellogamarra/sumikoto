@@ -427,10 +427,6 @@
 }
 
 .is-pixel-kanji .kotobako-selector-prefs-note {
-  background: rgba(251, 242, 222, 0.88);
-  padding: 2px 8px;
-  border: 1px solid rgba(77, 49, 27, 0.35);
-  border-radius: 0;
   color: #2b180c;
 }
 

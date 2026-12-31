@@ -6,9 +6,10 @@
 }
 
 .kotobako-screen.is-pizarron .kotobako-scroll-safe {
-  width: min(calc(66 * var(--ku)), 82cqw);
-  height: min(calc(43.5 * var(--ku)), 82cqh);
-  padding: calc(0.55 * var(--ku)) calc(0.55 * var(--ku)) calc(0.4 * var(--ku));
+  width: min(calc(72 * var(--ku)), 74.5cqw);
+  height: min(calc(37.4 * var(--ku)), 67cqh);
+  top: 49.5%;
+  padding: calc(0.45 * var(--ku)) calc(0.55 * var(--ku)) calc(0.38 * var(--ku));
   color: #f5efe0;
 }
 

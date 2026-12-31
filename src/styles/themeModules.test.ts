@@ -62,4 +62,53 @@ describe('theme.css modular manifest', () => {
       expect(open, `Unbalanced braces in ${name}: {=${open} }=${close}`).toBe(close);
     }
   });
+
+  it('keeps modal safe-area heights strictly inside painted artwork frames (R-08)', () => {
+    const extractHeightLimits = (
+      fileName: string,
+      selectorSubstring: string,
+    ): { ku: number; cqh: number } => {
+      const css = fs.readFileSync(path.join(MODULES_DIR, fileName), 'utf8');
+      const idx = css.indexOf(selectorSubstring);
+      expect(idx, `Selector not found in ${fileName}: ${selectorSubstring}`).toBeGreaterThanOrEqual(
+        0,
+      );
+      const braceStart = css.indexOf('{', idx);
+      const braceEnd = css.indexOf('}', braceStart);
+      expect(braceStart).toBeGreaterThan(idx);
+      expect(braceEnd).toBeGreaterThan(braceStart);
+      const body = css.slice(braceStart, braceEnd);
+      const match = body.match(/height:\s*min\(calc\(([\d.]+)\s*\*\s*var\(--ku\)\),\s*([\d.]+)cqh\)/);
+      expect(match, `Missing height min(calc(*var(--ku)), *cqh) in ${selectorSubstring}`).not.toBeNull();
+      return { ku: Number(match![1]), cqh: Number(match![2]) };
+    };
+
+    // bg_kotobako.png parchment height = 65.08% (36.61 * var(--ku))
+    const pixelScroll = extractHeightLimits('03-kotobako-practice.css', '.kotobako-scroll-safe {');
+    expect(pixelScroll.ku).toBeLessThanOrEqual(36);
+    expect(pixelScroll.cqh).toBeLessThanOrEqual(64);
+
+    // bg_pizarron_sumie.png inner chalk border height = 69.18% (38.91 * var(--ku))
+    const chalkboard = extractHeightLimits(
+      '07-chalkboard-and-motion.css',
+      '.kotobako-screen.is-pizarron .kotobako-scroll-safe {',
+    );
+    expect(chalkboard.ku).toBeLessThanOrEqual(38.2);
+    expect(chalkboard.cqh).toBeLessThanOrEqual(68.5);
+
+    // bg_progress_sumie.png (73.94%) and Pixel Art framed boards (73.67%)
+    const pixelFramed = extractHeightLimits(
+      '06-pixel-and-progress.css',
+      '.viewport-shell.theme-pixel .kotobako-screen.is-framed-sheet .kotobako-scroll-safe {',
+    );
+    expect(pixelFramed.ku).toBeLessThanOrEqual(39.5);
+    expect(pixelFramed.cqh).toBeLessThanOrEqual(70.5);
+
+    const sumieFramed = extractHeightLimits(
+      '06-pixel-and-progress.css',
+      '.viewport-shell.theme-sumie .kotobako-screen:not(.is-pizarron) .kotobako-scroll-safe {',
+    );
+    expect(sumieFramed.ku).toBeLessThanOrEqual(39.5);
+    expect(sumieFramed.cqh).toBeLessThanOrEqual(70.5);
+  });
 });

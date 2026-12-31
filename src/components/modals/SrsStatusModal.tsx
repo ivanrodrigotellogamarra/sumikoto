@@ -74,7 +74,7 @@ export const SrsStatusModal: React.FC<SrsStatusModalProps> = ({
 
   return (
     <div
-      className="kotobako-screen is-srs-status-screen"
+      className="kotobako-screen is-srs-status-screen is-framed-sheet"
       role="dialog"
       aria-modal="true"
       aria-label="Estado de Repaso SRS"

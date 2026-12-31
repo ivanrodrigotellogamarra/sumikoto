@@ -314,7 +314,7 @@ export const ImportDeckModal: React.FC<ImportDeckModalProps> = ({
   const hasLoadedSource = jsonCards !== null || rawRows.length > 0 || apkgModels.length > 0;
 
   return (
-    <div className="kotobako-screen" role="dialog" aria-modal="true" aria-label="Importar mazo">
+    <div className="kotobako-screen is-framed-sheet" role="dialog" aria-modal="true" aria-label="Importar mazo">
       <img src={scrollBg} alt="" className="scroll-desk-backdrop" draggable={false} />
       <img src={scrollBg} alt="" className="kotobako-bg" draggable={false} />
 

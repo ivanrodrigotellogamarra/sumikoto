@@ -1517,7 +1517,7 @@
 }
 
 .viewport-shell.theme-pixel .sumi-select-badge {
-  border-radius: 3px;
+  border-radius: 0;
   background: rgba(77, 49, 27, 0.1);
   color: #5c3920;
 }
@@ -2347,5 +2347,67 @@
   border-width: 1.5px;
   border-left-width: 3.5px;
   line-height: 1.15;
+}
+
+/* Contraste de insignias en pizarrón (COMENZAR: Tinta Clara, Sakura, Tinta Negra, Noche Índigo) */
+.kotobako-screen.is-pizarron .sumi-select-badge {
+  background: rgba(245, 239, 224, 0.18);
+  color: #f5efe0;
+}
+
+/* Contraste oscuro adicional en KANJI, GRAMÁTICA y PERFILES (Tinta Negra / Noche Índigo) */
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .selector-bar-label,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-range-field,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-selector-count,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-selector-prefs-note {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-selector-count strong {
+  color: #f39a8f;
+}
+
+.viewport-shell.theme-dark .profile-list-item,
+.viewport-shell.theme-dark .profiles-editor-card,
+.viewport-shell.theme-dark .profiles-srs-card,
+.viewport-shell.theme-dark .seal-glyph-btn {
+  background: var(--dk-surface);
+  border-color: var(--dk-border);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .profile-list-item:hover,
+.viewport-shell.theme-dark .seal-glyph-btn:hover {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-border-strong);
+}
+
+.viewport-shell.theme-dark .profile-list-item.is-selected {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-accent);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+.viewport-shell.theme-dark .seal-glyph-btn.is-active {
+  background: var(--dk-accent);
+  border-color: var(--dk-accent);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .profile-list-top strong,
+.viewport-shell.theme-dark .profiles-editor-name-wrap h3,
+.viewport-shell.theme-dark .profiles-srs-head h4 {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .profile-list-meta,
+.viewport-shell.theme-dark .profile-list-sub,
+.viewport-shell.theme-dark .profiles-srs-head span,
+.viewport-shell.theme-dark .srs-mini-stats {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .srs-bar-track {
+  background: rgba(242, 238, 229, 0.14);
 }
 

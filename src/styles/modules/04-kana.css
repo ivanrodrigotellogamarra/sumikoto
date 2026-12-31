@@ -17,14 +17,14 @@
 .kana-scroll-safe {
   position: relative;
   z-index: 2;
-  width: min(calc(56.4 * var(--ku)), 80cqw);
-  height: min(calc(35.8 * var(--ku)), 74cqh);
+  width: min(calc(68 * var(--ku)), 76cqw);
+  height: min(calc(38.4 * var(--ku)), 68.5cqh);
   margin: auto;
   top: 50%;
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
-  padding: calc(1.05 * var(--ku)) calc(0.45 * var(--ku)) calc(0.6 * var(--ku));
+  padding: calc(0.65 * var(--ku)) calc(0.55 * var(--ku)) calc(0.45 * var(--ku));
   color: #2b180c;
 }
 
