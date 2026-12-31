@@ -1,4 +1,4 @@
-import type { AiConfig, AiThinkingLevel } from '../../../types/app';
+import type { AiConfig, AiProviderId, AiThinkingLevel } from '../../../types/app';
 import {
   AI_PROVIDER_PRESETS,
   sanitizeApiKeyInput,
@@ -28,6 +28,7 @@ export interface CallTutorParams {
   images?: { base64: string; mimeType?: string }[];
   onVisionUnsupported?: () => void;
   onUsage?: (usage: AiUsageReport) => void;
+  onModelResolved?: (info: { provider: AiProviderId; model: string; switched: boolean }) => void;
   interactionKind?: 'chat' | 'call' | 'reading';
   thinkingLevelOverride?: AiThinkingLevel;
   maxTokensOverride?: number;
@@ -47,6 +48,7 @@ export interface StreamTutorCallbacks {
   onToken: (delta: string, fullText: string) => void;
   onUsage?: (usage: AiUsageReport) => void;
   onFinishReason?: (reason: 'stop' | 'length' | 'other') => void;
+  onModelResolved?: (info: { provider: AiProviderId; model: string; switched: boolean }) => void;
   signal?: AbortSignal;
 }
 

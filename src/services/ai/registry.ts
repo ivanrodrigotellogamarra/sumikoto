@@ -12,7 +12,6 @@ import type {
 } from './adapters/types';
 import {
   getProviderApiKey,
-  isRateLimitOrQuotaError,
   resolveAutoRouteCandidates,
   type AutoRouteTask,
 } from './modelCatalog';
@@ -50,11 +49,42 @@ export function resetAiProviderRegistry(): void {
   activeRegistry = { ...DEFAULT_ADAPTERS };
 }
 
-function inferAutoRouteTask(config: AiConfig, params: CallTutorParams): AutoRouteTask {
-  if (params.imageBase64 || (params.images && params.images.length > 0)) return 'vision';
+const MAX_AUTO_ROUTE_ATTEMPTS = 8;
+
+const CODE_TASK_RE =
+  /```|\b(c[oó]digo|code|script|funci[oó]n|function|programa|python|javascript|typescript|java|rust|html|css|sql|bug|debug|regex|algoritmo|compila|refactor)\b/i;
+
+const ANALYSIS_TASK_RE =
+  /\b(analiza|an[aá]lisis|explica\s+(?:a\s+fondo|con\s+detalle|en\s+detalle)|paso\s+a\s+paso|diferencia(?:s)?\s+entre|compara|comparaci[oó]n|desglosa|profundiza|por\s+qu[eé]\s+se\s+usa|matices)\b/i;
+
+export function inferAutoRouteTask(config: AiConfig, params: CallTutorParams): AutoRouteTask {
+  if (params.imageBase64 || (params.images && params.images.length > 0) || params.audioBase64) {
+    return 'vision';
+  }
+  const lastUserRaw = [...params.messages].reverse().find((m) => m.role === 'user')?.text ?? '';
+  const cleanUserText = lastUserRaw.replace(/\n*\[[^\]]{4,}\]\s*$/g, '').trim();
   const level = params.thinkingLevelOverride ?? config.thinkingLevel;
-  if (level === 'high' || level === 'ultra') return 'analysis';
+
+  if (CODE_TASK_RE.test(cleanUserText)) return 'code';
+  if (
+    level === 'high' ||
+    level === 'ultra' ||
+    cleanUserText.length >= 180 ||
+    ANALYSIS_TASK_RE.test(cleanUserText)
+  ) {
+    return 'analysis';
+  }
+  if (level === 'low' && (cleanUserText.length <= 65 || params.interactionKind === 'call')) {
+    return 'fast';
+  }
   return 'chat';
+}
+
+export function isProviderWideAuthOrNetworkError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /\b(401|403|unauthorized|forbidden|invalid[_\s-]*api[_\s-]*key|api key not valid|missing authentication|networkerror|failed to fetch|econnrefused|enotfound|eai_again|etimedout|socket hang up|sin conexi[oó]n)\b/i.test(
+    msg,
+  );
 }
 
 export async function callAiTutorModel(config: AiConfig, params: CallTutorParams): Promise<string> {
@@ -67,20 +97,32 @@ export async function callAiTutorModel(config: AiConfig, params: CallTutorParams
   }
 
   const task = inferAutoRouteTask(config, params);
-  const candidates = resolveAutoRouteCandidates(config, task).slice(0, 3);
+  const candidates = resolveAutoRouteCandidates(config, task);
+  const failedProviders = new Set<string>();
   let lastError: unknown;
-  for (let i = 0; i < candidates.length; i += 1) {
-    const candidate = candidates[i];
+  let attempts = 0;
+
+  for (const candidate of candidates) {
+    if (attempts >= MAX_AUTO_ROUTE_ATTEMPTS) break;
+    const providerKey = `${candidate.provider}:${candidate.activeCustomProviderId || ''}`;
+    if (failedProviders.has(providerKey)) continue;
     const preset = AI_PROVIDER_PRESETS[candidate.provider];
     if (preset.needsApiKey && !getProviderApiKey(candidate, candidate.provider)) continue;
+
+    attempts += 1;
     try {
-      return await getAiProviderAdapter(candidate.provider).callTutor(candidate, params);
+      const reply = await getAiProviderAdapter(candidate.provider).callTutor(candidate, params);
+      params.onModelResolved?.({
+        provider: candidate.provider,
+        model: candidate.model,
+        switched: attempts > 1,
+      });
+      return reply;
     } catch (err) {
       lastError = err;
-      if (i < candidates.length - 1 && isRateLimitOrQuotaError(err)) {
-        continue;
+      if (isProviderWideAuthOrNetworkError(err)) {
+        failedProviders.add(providerKey);
       }
-      throw err;
     }
   }
   throw lastError instanceof Error
@@ -102,27 +144,101 @@ export async function callAiTutorModelStream(
   }
 
   const task = inferAutoRouteTask(config, params);
-  const candidates = resolveAutoRouteCandidates(config, task).slice(0, 3);
-  let lastError: unknown;
-  for (let i = 0; i < candidates.length; i += 1) {
-    const candidate = candidates[i];
+  const level = params.thinkingLevelOverride ?? config.thinkingLevel;
+  const allCandidates = resolveAutoRouteCandidates(config, task).filter((candidate) => {
     const preset = AI_PROVIDER_PRESETS[candidate.provider];
-    if (preset.needsApiKey && !getProviderApiKey(candidate, candidate.provider)) continue;
+    return !preset.needsApiKey || Boolean(getProviderApiKey(candidate, candidate.provider));
+  });
+  const failedProviders = new Set<string>();
+  let lastError: unknown;
+  let attempts = 0;
+
+  for (let i = 0; i < allCandidates.length; i += 1) {
+    if (attempts >= MAX_AUTO_ROUTE_ATTEMPTS) break;
+    if (callbacks.signal?.aborted) break;
+    const candidate = allCandidates[i];
+    const providerKey = `${candidate.provider}:${candidate.activeCustomProviderId || ''}`;
+    if (failedProviders.has(providerKey)) continue;
+
+    const hasMoreCandidates =
+      attempts + 1 < MAX_AUTO_ROUTE_ATTEMPTS &&
+      allCandidates.slice(i + 1).some((c) => {
+        const pk = `${c.provider}:${c.activeCustomProviderId || ''}`;
+        return !failedProviders.has(pk);
+      });
+
+    attempts += 1;
     let emitted = false;
+    let stallTimedOut = false;
+    const attemptAbort = new AbortController();
+    const onParentAbort = () => attemptAbort.abort();
+    if (callbacks.signal) {
+      callbacks.signal.addEventListener('abort', onParentAbort, { once: true });
+    }
+    const stallMs = level === 'low' ? 18000 : 30000;
+    let stallTimer: ReturnType<typeof setTimeout> | null =
+      hasMoreCandidates && level !== 'ultra'
+        ? setTimeout(() => {
+            if (!emitted && !callbacks.signal?.aborted) {
+              stallTimedOut = true;
+              attemptAbort.abort();
+            }
+          }, stallMs)
+        : null;
+
+    const clearStallTimer = () => {
+      if (stallTimer !== null) {
+        clearTimeout(stallTimer);
+        stallTimer = null;
+      }
+    };
+
     try {
-      return await getAiProviderAdapter(candidate.provider).streamTutor(candidate, params, {
+      const reply = await getAiProviderAdapter(candidate.provider).streamTutor(candidate, params, {
         ...callbacks,
+        signal: attemptAbort.signal,
         onToken: (delta, fullText) => {
-          emitted = true;
+          if (!emitted) {
+            emitted = true;
+            clearStallTimer();
+            callbacks.onModelResolved?.({
+              provider: candidate.provider,
+              model: candidate.model,
+              switched: attempts > 1,
+            });
+          }
           callbacks.onToken(delta, fullText);
         },
       });
-    } catch (err) {
-      lastError = err;
-      if (!emitted && i < candidates.length - 1 && isRateLimitOrQuotaError(err)) {
-        continue;
+      clearStallTimer();
+      if (stallTimedOut && !emitted) {
+        throw new Error(`El modelo ${candidate.model} tardó demasiado en responder.`);
       }
-      throw err;
+      if (!emitted && !callbacks.signal?.aborted && !reply.trim()) {
+        throw new Error(`El modelo ${candidate.model} devolvió una respuesta vacía.`);
+      }
+      if (!emitted && reply.trim()) {
+        callbacks.onModelResolved?.({
+          provider: candidate.provider,
+          model: candidate.model,
+          switched: attempts > 1,
+        });
+      }
+      return reply;
+    } catch (err) {
+      clearStallTimer();
+      lastError = err;
+      if (callbacks.signal?.aborted || emitted) {
+        throw err;
+      }
+      if (isProviderWideAuthOrNetworkError(err)) {
+        failedProviders.add(providerKey);
+      }
+    } finally {
+      clearStallTimer();
+      if (callbacks.signal) {
+        callbacks.signal.removeEventListener('abort', onParentAbort);
+      }
     }
   }
   throw lastError instanceof Error

@@ -13,7 +13,7 @@ import { getCatalogModelQuota } from './pricingQuota';
 import type { LocalAiDiscovery } from './transport';
 
 const NON_CHAT_AUTO_ROUTE_RE =
-  /(whisper|tts|embedding|embed|dall-e|moderation|lyria|imagen|veo|sora|flux|stable-diffusion|rerank|transcribe)/i;
+  /(whisper|tts|embedding|embed|dall-e|moderation|lyria|imagen|veo|sora|flux|stable-diffusion|rerank|transcribe|nano-banana|-image(?:-|$)|customtools)/i;
 
 export const CLOUD_PROVIDER_IDS: readonly AiProviderId[] = [
   'gemini',
@@ -141,7 +141,7 @@ const REASONING_MODEL_RE =
   /(reasoner|thinking|\br1\b|\bo1\b|\bo3\b|\bo4\b|2\.5-pro|3\.7-sonnet|opus|sonnet-4|gpt-5|large|70b|32b|31b|27b)/i;
 
 const FAST_MODEL_RE =
-  /(flash-lite|flash|nano|mini|haiku|instant|8b|3b|4b|7b|small|turbo|openrouter\/free)/i;
+  /(flash-lite|flash(?!.*pro)|\bmini\b|\bnano\b|\bhaiku\b|\binstant\b|\b(?:8b|7b|4b|3b|2b)\b|\bsmall\b|\bturbo\b|openrouter\/free)/i;
 
 function formatCompactPrice(val: number): string {
   if (!Number.isFinite(val) || val <= 0) return '$0';
@@ -383,7 +383,18 @@ export function isRateLimitOrQuotaError(err: unknown): boolean {
   );
 }
 
-export type AutoRouteTask = 'chat' | 'vision' | 'analysis' | 'fast';
+export type AutoRouteTask = 'chat' | 'vision' | 'analysis' | 'code' | 'fast';
+
+const FAST_CANDIDATE_RE =
+  /(flash-lite|flash(?!.*pro)|\bmini\b|\bnano\b|\bhaiku\b|\binstant\b|\b(?:8b|7b|4b|3b|2b)\b|\bsmall\b|26b)/i;
+const ULTRA_FAST_RE = /(flash-lite|\bmini\b|\bnano\b|\bhaiku\b|\binstant\b)/i;
+const HEAVY_MODEL_RE = /(pro\b|opus|reasoner|-r1\b|\br1\b|70b|72b|120b|405b|max\b|ultra\b|large\b)/i;
+const CODE_STRONG_RE =
+  /(codex|coder|sonnet|claude|gpt-4\.1|gpt-5|deepseek|qwen|pro\b|gemini-2\.5-pro|gemini-3|31b)/i;
+const TINY_MODEL_RE = /(lite|\bnano\b|\b(?:3b|4b|2b)\b)/i;
+const BALANCED_CHAT_RE =
+  /(flash(?!-lite)|gpt-4o-mini|gpt-4\.1-mini|haiku|deepseek-chat|mistral-small|gemma-4-31b|openrouter\/free)/i;
+const UNSTABLE_ALIAS_RE = /(-latest|-preview|-exp)/i;
 
 export function resolveAutoRouteCandidates(
   config: AiConfig,
@@ -421,18 +432,39 @@ export function resolveAutoRouteCandidates(
     if (pool === 'paid' && (classified.isLocal || classified.isFree)) return;
     if (pool === 'local' && !classified.isLocal) return;
 
+    const idLow = modelMeta.id.toLowerCase();
+    const isStableGa = !UNSTABLE_ALIAS_RE.test(idLow);
+    const isFastMatch = classified.isFast || FAST_CANDIDATE_RE.test(idLow);
+    const isHeavyMatch = HEAVY_MODEL_RE.test(idLow);
+    const isTinyMatch = TINY_MODEL_RE.test(idLow);
+
     let score = 0;
-    if (
-      provider === config.provider &&
-      modelMeta.id === config.model &&
-      (!customEntry || config.activeCustomProviderId === customEntry.id)
-    ) {
-      score += 25;
+    if (task === 'fast') {
+      if (isFastMatch) score += 36;
+      if (ULTRA_FAST_RE.test(idLow)) score += 6;
+      if (isHeavyMatch && !ULTRA_FAST_RE.test(idLow)) score -= 25;
+      if (isStableGa) score += 6;
+    } else if (task === 'vision') {
+      score += classified.supportsVision ? 55 : -60;
+      if (isFastMatch) score += 10;
+    } else if (task === 'code') {
+      if (CODE_STRONG_RE.test(idLow)) score += 38;
+      if (classified.supportsReasoning) score += 14;
+      if (isTinyMatch) score -= 15;
+    } else if (task === 'analysis') {
+      if (isHeavyMatch || classified.supportsReasoning) score += 40;
+      if (isTinyMatch) score -= 18;
+    } else {
+      if (BALANCED_CHAT_RE.test(idLow)) score += 24;
+      else score += isFastMatch ? 14 : 10;
+      if (isStableGa) score += 5;
     }
-    if (task === 'vision') score += classified.supportsVision ? 50 : -40;
-    if (task === 'analysis') score += classified.supportsReasoning ? 35 : 0;
-    if (task === 'fast') score += classified.isFast ? 30 : 0;
-    if (task === 'chat') score += classified.isFast ? 12 : 6;
+
+    // Desempate suave por preferencia del usuario sin sobrescribir la idoneidad por tarea
+    if (provider === config.provider && (!customEntry || config.activeCustomProviderId === customEntry.id)) {
+      score += 6;
+      if (modelMeta.id === config.model) score += 4;
+    }
     if (pool === 'all' && !classified.isLocal) score += 8;
     if (pool === 'all' && classified.isFree) score += 6;
     if (classified.privacyTier === 'no_train') score += 3;
@@ -457,7 +489,7 @@ export function resolveAutoRouteCandidates(
       config.provider === pid && config.baseUrl.trim()
         ? config.baseUrl.trim()
         : AI_PROVIDER_PRESETS[pid].baseUrl;
-    const entries = getProviderModelEntries(config, pid, localServers).slice(0, 10);
+    const entries = getProviderModelEntries(config, pid, localServers).slice(0, 12);
     for (const entry of entries) {
       pushCandidate(pid, entry, key, baseUrl);
     }

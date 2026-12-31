@@ -96,6 +96,8 @@ export {
   callAiTutorModel,
   callAiTutorModelStream,
   getAiProviderAdapter,
+  inferAutoRouteTask,
+  isProviderWideAuthOrNetworkError,
   registerAiProviderAdapter,
   resetAiProviderRegistry,
   testAiConnection,

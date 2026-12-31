@@ -1,5 +1,5 @@
 import type { AiConfig } from '../../../types/app';
-import { AI_PROVIDER_PRESETS } from '../presets';
+import { AI_PROVIDER_PRESETS, sanitizeApiKeyInput } from '../presets';
 import { getGeminiThinkingConfig } from '../thinking';
 import { aiRequest, runRawStream } from '../transport';
 import {
@@ -63,17 +63,22 @@ export const geminiAdapter: AiProviderAdapter = {
       resolveTutorContext(config, params, 'reading');
 
     const thinkCfg = getGeminiThinkingConfig(model, level);
-    const geminiThinkReserve =
-      thinkCfg && typeof thinkCfg.thinkingBudget === 'number' ? thinkCfg.thinkingBudget : 0;
 
-    const attemptGemini = (includeThinking: boolean, includeImage: boolean) => {
+    const attemptGemini = (
+      thinkOverride: Record<string, unknown> | null,
+      includeImage: boolean,
+    ) => {
+      const reserve =
+        thinkOverride && typeof thinkOverride.thinkingBudget === 'number'
+          ? thinkOverride.thinkingBudget
+          : 0;
       const generationConfig: Record<string, unknown> = {
         temperature: 0.55,
-        maxOutputTokens: includeThinking ? maxTokens + geminiThinkReserve : maxTokens,
+        maxOutputTokens: thinkOverride ? maxTokens + reserve : maxTokens,
         responseMimeType: 'application/json',
       };
-      if (includeThinking && thinkCfg) {
-        generationConfig.thinkingConfig = thinkCfg;
+      if (thinkOverride) {
+        generationConfig.thinkingConfig = thinkOverride;
       }
       return aiRequest({
         url: `${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
@@ -88,12 +93,15 @@ export const geminiAdapter: AiProviderAdapter = {
       });
     };
 
-    let res = await attemptGemini(Boolean(thinkCfg), hasImage);
+    let res = await attemptGemini(thinkCfg, hasImage);
+    if (!res.ok && (res.status === 400 || res.status === 422) && thinkCfg?.thinkingLevel === 'minimal') {
+      res = await attemptGemini({ thinkingLevel: 'low' }, hasImage);
+    }
     if (!res.ok && (res.status === 400 || res.status === 422) && thinkCfg) {
-      res = await attemptGemini(false, hasImage);
+      res = await attemptGemini(null, hasImage);
     }
     if (!res.ok && (res.status === 400 || res.status === 422) && hasImage) {
-      res = await attemptGemini(false, false);
+      res = await attemptGemini(null, false);
       if (res.ok) params.onVisionUnsupported?.();
     }
 
@@ -154,19 +162,24 @@ export const geminiAdapter: AiProviderAdapter = {
     };
 
     const thinkCfg = getGeminiThinkingConfig(model, level);
-    const geminiThinkReserve =
-      thinkCfg && typeof thinkCfg.thinkingBudget === 'number' ? thinkCfg.thinkingBudget : 0;
 
-    const attemptGeminiStream = async (includeThinking: boolean, includeImage: boolean) => {
+    const attemptGeminiStream = async (
+      thinkOverride: Record<string, unknown> | null,
+      includeImage: boolean,
+    ) => {
       fullText = '';
       let buf = '';
+      const reserve =
+        thinkOverride && typeof thinkOverride.thinkingBudget === 'number'
+          ? thinkOverride.thinkingBudget
+          : 0;
       const genConfig: Record<string, unknown> = {
         temperature,
-        maxOutputTokens: includeThinking ? maxTokens + geminiThinkReserve : maxTokens,
+        maxOutputTokens: thinkOverride ? maxTokens + reserve : maxTokens,
         responseMimeType: kind === 'reading' ? 'application/json' : 'text/plain',
       };
-      if (includeThinking && thinkCfg) {
-        genConfig.thinkingConfig = thinkCfg;
+      if (thinkOverride) {
+        genConfig.thinkingConfig = thinkOverride;
       }
 
       return runRawStream(
@@ -232,12 +245,15 @@ export const geminiAdapter: AiProviderAdapter = {
       );
     };
 
-    let res = await attemptGeminiStream(Boolean(thinkCfg), hasImage);
+    let res = await attemptGeminiStream(thinkCfg, hasImage);
+    if (!res.ok && (res.status === 400 || res.status === 422) && thinkCfg?.thinkingLevel === 'minimal') {
+      res = await attemptGeminiStream({ thinkingLevel: 'low' }, hasImage);
+    }
     if (!res.ok && (res.status === 400 || res.status === 422) && thinkCfg) {
-      res = await attemptGeminiStream(false, hasImage);
+      res = await attemptGeminiStream(null, hasImage);
     }
     if (!res.ok && (res.status === 400 || res.status === 422) && hasImage) {
-      res = await attemptGeminiStream(false, false);
+      res = await attemptGeminiStream(null, false);
       if (res.ok) params.onVisionUnsupported?.();
     }
 
@@ -255,7 +271,7 @@ export const geminiAdapter: AiProviderAdapter = {
   async testConnection(config: AiConfig): Promise<AiConnectionTestResult> {
     const preset = AI_PROVIDER_PRESETS[config.provider];
     const base = (config.baseUrl || preset.baseUrl).replace(/\/+$/, '');
-    const key = config.apiKey.trim();
+    const key = sanitizeApiKeyInput(config.apiKey || config.apiKeysByProvider?.[config.provider]);
     try {
       const res = await aiRequest({
         url: `${base}/models?key=${encodeURIComponent(key)}`,
@@ -279,7 +295,13 @@ export const geminiAdapter: AiProviderAdapter = {
       const models = (json.models ?? [])
         .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
         .map((m) => (m.name || '').replace(/^models\//, ''))
-        .filter((name) => name && !/(embedding|imagen|veo|tts|aqa|lyria)/i.test(name))
+        .filter(
+          (name) =>
+            name &&
+            !/(embedding|imagen|veo|tts|aqa|lyria|nano-banana|-image(?:-|$)|customtools)/i.test(
+              name,
+            ),
+        )
         .slice(0, 30);
       return {
         ok: true,

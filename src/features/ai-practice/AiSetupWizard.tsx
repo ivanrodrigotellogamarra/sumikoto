@@ -868,8 +868,9 @@ export const AiSetupWizard: React.FC<AiSetupWizardProps> = ({
                   {autoRouteOn ? <span className="ai-meta-pill is-free">Adaptativo</span> : null}
                 </div>
                 <span>
-                  Elige el mejor modelo según tu tarea (conversación, visión/pantalla, análisis o
-                  rápida) y cambia solo al llegar al límite (incluye tus empresas personalizadas).
+                  Elige el mejor modelo según tu petición (rápida, conversación, código, visión o
+                  análisis) y cambia automáticamente a otro modelo o proveedor si alguno falla o
+                  llega al límite.
                 </span>
               </div>
               <button

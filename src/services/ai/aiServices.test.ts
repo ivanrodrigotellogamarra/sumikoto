@@ -12,6 +12,7 @@ import {
   formatWebSearchContextBlock,
   getAiProviderAdapter,
   getCatalogModelQuota,
+  inferAutoRouteTask,
   isAiConfigReady,
   loadCachedDynamicGlosses,
   parseSubtitleContextWords,
@@ -26,6 +27,7 @@ import {
   wrapPcm16ToWavDataUrl,
   type AiProviderAdapter,
 } from './index';
+import { getGeminiThinkingConfig } from './thinking';
 import { runRawStream } from './transport';
 
 function makeConfig(overrides: Partial<AiConfig> = {}): AiConfig {
@@ -431,5 +433,157 @@ describe('openAiCompatibleAdapter OpenRouter auth hardening', () => {
         { onToken: () => {} },
       ),
     ).rejects.toThrow(/sk-or-v1-/);
+  });
+});
+
+describe('Gemini thinking config & Auto-Route failover', () => {
+  afterEach(() => {
+    resetAiProviderRegistry();
+  });
+
+  it('sets explicit thinking budgets for gemini-flash-latest, lite, pro-latest, gemma-4, and gemini-3', () => {
+    expect(getGeminiThinkingConfig('gemini-flash-latest', 'low')).toEqual({ thinkingBudget: 0 });
+    expect(getGeminiThinkingConfig('gemini-flash-lite-latest', 'low')).toEqual({
+      thinkingBudget: 0,
+    });
+    expect(getGeminiThinkingConfig('gemini-pro-latest', 'low')).toEqual({ thinkingBudget: 128 });
+    expect(getGeminiThinkingConfig('gemma-4-31b-it', 'low')).toEqual({ thinkingBudget: 0 });
+    expect(getGeminiThinkingConfig('gemini-3-flash-preview', 'low')).toEqual({
+      thinkingLevel: 'minimal',
+    });
+    expect(getGeminiThinkingConfig('gemini-3.1-pro-preview', 'low')).toEqual({
+      thinkingLevel: 'low',
+    });
+  });
+
+  it('classifies requests accurately in inferAutoRouteTask', () => {
+    const baseCfg = makeConfig({ thinkingLevel: 'low' });
+    expect(
+      inferAutoRouteTask(baseCfg, {
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', text: 'hola' }],
+      }),
+    ).toBe('fast');
+    expect(
+      inferAutoRouteTask(baseCfg, {
+        systemPrompt: 'sys',
+        messages: [
+          { role: 'user', text: 'explica a fondo la diferencia entre は y が paso a paso' },
+        ],
+      }),
+    ).toBe('analysis');
+    expect(
+      inferAutoRouteTask(baseCfg, {
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', text: 'escribe un script en python para leer un json' }],
+      }),
+    ).toBe('code');
+    expect(
+      inferAutoRouteTask(baseCfg, {
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', text: '¿qué ves?' }],
+        imageBase64: 'abc',
+      }),
+    ).toBe('vision');
+  });
+
+  it('fails over across models and skips broken providers on auth errors in callAiTutorModel and callAiTutorModelStream', async () => {
+    const calls: string[] = [];
+    let resolvedInfo: { provider: string; model: string; switched: boolean } | null = null;
+    const fakeGemini: AiProviderAdapter = {
+      protocol: 'gemini',
+      callTutor: vi.fn(async (cfg) => {
+        calls.push(`call:${cfg.provider}:${cfg.model}`);
+        if (cfg.model === 'gemini-2.5-flash-lite') throw new Error('Gemini respondió 500: boom');
+        if (cfg.model === 'gemini-2.5-flash') throw new Error('Gemini respondió 404: not found');
+        return 'ok-from-third';
+      }),
+      streamTutor: vi.fn(async (cfg, _p, _cbs) => {
+        calls.push(`stream:${cfg.provider}:${cfg.model}`);
+        throw new Error('Gemini respondió 401: invalid api key');
+      }),
+      testConnection: vi.fn(),
+    };
+    const fakeOpenAi: AiProviderAdapter = {
+      protocol: 'openai_compatible',
+      callTutor: vi.fn(async (cfg) => {
+        calls.push(`call:${cfg.provider}:${cfg.model}`);
+        return 'ok-from-openai';
+      }),
+      streamTutor: vi.fn(async (cfg, _p, cbs) => {
+        calls.push(`stream:${cfg.provider}:${cfg.model}`);
+        cbs.onToken('hola!', 'hola!');
+        return 'hola!';
+      }),
+      testConnection: vi.fn(),
+    };
+    registerAiProviderAdapter('gemini', fakeGemini);
+    registerAiProviderAdapter('openai', fakeOpenAi);
+
+    const cfg = makeConfig({
+      provider: 'gemini',
+      apiKey: 'AIza-key',
+      model: 'gemini-2.5-flash-lite',
+      autoRouteEnabled: true,
+      autoRoutePool: 'all',
+      apiKeysByProvider: { gemini: 'AIza-key', openai: 'sk-proj-key' },
+      modelsByProvider: {
+        gemini: [
+          { id: 'gemini-2.5-flash-lite' },
+          { id: 'gemini-2.5-flash' },
+          { id: 'gemma-4-26b-a4b-it' },
+        ],
+        openai: [{ id: 'gpt-4o-mini' }],
+      },
+    });
+
+    const nonStreamReply = await callAiTutorModel(cfg, {
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', text: 'hola' }],
+      onModelResolved: (info) => {
+        resolvedInfo = info;
+      },
+    });
+    expect(nonStreamReply).toBe('ok-from-third');
+    expect(resolvedInfo).toEqual({
+      provider: 'gemini',
+      model: 'gemma-4-26b-a4b-it',
+      switched: true,
+    });
+
+    calls.length = 0;
+    resolvedInfo = null;
+    const streamReply = await callAiTutorModelStream(
+      cfg,
+      { systemPrompt: 'sys', messages: [{ role: 'user', text: 'hola' }] },
+      {
+        onToken: () => {},
+        onModelResolved: (info) => {
+          resolvedInfo = info;
+        },
+      },
+    );
+    expect(streamReply).toBe('hola!');
+    // Only 1 Gemini model attempted before 401 skipped the rest of Gemini and jumped straight to OpenAI
+    expect(calls.filter((c) => c.startsWith('stream:gemini:'))).toHaveLength(1);
+    expect(calls.at(-1)).toBe('stream:openai:gpt-4o-mini');
+    expect(resolvedInfo).toEqual({
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      switched: true,
+    });
+
+    // User abort must stop immediately without failing over
+    calls.length = 0;
+    const userCtrl = new AbortController();
+    userCtrl.abort();
+    await expect(
+      callAiTutorModelStream(
+        cfg,
+        { systemPrompt: 'sys', messages: [{ role: 'user', text: 'hola' }] },
+        { onToken: () => {}, signal: userCtrl.signal },
+      ),
+    ).rejects.toThrow();
+    expect(calls).toHaveLength(0);
   });
 });

@@ -307,4 +307,41 @@ describe('smartDetectApiKey', () => {
       true,
     );
   });
+
+  it('ranks fast GA vs heavy/code models by task fit and filters nano-banana/image/customtools', () => {
+    const cfg = {
+      ...DEFAULT_AI_CONFIG,
+      provider: 'gemini' as const,
+      apiKey: 'AIza-key',
+      model: 'gemini-flash-latest',
+      autoRouteEnabled: true,
+      autoRoutePool: 'all' as const,
+      apiKeysByProvider: { gemini: 'AIza-key' },
+      modelsByProvider: {
+        gemini: [
+          { id: 'gemini-2.5-pro' },
+          { id: 'gemini-flash-latest' },
+          { id: 'gemini-2.5-flash-lite' },
+          { id: 'gemini-2.5-flash' },
+          { id: 'nano-banana-pro-preview' },
+          { id: 'gemini-2.5-flash-image' },
+          { id: 'gemini-3.1-pro-preview-customtools' },
+        ],
+      },
+    };
+
+    const fastList = resolveAutoRouteCandidates(cfg, 'fast');
+    const fastIds = fastList.map((c) => c.model);
+    expect(fastIds).not.toContain('nano-banana-pro-preview');
+    expect(fastIds).not.toContain('gemini-2.5-flash-image');
+    expect(fastIds).not.toContain('gemini-3.1-pro-preview-customtools');
+    expect(fastIds[0]).toBe('gemini-2.5-flash-lite');
+    expect(fastIds.indexOf('gemini-2.5-flash')).toBeLessThan(fastIds.indexOf('gemini-2.5-pro'));
+
+    const analysisList = resolveAutoRouteCandidates(cfg, 'analysis');
+    expect(analysisList[0].model).toBe('gemini-2.5-pro');
+
+    const codeList = resolveAutoRouteCandidates(cfg, 'code');
+    expect(codeList[0].model).toBe('gemini-2.5-pro');
+  });
 });

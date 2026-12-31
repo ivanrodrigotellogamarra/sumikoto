@@ -1940,7 +1940,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
                     <span>{chatStream.webSearchingQuery}</span>
                   </div>
                 ) : (
-                  <div className="ai-thinking-pill">Pensando en japonés…</div>
+                  <div className="ai-thinking-pill">Pensando…</div>
                 )
               ) : null}
             </div>

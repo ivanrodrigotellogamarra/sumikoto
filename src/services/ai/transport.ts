@@ -27,7 +27,7 @@ export interface LocalAiDiscovery {
 }
 
 export const NON_CHAT_MODEL_RE =
-  /(whisper|tts|embedding|embed|dall-e|moderation|lyria|imagen|veo|sora|flux|stable-diffusion|rerank|transcribe)/i;
+  /(whisper|tts|embedding|embed|dall-e|moderation|lyria|imagen|veo|sora|flux|stable-diffusion|rerank|transcribe|nano-banana|-image(?:-|$)|customtools)/i;
 
 export function extractLocalPortFromUrl(rawUrl?: string): string | null {
   if (!rawUrl) return null;
@@ -426,7 +426,13 @@ function parseProviderModelsResponse(
                 : undefined,
           } as AiDiscoveredModel;
         })
-        .filter((m) => m.id && !/(embedding|imagen|veo|tts|aqa|lyria)/i.test(m.id));
+        .filter(
+          (m) =>
+            m.id &&
+            !/(embedding|imagen|veo|tts|aqa|lyria|nano-banana|-image(?:-|$)|customtools)/i.test(
+              m.id,
+            ),
+        );
       return models.length > 0 ? models.slice(0, 40) : fallback();
     } catch {
       return fallback();
