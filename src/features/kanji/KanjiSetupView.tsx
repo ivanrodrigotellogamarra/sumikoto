@@ -175,28 +175,30 @@ export const KanjiSetupView: React.FC<KanjiSetupViewProps> = ({
         ))}
       </div>
 
-      <div className="selector-mode-pills" role="group" aria-label="Mostrar lectura">
-        <button
-          type="button"
-          className={`mode-pill-btn ${settings.showKanaReading ? 'is-active' : ''}`}
-          onClick={() => {
-            soundEngine.playHover();
-            onUpdateSettings({ showKanaReading: true });
-          }}
-        >
-          Con kana
-        </button>
-        <button
-          type="button"
-          className={`mode-pill-btn ${!settings.showKanaReading ? 'is-active' : ''}`}
-          onClick={() => {
-            soundEngine.playHover();
-            onUpdateSettings({ showKanaReading: false });
-          }}
-        >
-          Solo significado
-        </button>
-      </div>
+      {practiceMode === 'single' ? (
+        <div className="selector-mode-pills" role="group" aria-label="Mostrar lectura">
+          <button
+            type="button"
+            className={`mode-pill-btn ${settings.showKanaReading ? 'is-active' : ''}`}
+            onClick={() => {
+              soundEngine.playHover();
+              onUpdateSettings({ showKanaReading: true });
+            }}
+          >
+            Con kana
+          </button>
+          <button
+            type="button"
+            className={`mode-pill-btn ${!settings.showKanaReading ? 'is-active' : ''}`}
+            onClick={() => {
+              soundEngine.playHover();
+              onUpdateSettings({ showKanaReading: false });
+            }}
+          >
+            Solo significado
+          </button>
+        </div>
+      ) : null}
     </div>
 
     {sourceKanjiCards.length === 0 ? (

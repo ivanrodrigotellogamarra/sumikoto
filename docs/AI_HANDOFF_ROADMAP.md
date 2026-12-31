@@ -8,7 +8,7 @@ Este documento sirve como **memoria técnica viva** dentro del repositorio para 
 
 ## 1. Estado actual verificado
 
-- **Rama principal**: `main` (último commit verificado en remoto: **`41f1b2b`**, modos `Palabra completa` y `Oración completa` en `KANJI` listos para push).
+- **Rama principal**: `main` (último commit verificado en remoto: **`6dc3cda`**, ocultada la pista de kana en `Palabra completa` y `Oración completa` + regla **`R-07`** listos para push).
 - **Rama histórica**: `refactor/solid-tests-storybook` se conserva en `5d56bc4` (todo su contenido ya fue fusionado por fast-forward a `main`).
 - **Suites de verificación (estado local sobre `41f1b2b`)**:
   - `npm run test:py` (Python 3.11 en `%APPDATA%\sumikoto\stt_venv`): **55/55 OK**
@@ -203,7 +203,8 @@ Probados en vivo en `%APPDATA%\sumikoto\stt_venv` (entorno aislado) con WAV ES d
 ---
 
 ## 6. Historial reciente resumido (de más nuevo a más antiguo)
-- `(local)` — **Nuevos modos `Palabra completa` y `Oración completa` en `KANJI` (reconocedor secuencial + tramos progresivos)**:
+- `(local)` — **Sin pista de kana en `Palabra completa` y `Oración completa` de `KANJI` (regla `R-07`)**: quitada la línea `.kanji-word-kana` en la rama panorámica de `KanjiSessionView.tsx` y oculto el toggle `Con kana / Solo significado` en `KanjiSetupView.tsx` fuera del modo `1 kanji` (manteniendo `Con kana` intacto en `1 kanji`). Registrada la regla **`R-07`** en [`VISUAL_DESIGN_GUIDE.md`](VISUAL_DESIGN_GUIDE.md) con aserciones guardia en `KanjiModal.test.tsx`.
+- `6dc3cda` — **Nuevos modos `Palabra completa` y `Oración completa` en `KANJI` (reconocedor secuencial + tramos progresivos)**:
   - **Tipos y persistencia (`src/types/kanji.ts`, `studyModesRepository.ts`)**: añadido `KanjiPracticeMode = 'single' | 'word' | 'sentence'` en `KanjiPracticeSettings` (`practiceMode`, default `'single'`, validado al cargar).
   - **Reconocedor secuencial (`handwritingRecognizer.ts`)**: añadidos `normalizeJapaneseSequence` (conserva `ー` y `々`) y `recognizeJapaneseSequenceAsync` (`maxScaledWidth: 2400`, timeout `2600 ms`, fallback offline a `recognizeAutoWord`) con coincidencia completa (top 5), coincidencia progresiva por prefijos/tramos (top 3) y detección `missingKanjiOnly` cuando se traza solo kana faltando kanji.
   - **UI panorámica (`KanjiDrawCanvas.tsx`, `kanjiUtils.ts`, `useKanjiSession.ts`, `KanjiSetupView.tsx`, `KanjiSessionView.tsx`, `KanjiModal.tsx`, `KanjiSummaryView.tsx`, CSS `08`/`11`/`16`)**: selector de 3 modos (`1 kanji`, `Palabra completa`, `Oración completa`) reutilizando los contextos reales del mazo (`buildFullSentenceTarget`); lienzos `960×280` (`word`) y `1080×260` (`sentence`) con guías de columna, botón `↶ Tramo`, atajos `backspaceChar`/`clearAll`, casillas kanji/kana/puntuación y QA visual en `1280×720` (`Tinta Clara`, `Tinta Negra` con papel `#f4eedd`, `Pixel Art` con esquinas `0px`, 0 scrollbars, 0 errores consola/red). Tests: Vitest **63/63 (360/360)**, Python **55/55**, `node --check` **17/17**, bundle inicial **374.10 kB** (`KanjiModal` lazy `39.64 kB`).

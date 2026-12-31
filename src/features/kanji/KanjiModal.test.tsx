@@ -167,10 +167,12 @@ describe('KanjiModal', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Palabra completa' }));
+    expect(screen.queryByRole('button', { name: 'Con kana' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /palabra completa\)/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /palabra completa\)/i }));
 
     expect(screen.getByLabelText('Progreso de la palabra completa')).toBeInTheDocument();
+    expect(screen.queryByText('いう')).not.toBeInTheDocument();
     const canvas = screen.getByLabelText('Lienzo de trazo de palabra completa');
     fireEvent.pointerDown(canvas, { pointerId: 1, button: 0, clientX: 40, clientY: 60 });
     fireEvent.pointerMove(canvas, { pointerId: 1, button: 0, clientX: 120, clientY: 80 });
@@ -233,12 +235,13 @@ describe('KanjiModal', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Oración completa' }));
+    expect(screen.queryByRole('button', { name: 'Con kana' })).not.toBeInTheDocument();
     expect(screen.getByText(/1 oraciones con kanji/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Trazar \(1 oración/i }));
 
     expect(screen.getByLabelText('Progreso de la oración')).toBeInTheDocument();
     expect(screen.getByText('Voy a decir "gracias" a mi amigo.')).toBeInTheDocument();
-    expect(screen.getByText('ともだちに「ありがとう」という。')).toBeInTheDocument();
+    expect(screen.queryByText('ともだちに「ありがとう」という。')).not.toBeInTheDocument();
     expect(screen.getByText('「')).toBeInTheDocument();
 
     const drawStrokeAndCheck = () => {

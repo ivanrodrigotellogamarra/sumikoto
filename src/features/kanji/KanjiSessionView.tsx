@@ -99,12 +99,6 @@ export const KanjiSessionView: React.FC<KanjiSessionViewProps> = ({
             {exerciseTarget.promptEs}
           </h3>
 
-          {settings.showKanaReading ? (
-            <p className={`kanji-word-kana ${isSentence ? 'is-sentence' : ''}`} lang="ja">
-              {exerciseTarget.readingKana}
-            </p>
-          ) : null}
-
           {!isSentence && options.showNuance && currentCard.nuanceEs ? (
             <p className="kanji-word-nuance">({currentCard.nuanceEs})</p>
           ) : null}
