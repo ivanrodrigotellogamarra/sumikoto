@@ -140,10 +140,19 @@ export function useLiveVoiceCall({
   const chatPcmSendingRef = useRef(false);
   const chatFlushPendingRef = useRef(false);
   const chatDictateGenRef = useRef(0);
+  const chatDictateTurnGenRef = useRef(0);
+  const chatNeedStreamResetRef = useRef(false);
+  const chatHadEditWithoutAudioRef = useRef(false);
+  const chatTranscribingRef = useRef(false);
   const chatDictateBaseRef = useRef('');
   const chatSttFallbackRef = useRef(false);
   const stopChatDictationRef = useRef<((flushFinal: boolean) => void) | null>(null);
   const drainPcmStreamQueueRef = useRef<(() => Promise<void>) | null>(null);
+
+  const setChatTranscribingSync = useCallback((next: boolean) => {
+    chatTranscribingRef.current = next;
+    setChatTranscribing(next);
+  }, []);
 
   useEffect(() => {
     callActiveRef.current = callActive;
@@ -1092,10 +1101,11 @@ export function useLiveVoiceCall({
           chatChunksRef.current = [];
           releaseChatMicHardware();
           if (discard || myGen !== chatDictateGenRef.current || durMs < 220 || blob.size < 600) {
-            setChatTranscribing(false);
+            setChatTranscribingSync(false);
             return;
           }
-          setChatTranscribing(true);
+          const myTurnGen = chatDictateTurnGenRef.current;
+          setChatTranscribingSync(true);
           void (async () => {
             try {
               const wav = await encodeBlobToWav16kBase64(blob);
@@ -1106,7 +1116,9 @@ export function useLiveVoiceCall({
                 aiConfigRef.current.languageMode,
                 sttDeckWordsJa,
               );
-              if (myGen !== chatDictateGenRef.current) return;
+              if (myGen !== chatDictateGenRef.current || myTurnGen !== chatDictateTurnGenRef.current) {
+                return;
+              }
               if (sttRes?.ok && !sttRes.ignored && sttRes.text) {
                 const combined = joinDictatedText(chatDictateBaseRef.current, sttRes.text);
                 chatDictateBaseRef.current = combined;
@@ -1118,30 +1130,51 @@ export function useLiveVoiceCall({
                 );
               }
             } catch {
-              if (myGen === chatDictateGenRef.current) {
+              if (myGen === chatDictateGenRef.current && myTurnGen === chatDictateTurnGenRef.current) {
                 setErrorMsg('No se pudo transcribir el dictado.');
               }
             } finally {
-              if (myGen === chatDictateGenRef.current) {
-                setChatTranscribing(false);
+              if (myGen === chatDictateGenRef.current && myTurnGen === chatDictateTurnGenRef.current) {
+                setChatTranscribingSync(false);
               }
             }
           })();
         };
         rec.start();
       } catch {
-        setChatTranscribing(false);
+        setChatTranscribingSync(false);
         setErrorMsg('No se pudo iniciar la grabación de dictado.');
       }
     },
-    [aiConfigRef, chatInputRef, releaseChatMicHardware, setErrorMsg, setInputText, sttDeckWordsJa],
+    [
+      aiConfigRef,
+      chatInputRef,
+      releaseChatMicHardware,
+      setChatTranscribingSync,
+      setErrorMsg,
+      setInputText,
+      sttDeckWordsJa,
+    ],
   );
 
   const drainChatDictateQueue = useCallback(async () => {
     if (chatPcmSendingRef.current) return;
     chatPcmSendingRef.current = true;
     try {
-      while (chatPcmQueueRef.current.length > 0 || chatFlushPendingRef.current) {
+      while (
+        chatPcmQueueRef.current.length > 0 ||
+        chatFlushPendingRef.current ||
+        chatNeedStreamResetRef.current
+      ) {
+        const myGen = chatDictateGenRef.current;
+        if (chatNeedStreamResetRef.current) {
+          chatNeedStreamResetRef.current = false;
+          await resetSttStream();
+          if (myGen !== chatDictateGenRef.current) break;
+          if (chatPcmQueueRef.current.length === 0 && !chatFlushPendingRef.current) {
+            break;
+          }
+        }
         if (!chatRecordingRef.current && !chatFlushPendingRef.current) {
           chatPcmQueueRef.current = [];
           break;
@@ -1160,9 +1193,13 @@ export function useLiveVoiceCall({
           }
           b64 = int16ToBase64(merged);
         }
-        const myGen = chatDictateGenRef.current;
+        const myTurnGen = chatDictateTurnGenRef.current;
+        if (totalLen > 0) {
+          chatHadEditWithoutAudioRef.current = false;
+        }
         const res = await pushSttStreamChunk(b64, aiConfigRef.current.languageMode, isFlush);
         if (myGen !== chatDictateGenRef.current) break;
+        if (myTurnGen !== chatDictateTurnGenRef.current) continue;
 
         if (!res) {
           chatSttFallbackRef.current = true;
@@ -1178,7 +1215,7 @@ export function useLiveVoiceCall({
           if (chatRecordingRef.current) {
             void startChatFallbackRecorder(myGen);
           } else {
-            setChatTranscribing(false);
+            setChatTranscribingSync(false);
           }
           break;
         }
@@ -1189,7 +1226,7 @@ export function useLiveVoiceCall({
           setInputText(combined);
           requestAnimationFrame(() => chatInputRef.current?.focus());
           if (isFlush || !chatRecordingRef.current) {
-            setChatTranscribing(false);
+            setChatTranscribingSync(false);
             break;
           }
         } else if (
@@ -1200,17 +1237,49 @@ export function useLiveVoiceCall({
         ) {
           setInputText(joinDictatedText(chatDictateBaseRef.current, res.partial_text));
         } else if (isFlush || !chatRecordingRef.current) {
-          setChatTranscribing(false);
+          setChatTranscribingSync(false);
           break;
         }
       }
     } finally {
       chatPcmSendingRef.current = false;
-      if (!chatRecordingRef.current && !chatFlushPendingRef.current) {
-        setChatTranscribing(false);
+      if (!chatRecordingRef.current && !chatFlushPendingRef.current && !chatNeedStreamResetRef.current) {
+        setChatTranscribingSync(false);
       }
     }
-  }, [aiConfigRef, chatInputRef, setInputText, startChatFallbackRecorder]);
+  }, [aiConfigRef, chatInputRef, setChatTranscribingSync, setInputText, startChatFallbackRecorder]);
+
+  const handleChatInputChange = useCallback(
+    (nextVal: string) => {
+      setInputText(nextVal);
+      if (
+        chatRecordingRef.current ||
+        chatTranscribingRef.current ||
+        chatFlushPendingRef.current
+      ) {
+        chatDictateBaseRef.current = nextVal;
+        chatDictateTurnGenRef.current += 1;
+        chatPcmAccumRef.current = [];
+        chatPcmQueueRef.current = [];
+        if (chatRecordingRef.current) {
+          chatNeedStreamResetRef.current = true;
+          chatHadEditWithoutAudioRef.current = true;
+          if (!chatPcmSendingRef.current) {
+            void drainChatDictateQueue();
+          }
+        } else {
+          chatFlushPendingRef.current = false;
+          chatNeedStreamResetRef.current = false;
+          chatHadEditWithoutAudioRef.current = false;
+          setChatTranscribingSync(false);
+          if (!callActiveRef.current) {
+            void resetSttStream();
+          }
+        }
+      }
+    },
+    [drainChatDictateQueue, setChatTranscribingSync, setInputText],
+  );
 
   const stopChatDictation = useCallback(
     (flushFinal: boolean) => {
@@ -1222,10 +1291,14 @@ export function useLiveVoiceCall({
 
       if (!flushFinal) {
         chatDictateGenRef.current += 1;
+        chatDictateTurnGenRef.current += 1;
+        chatNeedStreamResetRef.current = false;
+        chatHadEditWithoutAudioRef.current = false;
+        chatDictateBaseRef.current = '';
         chatFlushPendingRef.current = false;
         chatPcmAccumRef.current = [];
         chatPcmQueueRef.current = [];
-        setChatTranscribing(false);
+        setChatTranscribingSync(false);
         if (wasFallbackActive) {
           discardChatRecRef.current = true;
           try {
@@ -1243,26 +1316,41 @@ export function useLiveVoiceCall({
 
       if (wasFallbackActive) {
         discardChatRecRef.current = false;
-        setChatTranscribing(true);
+        setChatTranscribingSync(true);
         try {
           chatRecRef.current?.stop();
         } catch {
           releaseChatMicHardware();
-          setChatTranscribing(false);
+          setChatTranscribingSync(false);
         }
         return;
       }
 
       releaseChatMicHardware();
+      if (
+        (chatNeedStreamResetRef.current || chatHadEditWithoutAudioRef.current) &&
+        chatPcmAccumRef.current.length < 1600 &&
+        chatPcmQueueRef.current.length === 0
+      ) {
+        chatPcmAccumRef.current = [];
+        chatNeedStreamResetRef.current = false;
+        chatHadEditWithoutAudioRef.current = false;
+        chatFlushPendingRef.current = false;
+        setChatTranscribingSync(false);
+        if (!callActiveRef.current) {
+          void resetSttStream();
+        }
+        return;
+      }
       if (chatPcmAccumRef.current.length > 0) {
         const tail = chatPcmAccumRef.current.splice(0, chatPcmAccumRef.current.length);
         chatPcmQueueRef.current.push(Int16Array.from(tail));
       }
       chatFlushPendingRef.current = true;
-      setChatTranscribing(true);
+      setChatTranscribingSync(true);
       void drainChatDictateQueue();
     },
-    [drainChatDictateQueue, releaseChatMicHardware],
+    [drainChatDictateQueue, releaseChatMicHardware, setChatTranscribingSync],
   );
   stopChatDictationRef.current = stopChatDictation;
 
@@ -1277,13 +1365,16 @@ export function useLiveVoiceCall({
       return;
     }
     const myGen = ++chatDictateGenRef.current;
+    chatDictateTurnGenRef.current += 1;
+    chatNeedStreamResetRef.current = false;
+    chatHadEditWithoutAudioRef.current = false;
     setErrorMsg('');
     chatSttFallbackRef.current = false;
     chatFlushPendingRef.current = false;
     chatPcmAccumRef.current = [];
     chatPcmQueueRef.current = [];
     chatDictateBaseRef.current = inputText;
-    setChatTranscribing(false);
+    setChatTranscribingSync(false);
     try {
       await resetSttStream();
       if (myGen !== chatDictateGenRef.current) return;
@@ -1355,6 +1446,7 @@ export function useLiveVoiceCall({
     drainChatDictateQueue,
     inputText,
     releaseChatMicHardware,
+    setChatTranscribingSync,
     setErrorMsg,
     stopChatDictation,
   ]);
@@ -1396,6 +1488,7 @@ export function useLiveVoiceCall({
     handleHangUp,
     handleOpenLiveCall,
     handleSendCallText,
+    handleChatInputChange,
     stopChatDictation,
     toggleChatMic,
   };

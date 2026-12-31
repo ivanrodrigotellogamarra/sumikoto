@@ -765,11 +765,17 @@ def transcribe_es_ja(
         p_ja = 0.0
         top_prob_f = 1.0
     elif native_auto_lang:
-        # Cohere 2 / Qwen3-ASR / Voxtral detectan ES/JA nativamente en la misma pasada.
-        chosen = ""
-        p_es = 0.5
-        p_ja = 0.5
-        top_prob_f = 0.5
+        if locked_lang in ("es", "ja"):
+            chosen = locked_lang
+            p_es = 1.0 if locked_lang == "es" else 0.0
+            p_ja = 1.0 if locked_lang == "ja" else 0.0
+            top_prob_f = 1.0
+        else:
+            # Cohere 2 / Qwen3-ASR / Voxtral detectan ES/JA nativamente en la misma pasada.
+            chosen = ""
+            p_es = 0.5
+            p_ja = 0.5
+            top_prob_f = 0.5
     elif locked_lang in ("es", "ja"):
         chosen = locked_lang
         p_es = 1.0 if locked_lang == "es" else 0.0
@@ -916,15 +922,33 @@ def transcribe_es_ja(
                 raise
     tx_info = tx_info if isinstance(tx_info, dict) else {}
 
+    def _collect_mic_segments(segs_iter):
+        parts = []
+        local_max_nsp = 0.0
+        local_last_raw = ""
+        for seg in segs_iter:
+            nsp = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
+            alp = float(getattr(seg, "avg_logprob", 0.0) or 0.0)
+            if nsp >= 0.76 or alp <= -1.8:
+                continue
+            if nsp > local_max_nsp:
+                local_max_nsp = nsp
+            raw_seg_txt = getattr(seg, "text", "") or ""
+            part = clean_transcript(raw_seg_txt, max_no_speech_prob=nsp)
+            if part:
+                parts.append(part)
+                local_last_raw = raw_seg_txt
+        return " ".join(parts).strip(), local_max_nsp, local_last_raw
+
     kept_parts = []
     max_nsp = 0.0
     min_alp = 0.0
     last_raw_kept = ""
-    for seg in segments_iter:
-        nsp = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
-        alp = float(getattr(seg, "avg_logprob", 0.0) or 0.0)
-        raw_seg_txt = getattr(seg, "text", "") or ""
-        if force_lang == "ja":
+    if force_lang == "ja":
+        for seg in segments_iter:
+            nsp = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
+            alp = float(getattr(seg, "avg_logprob", 0.0) or 0.0)
+            raw_seg_txt = getattr(seg, "text", "") or ""
             if is_prompt_word_list_hallucination(raw_seg_txt, prompt_words):
                 continue
             norm_part = normalize_anime_subtitle_ja(raw_seg_txt, avg_logprob=alp, no_speech_prob=nsp)
@@ -954,38 +978,58 @@ def transcribe_es_ja(
                 min_alp = alp
             kept_parts.append(norm_part)
             last_raw_kept = raw_seg_txt
-        else:
-            if nsp >= 0.76 or alp <= -1.8:
-                continue
-            if nsp > max_nsp:
-                max_nsp = nsp
-            part = clean_transcript(raw_seg_txt, max_no_speech_prob=nsp)
-            if part:
-                kept_parts.append(part)
-                last_raw_kept = raw_seg_txt
+        raw_text = "".join(kept_parts).strip()
+    else:
+        raw_text, max_nsp, last_raw_kept = _collect_mic_segments(segments_iter)
 
-    raw_text = ("".join(kept_parts) if force_lang == "ja" else " ".join(kept_parts)).strip()
     raw_ended_sentence = bool(last_raw_kept.rstrip().endswith(("。", "！", "？", "!", "?")))
     if active_is_native_auto and force_lang != "ja":
         raw_reported_lang = str(tx_info.get("raw_language") or "").strip().lower()
         norm_detected = normalize_model_lang(tx_info.get("language") or raw_reported_lang, raw_text)
+        has_kana = bool(re.search(r"[\u3040-\u30ff]", raw_text))
         has_ja_chars = bool(re.search(r"[\u3040-\u30ff\u4e00-\u9faf]", raw_text))
         if (
             raw_reported_lang
             and norm_detected not in ("es", "ja")
-            and not has_ja_chars
+            and not has_kana
         ):
-            return {
-                "ok": True,
-                "text": "",
-                "language": norm_detected,
-                "prob": round(top_prob_f, 3),
-                "ignored": True,
-                "reason": "no_es_ja_words",
-                "engine": active_engine,
-                "ms": int((time.perf_counter() - t0) * 1000),
-            }
-        chosen = "ja" if (has_ja_chars or norm_detected == "ja") else "es"
+            recovered_ja = False
+            if (
+                chosen == ""
+                and norm_detected in ("zh", "ko")
+                and not is_peek
+                and fast_out is None
+            ):
+                retry_kwargs = dict(tx_kwargs)
+                retry_kwargs["language"] = "ja"
+                try:
+                    retry_segs, _retry_info = active_wm.transcribe(speech_audio, **retry_kwargs)
+                    retry_raw_text, retry_max_nsp, retry_last_raw = _collect_mic_segments(
+                        retry_segs
+                    )
+                except Exception:
+                    retry_raw_text, retry_max_nsp, retry_last_raw = "", 0.0, ""
+                if retry_raw_text and re.search(r"[\u3040-\u30ff\u4e00-\u9faf]", retry_raw_text):
+                    raw_text = retry_raw_text
+                    max_nsp = retry_max_nsp
+                    raw_ended_sentence = bool(
+                        retry_last_raw.rstrip().endswith(("。", "！", "？", "!", "?"))
+                    )
+                    chosen = "ja"
+                    recovered_ja = True
+            if not recovered_ja:
+                return {
+                    "ok": True,
+                    "text": "",
+                    "language": norm_detected,
+                    "prob": round(top_prob_f, 3),
+                    "ignored": True,
+                    "reason": "no_es_ja_words",
+                    "engine": active_engine,
+                    "ms": int((time.perf_counter() - t0) * 1000),
+                }
+        else:
+            chosen = "ja" if (has_ja_chars or norm_detected == "ja") else "es"
 
     clean_text = (
         normalize_anime_subtitle_ja(raw_text, avg_logprob=min_alp, no_speech_prob=max_nsp)
@@ -1961,6 +2005,11 @@ def _apply_session_intervals(sessions, quality: str, engine_name: str):
             sessions["mic"].peek_interval = 14400
             sessions["screen_sub"].first_peek_samples = 11200
             sessions["screen_sub"].peek_interval = 12800
+            sessions["practice"].peek_interval = 9600
+        elif is_onnx and quality == "qwen3_asr":
+            sessions["mic"].peek_interval = 14400
+            sessions["screen_sub"].first_peek_samples = 11200
+            sessions["screen_sub"].peek_interval = 14400
             sessions["practice"].peek_interval = 9600
         else:
             sessions["mic"].peek_interval = 10000

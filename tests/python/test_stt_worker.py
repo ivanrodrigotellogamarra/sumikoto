@@ -1994,6 +1994,168 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
                 cached2 = stt_worker.detect_cached_qualities()
                 self.assertIn("cohere_nano", cached2)
 
+    def test_qwen_language_norm_cohere_plain_and_zh_guard_retry(self):
+        # 1) normalize_model_lang handles yue and mandarin as zh
+        self.assertEqual(stt_worker.normalize_model_lang("yue", ""), "zh")
+        self.assertEqual(stt_worker.normalize_model_lang("mandarin", ""), "zh")
+
+        # 2) OnnxAsrAdapter: cohere_asr_v2 calls plain recognize; qwen3_asr calls with_timestamps and reads metadata["language"]
+        class FakeMetaOnlyResult:
+            def __init__(self, text, lang):
+                self.text = text
+                self.language = None
+                self.metadata = {"language": lang}
+
+        class FakeTimedOnly:
+            def __init__(self, parent):
+                self._parent = parent
+
+            def recognize(self, audio, **kwargs):
+                self._parent.calls.append(("timed", kwargs))
+                return FakeMetaOnlyResult("你点啊哒。", "zh")
+
+        class FakeOnnxAsrInstance:
+            def __init__(self):
+                self.calls = []
+
+            def with_timestamps(self):
+                self.calls.append(("with_timestamps", None))
+                return FakeTimedOnly(self)
+
+            def recognize(self, audio, **kwargs):
+                self.calls.append(("plain", kwargs))
+                return "hola desde cohere"
+
+        cohere_inst = FakeOnnxAsrInstance()
+        qwen_inst = FakeOnnxAsrInstance()
+        fake_rt = type(
+            "FakeRtMod",
+            (),
+            {
+                "SessionOptions": lambda: type("Opts", (), {})(),
+                "get_available_providers": staticmethod(lambda: ["CPUExecutionProvider"]),
+            },
+        )
+        with patch.dict(
+            sys.modules,
+            {
+                "onnx_asr": type("FakeMod", (), {"load_model": staticmethod(lambda *a, **kw: cohere_inst)}),
+                "onnxruntime": fake_rt,
+            },
+        ):
+            c_adapter = stt_worker.OnnxAsrAdapter(
+                "istupakov/cohere-transcribe-2.0-nano-onnx",
+                "istupakov/cohere-transcribe-2.0-nano-onnx",
+                spanish_only=False,
+                native_auto_lang=True,
+                family="cohere_asr_v2",
+            )
+            c_segs, c_info = c_adapter.transcribe(np.zeros((1600,), dtype=np.float32), language=None)
+            self.assertEqual([s.text for s in c_segs], ["hola desde cohere"])
+            self.assertEqual(c_info["language"], "es")
+            self.assertFalse(any(tag == "with_timestamps" for tag, _ in cohere_inst.calls))
+
+        with patch.dict(
+            sys.modules,
+            {
+                "onnx_asr": type("FakeMod", (), {"load_model": staticmethod(lambda *a, **kw: qwen_inst)}),
+                "onnxruntime": fake_rt,
+            },
+        ):
+            q_adapter = stt_worker.OnnxAsrAdapter(
+                "istupakov/qwen3-asr-0.6b-onnx",
+                "istupakov/qwen3-asr-0.6b-onnx",
+                spanish_only=False,
+                native_auto_lang=True,
+                family="qwen3_asr",
+            )
+            _q_segs, q_info = q_adapter.transcribe(np.zeros((1600,), dtype=np.float32), language=None)
+            self.assertEqual(q_info["language"], "zh")
+            self.assertEqual(q_info["raw_language"], "zh")
+            self.assertTrue(any(tag == "with_timestamps" for tag, _ in qwen_inst.calls))
+
+        # 3) transcribe_es_ja with native_auto_lang=True simulating Qwen3-ASR Chinese drift
+        class FakeQwenNativeAuto:
+            def __init__(self, first_text, first_raw_lang, retry_text=""):
+                self.japanese_only = False
+                self.spanish_only = False
+                self.native_auto_lang = True
+                self.engine_name = "onnx-asr"
+                self.first_text = first_text
+                self.first_raw_lang = first_raw_lang
+                self.retry_text = retry_text
+                self.calls = []
+
+            def transcribe(self, audio, **kwargs):
+                lang = kwargs.get("language")
+                self.calls.append(lang)
+                if lang == "ja":
+                    segs = [FakeSegment(self.retry_text)] if self.retry_text else []
+                    return iter(segs), {"language": "ja", "raw_language": "ja", "engine": self.engine_name}
+                return iter([FakeSegment(self.first_text)]), {
+                    "language": stt_worker.normalize_model_lang(self.first_raw_lang, self.first_text),
+                    "raw_language": self.first_raw_lang,
+                    "engine": self.engine_name,
+                }
+
+        audio_sample = make_sine(440.0, 0.6, amp=0.1)
+
+        # Peek returning Chinese Hanzi without kana -> rejected immediately (no retry)
+        qm_peek = FakeQwenNativeAuto("你点啊哒。", "zh", retry_text="似てあった。")
+        res_peek = stt_worker.transcribe_es_ja(
+            qm_peek, FakeFwVad(), audio_sample, hint_lang="mixed", is_peek=True
+        )
+        self.assertTrue(res_peek["ignored"])
+        self.assertEqual(res_peek["reason"], "no_es_ja_words")
+        self.assertEqual(qm_peek.calls, [None])
+
+        # Final returning zh (or yue) without kana -> single-shot retry with language="ja" recovers JP
+        for raw_zh in ("zh", "yue"):
+            qm_final = FakeQwenNativeAuto("你点啊哒。", raw_zh, retry_text="似てあった。")
+            res_final = stt_worker.transcribe_es_ja(
+                qm_final, FakeFwVad(), audio_sample, hint_lang="mixed", is_peek=False
+            )
+            self.assertFalse(res_final["ignored"])
+            self.assertEqual(res_final["language"], "ja")
+            self.assertEqual(res_final["text"], "似てあった。")
+            self.assertEqual(qm_final.calls, [None, "ja"])
+
+        # Final where ja retry returns empty -> rejected as no_es_ja_words (never leaks Chinese)
+        qm_empty = FakeQwenNativeAuto("你点啊哒。", "zh", retry_text="")
+        res_empty = stt_worker.transcribe_es_ja(
+            qm_empty, FakeFwVad(), audio_sample, hint_lang="mixed", is_peek=False
+        )
+        self.assertTrue(res_empty["ignored"])
+        self.assertEqual(res_empty["reason"], "no_es_ja_words")
+        self.assertEqual(qm_empty.calls, [None, "ja"])
+
+        # locked_lang="ja" (from jp_only peek) forces language="ja" on native_auto_lang
+        qm_locked = FakeQwenNativeAuto("wrong", "zh", retry_text="おはようございます")
+        res_locked = stt_worker.transcribe_es_ja(
+            qm_locked, FakeFwVad(), audio_sample, hint_lang="jp_only", is_peek=True, locked_lang="ja"
+        )
+        self.assertFalse(res_locked["ignored"])
+        self.assertEqual(res_locked["language"], "ja")
+        self.assertEqual(res_locked["text"], "おはようございます")
+        self.assertEqual(qm_locked.calls, ["ja"])
+
+        # 4) _apply_session_intervals paces qwen3_asr on onnx-asr more gently than cohere_nano
+        sessions = {
+            "mic": stt_worker.StreamSession(subtitle_mode=False, practice_mode=False),
+            "screen_sub": stt_worker.StreamSession(subtitle_mode=True, practice_mode=False),
+            "practice": stt_worker.StreamSession(subtitle_mode=False, practice_mode=True),
+        }
+        stt_worker._apply_session_intervals(sessions, "qwen3_asr", "onnx-asr")
+        self.assertEqual(sessions["mic"].peek_interval, 14400)
+        self.assertEqual(sessions["screen_sub"].peek_interval, 14400)
+        self.assertEqual(sessions["screen_sub"].first_peek_samples, 11200)
+        self.assertEqual(sessions["practice"].peek_interval, 9600)
+
+        stt_worker._apply_session_intervals(sessions, "cohere_nano", "onnx-asr")
+        self.assertEqual(sessions["mic"].peek_interval, 10000)
+        self.assertEqual(sessions["screen_sub"].peek_interval, 8000)
+        self.assertEqual(sessions["practice"].peek_interval, 7000)
+
 
 class TestRedTeamResilience(unittest.TestCase):
     def test_parse_worker_request_line_rejects_hostile_inputs(self):

@@ -407,7 +407,11 @@ class OnnxAsrAdapter:
             rec_kwargs["language"] = lang_arg
 
         with contextlib.redirect_stdout(sys.stderr):
-            if lang_arg is None and hasattr(self.model, "with_timestamps"):
+            if (
+                lang_arg is None
+                and self.family != "cohere_asr_v2"
+                and hasattr(self.model, "with_timestamps")
+            ):
                 try:
                     res = self.model.with_timestamps().recognize(audio_arr, **rec_kwargs)
                 except Exception:
@@ -418,6 +422,15 @@ class OnnxAsrAdapter:
                 except TypeError:
                     res = self.model.recognize(audio_arr, sample_rate=SAMPLE_RATE)
 
+        def _extract_raw_lang(item):
+            lang_val = getattr(item, "language", None)
+            if lang_val:
+                return lang_val
+            meta = getattr(item, "metadata", None)
+            if isinstance(meta, dict):
+                return meta.get("language")
+            return None
+
         raw_lang = None
         if isinstance(res, list):
             text = " ".join(
@@ -426,10 +439,10 @@ class OnnxAsrAdapter:
                 if str(getattr(x, "text", x) or "").strip()
             ).strip()
             if res:
-                raw_lang = getattr(res[0], "language", None)
+                raw_lang = _extract_raw_lang(res[0])
         elif hasattr(res, "text"):
             text = str(getattr(res, "text", "") or "").strip()
-            raw_lang = getattr(res, "language", None)
+            raw_lang = _extract_raw_lang(res)
         else:
             text = str(res or "").strip()
 
@@ -528,19 +541,57 @@ class CustomOnnxAsrAdapter:
         is_peek: bool = False,
     ):
         audio_arr = np.asarray(audio_f32, dtype=np.float32)
+        lang_arg = language if language in ("ja", "es") else None
+        rec_kwargs = {"sample_rate": SAMPLE_RATE}
+        if lang_arg:
+            rec_kwargs["language"] = lang_arg
+
         with contextlib.redirect_stdout(sys.stderr):
-            res = self.model.recognize(audio_arr, sample_rate=SAMPLE_RATE)
+            if lang_arg is None and hasattr(self.model, "with_timestamps"):
+                try:
+                    res = self.model.with_timestamps().recognize(audio_arr, **rec_kwargs)
+                except Exception:
+                    res = self.model.recognize(audio_arr, sample_rate=SAMPLE_RATE)
+            else:
+                try:
+                    res = self.model.recognize(audio_arr, **rec_kwargs)
+                except TypeError:
+                    res = self.model.recognize(audio_arr, sample_rate=SAMPLE_RATE)
+
+        def _extract_raw_lang(item):
+            lang_val = getattr(item, "language", None)
+            if lang_val:
+                return lang_val
+            meta = getattr(item, "metadata", None)
+            if isinstance(meta, dict):
+                return meta.get("language")
+            return None
+
+        raw_lang = None
         if isinstance(res, list):
-            text = " ".join(str(x or "").strip() for x in res if str(x or "").strip()).strip()
+            text = " ".join(
+                str(getattr(x, "text", x) or "").strip()
+                for x in res
+                if str(getattr(x, "text", x) or "").strip()
+            ).strip()
+            if res:
+                raw_lang = _extract_raw_lang(res[0])
+        elif hasattr(res, "text"):
+            text = str(getattr(res, "text", "") or "").strip()
+            raw_lang = _extract_raw_lang(res)
         else:
             text = str(res or "").strip()
         norm_lang = (
             "ja"
             if self.japanese_only
-            else ("es" if self.spanish_only else normalize_model_lang(language, text))
+            else ("es" if self.spanish_only else normalize_model_lang(raw_lang or lang_arg, text))
         )
         segs = [SimpleSegment(text, 0.0, 0.0)] if text else []
-        return iter(segs), {"language": norm_lang, "engine": self.engine_name}
+        return iter(segs), {
+            "language": norm_lang,
+            "raw_language": str(raw_lang or ""),
+            "engine": self.engine_name,
+        }
 
 
 class TransformersAsrAdapter:

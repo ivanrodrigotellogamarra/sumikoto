@@ -12,7 +12,7 @@ def normalize_model_lang(raw_lang, text: str = "") -> str:
         return "es"
     if s in ("en", "eng", "english"):
         return "en"
-    if s in ("zh", "zho", "cmn", "chinese", "cantonese"):
+    if s in ("zh", "zho", "cmn", "yue", "chinese", "cantonese", "mandarin"):
         return "zh"
     if s in ("ko", "kor", "korean"):
         return "ko"

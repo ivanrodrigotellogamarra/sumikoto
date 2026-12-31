@@ -1658,7 +1658,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
       plusWrapRef={plusWrapRef}
       chatInputRef={chatInputRef}
       modelSelectorNode={renderModelSelector(isDocked ? 'up' : 'down')}
-      onInputChange={setInputText}
+      onInputChange={liveCall.handleChatInputChange}
       onSubmit={() => {
         stopChatDictationRef.current?.(false);
         const text = inputText.trim();
