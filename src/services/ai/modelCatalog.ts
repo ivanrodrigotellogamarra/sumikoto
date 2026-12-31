@@ -388,12 +388,13 @@ export type AutoRouteTask = 'chat' | 'vision' | 'analysis' | 'code' | 'fast';
 const FAST_CANDIDATE_RE =
   /(flash-lite|flash(?!.*pro)|\bmini\b|\bnano\b|\bhaiku\b|\binstant\b|\b(?:8b|7b|4b|3b|2b)\b|\bsmall\b|26b)/i;
 const ULTRA_FAST_RE = /(flash-lite|\bmini\b|\bnano\b|\bhaiku\b|\binstant\b)/i;
-const HEAVY_MODEL_RE = /(pro\b|opus|reasoner|-r1\b|\br1\b|70b|72b|120b|405b|max\b|ultra\b|large\b)/i;
+const HEAVY_MODEL_RE =
+  /(pro\b|opus|reasoner|-r1\b|\br1\b|70b|72b|120b|405b|max\b|ultra\b|large\b|gemma-4-31b)/i;
 const CODE_STRONG_RE =
   /(codex|coder|sonnet|claude|gpt-4\.1|gpt-5|deepseek|qwen|pro\b|gemini-2\.5-pro|gemini-3|31b)/i;
 const TINY_MODEL_RE = /(lite|\bnano\b|\b(?:3b|4b|2b)\b)/i;
 const BALANCED_CHAT_RE =
-  /(flash(?!-lite)|gpt-4o-mini|gpt-4\.1-mini|haiku|deepseek-chat|mistral-small|gemma-4-31b|openrouter\/free)/i;
+  /(flash(?!-lite)|gpt-4o-mini|gpt-4\.1-mini|haiku|deepseek-chat|mistral-small|gemma-4-26b|openrouter\/free)/i;
 const UNSTABLE_ALIAS_RE = /(-latest|-preview|-exp)/i;
 
 export function resolveAutoRouteCandidates(

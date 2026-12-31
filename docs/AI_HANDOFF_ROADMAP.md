@@ -8,14 +8,14 @@ Este documento sirve como **memoria técnica viva** dentro del repositorio para 
 
 ## 1. Estado actual verificado
 
-- **Rama principal**: `main` (último commit verificado en remoto: **`0753eda`**, etiqueta del modelo real en burbujas + toggle rápido `IA en Automático` bajo `Nivel de pensamiento` listos para push).
+- **Rama principal**: `main` (último commit verificado en remoto: **`957b63e`**, modelo activo en píldoras `Auto · <modelo>` + ranking `gemma-4-26b-a4b-it` sobre `gemma-4-31b-it` en chat normal listos para push).
 - **Rama histórica**: `refactor/solid-tests-storybook` se conserva en `5d56bc4` (todo su contenido ya fue fusionado por fast-forward a `main`).
-- **Suites de verificación (estado local sobre `0753eda`)**:
+- **Suites de verificación (estado local sobre `957b63e`)**:
   - `npm run test:py` (Python 3.11 en `%APPDATA%\sumikoto\stt_venv`): **55/55 OK**
   - `node --check` sobre `electron/main.cjs`, `preload.cjs`, `subtitle_preload.cjs`, módulos de `electron/main/` y scripts `.cjs`: **OK** (17 archivos)
   - `npm run typecheck`: **0 errores**
   - `npm run lint`: **0 errores, 0 warnings**
-  - `npm test` (Vitest): **63/63 archivos, 350/350 tests OK** *(incluye badge de modelo en `AiMessageBubble.test.tsx`, toggle `IA en Automático` en `AiPillComposer.test.tsx`, caché `thinkingConfig` y cooldown de salud)*
+  - `npm test` (Vitest): **63/63 archivos, 352/352 tests OK** *(incluye modelo `Auto` resuelto en `AiModelSelector`, tooltip de modelo en `AiMessageBubble.test.tsx`, y prioridad `gemma-4-26b-a4b-it` sobre `gemma-4-31b-it` en `modelCatalog.test.ts`)*
   - `npm run build-storybook`: **OK** (24 stories, incluyendo `AiSetupWizard.stories.tsx` y `SubtitleHistoryModal.stories.tsx`)
   - `npm run build` (Vite 6): **OK**, sin warnings de chunk
     - Bundle inicial `dist/assets/index-*.js`: **373.98 kB** (`116.32 kB` gzip) — muy debajo del límite de 500 kB.
@@ -203,7 +203,10 @@ Probados en vivo en `%APPDATA%\sumikoto\stt_venv` (entorno aislado) con WAV ES d
 ---
 
 ## 6. Historial reciente resumido (de más nuevo a más antiguo)
-- `(local)` — **Modelo real visible por burbuja (en streaming y al finalizar) + toggle rápido `IA en Automático` en el selector de modelos**:
+- `(local)` — **Modelo `Auto` activo en píldora inferior y superior + ranking `gemma-4-26b-a4b-it` sobre `gemma-4-31b-it` en chat normal**:
+  - **Visibilidad en píldoras (`useAiChatStream.ts`, `AiPracticeModal.tsx`, `AiPillComposer.tsx`, `AiMessageBubble.tsx`, CSS `13`/`16`)**: `resolvedAutoModelId` (actualizado en `onModelResolved` y restaurado al abrir sesión con `Auto` activo; limpiado al elegir modelo manualmente, apagar `Auto` o crear/borrar sesión) ahora se muestra directamente en el botón `Auto · <modelo> ▾` del compositor y en la píldora superior derecha (`shortModelLabel(effectiveModelId)` + tooltip con modelo preferido). Eliminado el chip redundante `.ai-msg-model-tag` debajo de la burbuja finalizada (el modelo sigue visible en el tooltip de `.ai-msg-metrics` y durante streaming).
+  - **Ranking `IA en Automático` (`modelCatalog.ts`)**: `gemma-4-31b` (31B denso, propenso a colas de 30–60 s en tier gratuito) movido a `HEAVY_MODEL_RE` y `gemma-4-26b` (MoE ~3.8B activos, ~1–2 s) priorizado en `BALANCED_CHAT_RE`; `gemma-4-31b-it` sigue reservado para `analysis` y `code`. Tests: Vitest **63/63 (352/352)**, Python **55/55**, `node --check` **17/17**, bundle **373.98 kB**.
+- `957b63e` — **Modelo real visible por burbuja (en streaming y al finalizar) + toggle rápido `IA en Automático` en el selector de modelos**:
   - **Visibilidad del modelo (`aiPracticeUtils.ts`, `useAiChatStream.ts`, `AiMessageBubble.tsx`, CSS `13`/`16`)**: propagado `modelId` en `LiveGenStats`/`onModelResolved` para mostrar qué modelo respondió tanto en streaming como en la etiqueta compacta `.ai-msg-model-tag` (y tooltip) de cada respuesta, con soporte oscuro y `0px` en Pixel Art.
   - **Toggle rápido `IA en Automático` (`AiIcons.tsx`, `AiPillComposer.tsx`, `AiPracticeModal.tsx`, CSS `10`/`11`)**: añadido botón `menuitemcheckbox` (`IconAutoRoute` + estado `Activo`/`Apagado`) directamente debajo de **`Nivel de pensamiento`** en `.ai-model-pop-footer` para encender/apagar el modo automático sin abrir configuración. Tests: Vitest **63/63 (350/350)**, Python **55/55**, `node --check` **17/17**, bundle **373.98 kB**, `SUMIKOTO 1.0.0.exe` (**358.2 MB**).
 - `0753eda` — **Fix latencia `8.1 s` en Gemini/Gemma 4 (`400 BadRequest` → `thinkingConfig: null` → 267 tokens ocultos) + cooldown de salud en `IA en Automático`**:

@@ -231,4 +231,75 @@ describe('AiPillComposer & AiModelSelector', () => {
     expect(autoOnBtn).toHaveAttribute('aria-checked', 'true');
     expect(autoOnBtn).toHaveTextContent('Activo');
   });
+
+  it('displays the resolved active Auto model inside the pill button with preferred-model tooltip', () => {
+    const { rerender } = render(
+      <AiModelSelector
+        direction="up"
+        aiConfig={{
+          ...DEFAULT_AI_CONFIG,
+          provider: 'gemini',
+          model: 'gemma-4-31b-it',
+          autoRouteEnabled: true,
+        }}
+        displayModelId="gemma-4-26b-a4b-it"
+        aiReady
+        modelChoices={[
+          { id: 'gemma-4-31b-it', label: 'gemma-4-31b-it', desc: 'Capa gratis' },
+          { id: 'gemma-4-26b-a4b-it', label: 'gemma-4-26b-a4b-it', desc: 'Capa gratis' },
+        ]}
+        modelMenuOpen={false}
+        thinkingSubmenuOpen={false}
+        thinkingFlipLeft={false}
+        modelWrapRef={createRef<HTMLDivElement>()}
+        thinkingAnchorRef={createRef<HTMLDivElement>()}
+        onToggleModelMenu={vi.fn()}
+        onSelectModel={vi.fn()}
+        onOpenThinkingSubmenu={vi.fn()}
+        onCloseThinkingSubmenu={vi.fn()}
+        onToggleThinkingSubmenu={vi.fn()}
+        onSelectThinkingLevel={vi.fn()}
+        onToggleAutoRoute={vi.fn()}
+        onOpenConnectModal={vi.fn()}
+      />,
+    );
+
+    const pillBtn = screen.getByRole('button', { name: /Auto · gemma-4-26b-a4b-it/ });
+    expect(pillBtn).toHaveAttribute('title', 'Auto usando: gemma-4-26b-a4b-it (preferido: gemma-4-31b-it)');
+
+    rerender(
+      <AiModelSelector
+        direction="up"
+        aiConfig={{
+          ...DEFAULT_AI_CONFIG,
+          provider: 'gemini',
+          model: 'gemma-4-31b-it',
+          autoRouteEnabled: false,
+        }}
+        displayModelId="gemma-4-31b-it"
+        aiReady
+        modelChoices={[
+          { id: 'gemma-4-31b-it', label: 'gemma-4-31b-it', desc: 'Capa gratis' },
+          { id: 'gemma-4-26b-a4b-it', label: 'gemma-4-26b-a4b-it', desc: 'Capa gratis' },
+        ]}
+        modelMenuOpen={false}
+        thinkingSubmenuOpen={false}
+        thinkingFlipLeft={false}
+        modelWrapRef={createRef<HTMLDivElement>()}
+        thinkingAnchorRef={createRef<HTMLDivElement>()}
+        onToggleModelMenu={vi.fn()}
+        onSelectModel={vi.fn()}
+        onOpenThinkingSubmenu={vi.fn()}
+        onCloseThinkingSubmenu={vi.fn()}
+        onToggleThinkingSubmenu={vi.fn()}
+        onSelectThinkingLevel={vi.fn()}
+        onToggleAutoRoute={vi.fn()}
+        onOpenConnectModal={vi.fn()}
+      />,
+    );
+
+    const manualPillBtn = screen.getByRole('button', { name: /gemma-4-31b-it/ });
+    expect(manualPillBtn).not.toHaveTextContent('Auto ·');
+    expect(manualPillBtn).toHaveAttribute('title', 'gemma-4-31b-it');
+  });
 });

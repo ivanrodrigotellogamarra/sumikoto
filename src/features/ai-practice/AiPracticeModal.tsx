@@ -1177,6 +1177,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     setEditingText('');
     setInputText('');
     chatStream.setErrorMsg('');
+    chatStream.setResolvedAutoModelId(null);
     closePopovers();
     setSubTab('chat');
   };
@@ -1196,6 +1197,12 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     setEditingMsgId(null);
     setEditingText('');
     chatStream.setErrorMsg('');
+    const lastAssistantModel =
+      [...session.messages].reverse().find((m) => m.role === 'assistant' && m.metrics?.modelId)
+        ?.metrics?.modelId ?? null;
+    chatStream.setResolvedAutoModelId(
+      aiConfigRef.current.autoRouteEnabled ? lastAssistantModel : null,
+    );
     setSubTab('chat');
     if (session.deckId && session.deckId !== activeDeckId) {
       const deckExists =
@@ -1224,6 +1231,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
       setMessages([]);
       setEditingMsgId(null);
       setEditingText('');
+      chatStream.setResolvedAutoModelId(null);
     }
   };
 
@@ -1606,10 +1614,15 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     );
   };
 
+  const effectiveModelId = aiConfig.autoRouteEnabled
+    ? chatStream.liveGenStats?.modelId || chatStream.resolvedAutoModelId || aiConfig.model
+    : aiConfig.model;
+
   const renderModelSelector = (direction: 'up' | 'down') => (
     <AiModelSelector
       direction={direction}
       aiConfig={aiConfig}
+      displayModelId={effectiveModelId}
       aiReady={aiReady}
       modelChoices={modelChoices}
       modelMenuOpen={modelMenuOpen}
@@ -1626,6 +1639,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
       onSelectModel={(modelId) => {
         setModelMenuOpen(false);
         setThinkingSubmenuOpen(false);
+        chatStream.setResolvedAutoModelId(null);
         void updateAiPrefs({ model: modelId });
       }}
       onOpenThinkingSubmenu={openThinkingSubmenu}
@@ -1640,6 +1654,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
         void updateAiPrefs({ thinkingLevel: level });
       }}
       onToggleAutoRoute={() => {
+        chatStream.setResolvedAutoModelId(null);
         void updateAiPrefs({ autoRouteEnabled: !aiConfig.autoRouteEnabled });
       }}
       onOpenConnectModal={openConnectModal}
@@ -1822,7 +1837,13 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
               type="button"
               className="ai-top-config-btn"
               onClick={openConnectModal}
-              title={aiConnDotState === 'offline' && aiReady ? 'Servidor local apagado' : undefined}
+              title={
+                aiConnDotState === 'offline' && aiReady
+                  ? 'Servidor local apagado'
+                  : aiReady
+                    ? effectiveModelId
+                    : undefined
+              }
             >
               {aiReady ? (
                 <span
@@ -1840,8 +1861,8 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
                 {!aiReady
                   ? 'Conectar IA'
                   : aiConnDotState === 'offline'
-                    ? `${shortModelLabel(aiConfig.model)} (off)`
-                    : shortModelLabel(aiConfig.model)}
+                    ? `${shortModelLabel(effectiveModelId)} (off)`
+                    : shortModelLabel(effectiveModelId)}
               </span>
             </button>
             <div className="ai-top-profile-pill">

@@ -344,4 +344,30 @@ describe('smartDetectApiKey', () => {
     const codeList = resolveAutoRouteCandidates(cfg, 'code');
     expect(codeList[0].model).toBe('gemini-2.5-pro');
   });
+
+  it('prefers gemma-4-26b-a4b-it over dense gemma-4-31b-it for chat and fast turns', () => {
+    const cfg = {
+      ...DEFAULT_AI_CONFIG,
+      provider: 'gemini' as const,
+      apiKey: 'AIza-key',
+      model: 'gemma-4-31b-it',
+      autoRouteEnabled: true,
+      autoRoutePool: 'all' as const,
+      apiKeysByProvider: { gemini: 'AIza-key' },
+      modelsByProvider: {
+        gemini: [{ id: 'gemma-4-31b-it' }, { id: 'gemma-4-26b-a4b-it' }],
+      },
+    };
+
+    const chatIds = resolveAutoRouteCandidates(cfg, 'chat').map((c) => c.model);
+    expect(chatIds.indexOf('gemma-4-26b-a4b-it')).toBeLessThan(chatIds.indexOf('gemma-4-31b-it'));
+
+    const fastIds = resolveAutoRouteCandidates(cfg, 'fast').map((c) => c.model);
+    expect(fastIds.indexOf('gemma-4-26b-a4b-it')).toBeLessThan(fastIds.indexOf('gemma-4-31b-it'));
+
+    const analysisIds = resolveAutoRouteCandidates(cfg, 'analysis').map((c) => c.model);
+    expect(analysisIds.indexOf('gemma-4-31b-it')).toBeLessThan(
+      analysisIds.indexOf('gemma-4-26b-a4b-it'),
+    );
+  });
 });

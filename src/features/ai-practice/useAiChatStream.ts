@@ -236,6 +236,11 @@ export function useAiChatStream({
   const [researchProgress, setResearchProgress] = useState<ResearchProgressEvent | null>(null);
   const [genProgress, setGenProgress] = useState<GenProgressState | null>(null);
   const [liveGenStats, setLiveGenStats] = useState<LiveGenStatsState | null>(null);
+  const [resolvedAutoModelId, setResolvedAutoModelId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setResolvedAutoModelId(null);
+  }, [aiConfig.provider, aiConfig.model, aiConfig.autoRouteEnabled]);
 
   const busyRef = useRef(false);
   const activeTurnSeqRef = useRef(0);
@@ -1243,6 +1248,7 @@ export function useAiChatStream({
                     onModelResolved: (info) => {
                       resolvedModelId = info.model;
                       resolvedProvider = info.provider;
+                      setResolvedAutoModelId(info.model);
                       setLiveGenStats((prev) =>
                         prev && prev.msgId === streamId ? { ...prev, modelId: info.model } : prev,
                       );
@@ -1532,6 +1538,7 @@ export function useAiChatStream({
               onModelResolved: (info) => {
                 resolvedModelId = info.model;
                 resolvedProvider = info.provider;
+                setResolvedAutoModelId(info.model);
                 setLiveGenStats((prev) =>
                   prev && prev.msgId === streamId ? { ...prev, modelId: info.model } : prev,
                 );
@@ -1904,6 +1911,8 @@ export function useAiChatStream({
     skipResearchToAnswerRef,
     genProgress,
     liveGenStats,
+    resolvedAutoModelId,
+    setResolvedAutoModelId,
     speechQueueRef,
     speechDrainingRef,
     speechSessionSeqRef,

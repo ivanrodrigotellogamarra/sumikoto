@@ -42,6 +42,7 @@ export interface AiModelSelectorProps {
   onSelectThinkingLevel: (level: AiThinkingLevel) => void;
   onToggleAutoRoute: () => void;
   onOpenConnectModal: () => void;
+  displayModelId?: string;
 }
 
 export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
@@ -62,6 +63,7 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
   onSelectThinkingLevel,
   onToggleAutoRoute,
   onOpenConnectModal,
+  displayModelId,
 }) => {
   const [modelQuery, setModelQuery] = React.useState('');
   const hoverOpenedAtRef = React.useRef(0);
@@ -83,6 +85,8 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
     );
   }, [modelChoices, modelQuery]);
 
+  const pillModelId = displayModelId || aiConfig.model;
+
   return (
     <div className="ai-model-wrap" ref={modelWrapRef}>
       <button
@@ -90,6 +94,11 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
         className={`ai-model-pill-btn ${modelMenuOpen ? 'is-open' : ''}`}
         aria-haspopup="listbox"
         aria-expanded={modelMenuOpen}
+        title={
+          aiConfig.autoRouteEnabled && pillModelId !== aiConfig.model
+            ? `Auto usando: ${pillModelId} (preferido: ${aiConfig.model})`
+            : pillModelId
+        }
         onClick={() => {
           soundEngine.playHover();
           onToggleModelMenu();
@@ -97,7 +106,7 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
       >
         <span>
           {aiConfig.autoRouteEnabled ? 'Auto · ' : ''}
-          {shortModelLabel(aiConfig.model)}
+          {shortModelLabel(pillModelId)}
         </span>
         <span className="ai-caret" aria-hidden="true">
           {modelMenuOpen ? '▴' : '▾'}

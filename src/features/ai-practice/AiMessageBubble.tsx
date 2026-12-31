@@ -270,14 +270,6 @@ export const AiMessageBubble: React.FC<AiMessageBubbleProps> = ({
           >
             {isCopied ? <IconCheck /> : <IconCopy />}
           </button>
-          {m.metrics?.modelId ? (
-            <span
-              className="ai-msg-model-tag"
-              title={`Modelo que respondió: ${m.metrics.modelId}`}
-            >
-              {displayModelName(m.metrics.modelId)}
-            </span>
-          ) : null}
           {m.wordCount ? (
             <span className="ai-msg-metrics">
               {m.wordCount.toLocaleString('es-ES')}

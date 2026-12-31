@@ -124,8 +124,9 @@ describe('AiMessageBubble', () => {
     render(<AiMessageBubble {...makeProps({ onToggleReadAloud, onOpenExternalUrl })} />);
 
     expect(screen.getByText('¡Hola!')).toBeInTheDocument();
-    expect(screen.getByText('gemma-4-26b-a4b-it')).toBeInTheDocument();
-    expect(screen.getByText(/120→80 tok/)).toBeInTheDocument();
+    expect(screen.queryByText('gemma-4-26b-a4b-it')).not.toBeInTheDocument();
+    const metricsEl = screen.getByText(/120→80 tok/);
+    expect(metricsEl).toHaveAttribute('title', expect.stringContaining('Modelo: gemma-4-26b-a4b-it'));
     expect(screen.getByText(/Investigación Ultra/)).toBeInTheDocument();
     expect(screen.getByText(/Fuentes web · 1 fuente/)).toBeInTheDocument();
 
