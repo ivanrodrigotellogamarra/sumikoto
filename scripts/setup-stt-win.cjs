@@ -69,10 +69,20 @@ function main() {
     console.warn('[setup:stt:win] Aviso: no se pudo actualizar pip; continuando con la versión actual.');
   }
 
-  console.log('[setup:stt:win] Instalando faster-whisper, av, huggingface-hub y onnxruntime...');
+  console.log('[setup:stt:win] Instalando faster-whisper, av, huggingface-hub, onnxruntime, truststore y colorama...');
   execFileSync(
     venvPython,
-    ['-m', 'pip', 'install', 'faster-whisper', 'av', 'huggingface-hub', 'onnxruntime'],
+    [
+      '-m',
+      'pip',
+      'install',
+      'faster-whisper',
+      'av',
+      'huggingface-hub',
+      'onnxruntime',
+      'truststore',
+      'colorama',
+    ],
     { stdio: 'inherit', env },
   );
 

@@ -1,0 +1,81 @@
+name: Build Windows Portable EXE
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag de GitHub Release donde subir el .exe (ej. v1.0.0). Déjalo vacío para solo artifact.'
+        required: false
+        default: ''
+        type: string
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-win:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup dedicated Windows STT venv
+        run: npm run setup:stt:win
+
+      - name: Download offline Whisper models (tiny + base)
+        shell: pwsh
+        env:
+          HF_HUB_DISABLE_XET: '1'
+        run: |
+          $py = Join-Path $env:APPDATA "sumikoto\stt_venv\Scripts\python.exe"
+          & $py -c "from huggingface_hub import snapshot_download; snapshot_download('Systran/faster-whisper-tiny'); snapshot_download('Systran/faster-whisper-base'); print('MODELS_READY')"
+
+      - name: Prepare offline Windows Whisper runtime
+        run: npm run prepare:whisper:win
+
+      - name: Build Windows portable EXE
+        run: npm run build:exe
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: List generated EXE
+        shell: pwsh
+        run: Get-ChildItem -Path release -Filter "*.exe" | Format-Table Name, Length
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SUMIKOTO-Windows-portable
+          path: release/SUMIKOTO*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload EXE to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = if ("${{ inputs.release_tag }}" -ne "") { "${{ inputs.release_tag }}" } elseif ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "" }
+          if ($tag -ne "") {
+            $exe = Get-ChildItem -Path release -Filter "SUMIKOTO*.exe" | Select-Object -First 1
+            if (-not $exe) { throw "No SUMIKOTO*.exe found in release/" }
+            gh release upload $tag $exe.FullName --clobber
+          }
