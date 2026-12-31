@@ -281,7 +281,6 @@ export const KNOWN_INDIE_PROVIDERS: readonly IndieProviderRule[] = [
     privacyNote: 'No entrena (API)',
     keyUrl: 'https://cloud.sambanova.ai',
     suggestedModels: ['Meta-Llama-3.3-70B-Instruct', 'DeepSeek-R1'],
-    probeWithoutPrefix: true,
   },
   {
     id: 'moonshot',
@@ -342,8 +341,23 @@ export const KNOWN_INDIE_PROVIDERS: readonly IndieProviderRule[] = [
   },
 ] as const;
 
+export function sanitizeApiKeyInput(rawKey: string | undefined | null): string {
+  if (typeof rawKey !== 'string') return '';
+  let clean = rawKey.replace(/[\u200B-\u200D\uFEFF\r\n]/g, '').trim();
+  if (/^bearer\s+/i.test(clean)) {
+    clean = clean.replace(/^bearer\s+/i, '').trim();
+  }
+  if (
+    (clean.startsWith('"') && clean.endsWith('"') && clean.length >= 2) ||
+    (clean.startsWith("'") && clean.endsWith("'") && clean.length >= 2)
+  ) {
+    clean = clean.slice(1, -1).trim();
+  }
+  return clean;
+}
+
 export function detectIndieProviderFromApiKey(rawKey: string): IndieProviderRule | null {
-  const key = rawKey.trim();
+  const key = sanitizeApiKeyInput(rawKey);
   if (!key) return null;
   for (const rule of KNOWN_INDIE_PROVIDERS) {
     if (rule.prefixes.some((p) => key.startsWith(p))) {
@@ -499,7 +513,7 @@ export function normalizeEndpointCandidates(rawUrlOrDomain: string): string[] {
  * Detección universal del proveedor por prefijo de API Key (arquitectura inspirada en Aura).
  */
 export function detectProviderFromApiKey(rawKey: string): AiProviderId | null {
-  const key = rawKey.trim();
+  const key = sanitizeApiKeyInput(rawKey);
   if (!key) return null;
   if (key.startsWith('sk-or-v1-') || key.startsWith('sk-or-')) return 'openrouter';
   if (key.startsWith('AIza')) return 'gemini';
@@ -514,5 +528,8 @@ export function isAiConfigReady(config: AiConfig): boolean {
   const preset = AI_PROVIDER_PRESETS[config.provider];
   if (!preset) return false;
   if (!preset.needsApiKey) return Boolean(config.baseUrl.trim() && config.model.trim());
-  return Boolean(config.apiKey.trim() && config.model.trim());
+  const effectiveKey = sanitizeApiKeyInput(
+    config.apiKey || config.apiKeysByProvider?.[config.provider],
+  );
+  return Boolean(effectiveKey && config.model.trim());
 }

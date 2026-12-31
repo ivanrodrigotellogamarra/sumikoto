@@ -8,9 +8,12 @@ import type {
   AiProviderId,
   CustomAiProviderEntry,
 } from '../../types/app';
-import { AI_PROVIDER_PRESETS } from './presets';
+import { AI_PROVIDER_PRESETS, sanitizeApiKeyInput } from './presets';
 import { getCatalogModelQuota } from './pricingQuota';
 import type { LocalAiDiscovery } from './transport';
+
+const NON_CHAT_AUTO_ROUTE_RE =
+  /(whisper|tts|embedding|embed|dall-e|moderation|lyria|imagen|veo|sora|flux|stable-diffusion|rerank|transcribe)/i;
 
 export const CLOUD_PROVIDER_IDS: readonly AiProviderId[] = [
   'gemini',
@@ -314,9 +317,12 @@ export function groupModelsByPrice(models: ClassifiedAiModel[]): {
 }
 
 export function getProviderApiKey(config: AiConfig, provider: AiProviderId): string {
-  const fromMap = config.apiKeysByProvider?.[provider];
-  if (typeof fromMap === 'string' && fromMap.trim()) return fromMap.trim();
-  if (config.provider === provider && config.apiKey.trim()) return config.apiKey.trim();
+  const fromMap = sanitizeApiKeyInput(config.apiKeysByProvider?.[provider]);
+  if (fromMap) return fromMap;
+  if (config.provider === provider) {
+    const direct = sanitizeApiKeyInput(config.apiKey);
+    if (direct) return direct;
+  }
   return '';
 }
 
@@ -395,6 +401,7 @@ export function resolveAutoRouteCandidates(
     baseUrl: string,
     customEntry?: CustomAiProviderEntry,
   ) => {
+    if (NON_CHAT_AUTO_ROUTE_RE.test(modelMeta.id)) return;
     const dedupeKey = `${provider}|${customEntry?.id ?? ''}|${modelMeta.id}`;
     if (seen.has(dedupeKey)) return;
     seen.add(dedupeKey);

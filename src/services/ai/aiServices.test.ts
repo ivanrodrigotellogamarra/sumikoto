@@ -367,3 +367,69 @@ describe('wordGlossClient cache', () => {
     expect(loadCachedDynamicGlosses()).toEqual({ ok: { meaningEs: 'bien' } });
   });
 });
+
+describe('openAiCompatibleAdapter OpenRouter auth hardening', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('calls /auth/key first for openrouter testConnection and fails when /auth/key returns 401', async () => {
+    const calledUrls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      calledUrls.push(url);
+      if (url.endsWith('/auth/key')) {
+        return new Response(
+          JSON.stringify({ error: { message: 'Missing Authentication header', code: 401 } }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ data: [{ id: 'openrouter/free' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const adapter = getAiProviderAdapter('openrouter');
+    const res = await adapter.testConnection(
+      makeConfig({
+        provider: 'openrouter',
+        baseUrl: AI_PROVIDER_PRESETS.openrouter.baseUrl,
+        apiKey: 'not-an-openrouter-key',
+        model: 'openrouter/free',
+      }),
+    );
+    expect(res.ok).toBe(false);
+    expect(calledUrls[0]).toBe('https://openrouter.ai/api/v1/auth/key');
+    expect(calledUrls).not.toContain('https://openrouter.ai/api/v1/models');
+  });
+
+  it('translates OpenRouter 401 Missing Authentication header into a clear Spanish message on callTutor and streamTutor', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(
+        JSON.stringify({ error: { message: 'Missing Authentication header', code: 401 } }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const adapter = getAiProviderAdapter('openrouter');
+    const badCfg = makeConfig({
+      provider: 'openrouter',
+      baseUrl: AI_PROVIDER_PRESETS.openrouter.baseUrl,
+      apiKey: 'not-an-openrouter-key',
+      model: 'openrouter/free',
+    });
+
+    await expect(
+      adapter.callTutor(badCfg, { systemPrompt: 'sys', messages: [{ role: 'user', text: 'Hola.' }] }),
+    ).rejects.toThrow(/sk-or-v1-/);
+
+    await expect(
+      adapter.streamTutor(
+        badCfg,
+        { systemPrompt: 'sys', messages: [{ role: 'user', text: 'Hola.' }] },
+        { onToken: () => {} },
+      ),
+    ).rejects.toThrow(/sk-or-v1-/);
+  });
+});

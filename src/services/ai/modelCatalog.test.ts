@@ -12,6 +12,7 @@ import {
   detectIndieProviderFromApiKey,
   inferCompanyNameFromUrl,
   normalizeEndpointCandidates,
+  sanitizeApiKeyInput,
 } from './presets';
 import { probeCustomOpenAiEndpoint, smartDetectApiKey } from './transport';
 
@@ -119,29 +120,95 @@ describe('smartDetectApiKey', () => {
   });
 
   it('detects provider from key prefix and loads models cleanly', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/auth/key')) {
+        return new Response(JSON.stringify({ data: { label: 'test' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
         JSON.stringify({
           data: [
+            {
+              id: 'google/lyria-4',
+              name: 'Lyria 4',
+              pricing: { prompt: '0', completion: '0' },
+              architecture: { input_modalities: ['text'], output_modalities: ['audio'] },
+            },
             {
               id: 'openrouter/free',
               name: 'OpenRouter Free',
               pricing: { prompt: '0', completion: '0' },
-              architecture: { input_modalities: ['text', 'image'] },
+              architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
             },
           ],
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
-    );
+      );
+    });
 
     const res = await smartDetectApiKey('sk-or-v1-demo-key');
     expect(fetchMock).toHaveBeenCalled();
     expect(res.ok).toBe(true);
     expect(res.provider).toBe('openrouter');
     expect(res.selectedModel).toBe('openrouter/free');
+    expect(res.models.map((m) => m.id)).toEqual(['openrouter/free']);
     expect(res.models[0].isFreeLive).toBe(true);
     expect(res.models[0].supportsVision).toBe(true);
+  });
+
+  it('rejects OpenRouter when /auth/key returns 401 even if public /models returns 200', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('openrouter.ai/api/v1/auth/key')) {
+        return new Response(
+          JSON.stringify({ error: { message: 'Missing Authentication header', code: 401 } }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('openrouter.ai/api/v1/models')) {
+        return new Response(JSON.stringify({ data: [{ id: 'openrouter/free' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
+    });
+
+    const badPrefixRes = await smartDetectApiKey('sk-or-v1-invalid');
+    expect(badPrefixRes.ok).toBe(false);
+    expect(badPrefixRes.provider).toBe('openrouter');
+
+    const unknownRes = await smartDetectApiKey('zzz-other-company-key');
+    expect(unknownRes.ok).toBe(false);
+    expect(unknownRes.provider).toBeUndefined();
+    expect(unknownRes.needsCustomUrl).toBe(true);
+  });
+
+  it('sanitizes pasted API keys and skips non-chat models in auto-route candidates', () => {
+    expect(sanitizeApiKeyInput('  Bearer sk-or-v1-abc\u200B\r\n  ')).toBe('sk-or-v1-abc');
+    expect(sanitizeApiKeyInput('  "sk-or-v1-abc"  ')).toBe('sk-or-v1-abc');
+    expect(sanitizeApiKeyInput("  'sk-or-v1-xyz'  ")).toBe('sk-or-v1-xyz');
+
+    const candidates = resolveAutoRouteCandidates(
+      {
+        ...DEFAULT_AI_CONFIG,
+        provider: 'openrouter',
+        apiKey: 'sk-or-v1-abc',
+        autoRouteEnabled: true,
+        autoRoutePool: 'free',
+        modelsByProvider: {
+          openrouter: [
+            { id: 'google/lyria-4', isFreeLive: true },
+            { id: 'openrouter/free', isFreeLive: true },
+          ],
+        },
+      },
+      'chat',
+    );
+    expect(candidates.map((c) => c.model)).toEqual(['openrouter/free']);
   });
 
   it('probes ambiguous keys and selects the responding provider', async () => {

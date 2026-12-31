@@ -1,5 +1,5 @@
 import type { AiConfig } from '../../../types/app';
-import { AI_PROVIDER_PRESETS } from '../presets';
+import { AI_PROVIDER_PRESETS, sanitizeApiKeyInput, type AiProviderPreset } from '../presets';
 import { transcribeWithWhisper } from '../sttClient';
 import { getOpenAiReasoningEffort, getThinkingReserveTokens } from '../thinking';
 import { aiRequest, NON_CHAT_MODEL_RE, runRawStream } from '../transport';
@@ -38,6 +38,26 @@ async function maybeTranscribeAudio(
     );
   }
   return params.messages;
+}
+
+function formatOpenAiHttpError(
+  preset: AiProviderPreset,
+  status: number,
+  bodyText: string,
+  key: string,
+): string {
+  if (
+    preset.id === 'openrouter' &&
+    (status === 401 || status === 403) &&
+    (!key.startsWith('sk-or-') ||
+      /Missing Authentication header|No cookie auth|User not found/i.test(bodyText))
+  ) {
+    return 'OpenRouter rechazó la clave (HTTP 401): la API Key guardada no es una clave válida de OpenRouter (debe empezar por "sk-or-v1-"). Abre «Conectar IA y voz» y vuelve a pegar tu clave (si es de otra empresa, ahora se detectará correctamente).';
+  }
+  if (status === 401 || status === 403) {
+    return `${preset.name} rechazó la API Key (HTTP ${status}). Revisa o vuelve a pegar tu clave en «Conectar IA y voz».`;
+  }
+  return `${preset.name} respondió ${status}: ${(bodyText || '').slice(0, 180)}`;
 }
 
 function buildOpenAiHeaders(config: AiConfig, key: string): Record<string, string> {
@@ -142,8 +162,7 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
 
     if (!res.ok) {
       throw new Error(
-        res.error ||
-          `${preset.name} respondió ${res.status}: ${(res.text || res.statusText).slice(0, 180)}`,
+        res.error || formatOpenAiHttpError(preset, res.status, res.text || res.statusText, key),
       );
     }
     const json = JSON.parse(res.text || '{}') as {
@@ -305,7 +324,7 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
     }
     if (!res.ok) {
       throw new Error(
-        res.error || `${preset.name} respondió ${res.status}: ${(res.text || '').slice(0, 180)}`,
+        res.error || formatOpenAiHttpError(preset, res.status, res.text || '', key),
       );
     }
     if (!fullText && !callbacks.signal?.aborted) {
@@ -317,10 +336,29 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
   async testConnection(config: AiConfig): Promise<AiConnectionTestResult> {
     const preset = AI_PROVIDER_PRESETS[config.provider];
     const base = (config.baseUrl || preset.baseUrl).replace(/\/+$/, '');
-    const key = config.apiKey.trim();
+    const key = sanitizeApiKeyInput(config.apiKey || config.apiKeysByProvider?.[config.provider]);
     try {
       const headers: Record<string, string> = {};
       if (key) headers.Authorization = `Bearer ${key}`;
+      if (config.provider === 'openrouter') {
+        const authRes = await aiRequest({
+          url: `${base}/auth/key`,
+          method: 'GET',
+          headers,
+          timeoutMs: 10000,
+        });
+        if (!authRes.ok) {
+          return {
+            ok: false,
+            message: friendlyConnectionError(
+              preset,
+              base,
+              authRes.status,
+              `${preset.name} respondió con error (${authRes.status}).`,
+            ),
+          };
+        }
+      }
       const res = await aiRequest({
         url: `${base}/models`,
         method: 'GET',

@@ -10,6 +10,7 @@ export {
   isAiConfigReady,
   isLocalHostUrl,
   normalizeEndpointCandidates,
+  sanitizeApiKeyInput,
   type AiProviderPreset,
   type AiUsageReport,
   type IndieProviderRule,

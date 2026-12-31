@@ -7,6 +7,7 @@ import {
   fetchProviderModelsDetailed,
   getProviderApiKey,
   probeCustomOpenAiEndpoint,
+  sanitizeApiKeyInput,
   smartDetectApiKey,
   testAiConnection,
   type LocalAiDiscovery,
@@ -159,7 +160,7 @@ export function useAiSetupHandlers({
 
   const handlePasteApiKey = async () => {
     try {
-      const text = (await navigator.clipboard.readText()).trim();
+      const text = sanitizeApiKeyInput(await navigator.clipboard.readText());
       if (!text) return;
       const auto = detectProviderFromApiKey(text);
       setDetectedProvider(auto);
@@ -263,7 +264,7 @@ export function useAiSetupHandlers({
   };
 
   const handleSmartConnectKey = async (rawKey: string, customUrlOrDomain?: string) => {
-    const clean = rawKey.trim();
+    const clean = sanitizeApiKeyInput(rawKey);
     const urlClean = (customUrlOrDomain || '').trim();
     if (!clean && !urlClean) return;
     setDetectingKey(true);
@@ -491,11 +492,13 @@ export function useAiSetupHandlers({
   };
 
   const handleSaveConfig = async () => {
+    const cleanKey = sanitizeApiKeyInput(draftConfig.apiKey);
     const nextConfig: AiConfig = {
       ...draftConfig,
+      apiKey: cleanKey,
       apiKeysByProvider: {
         ...(draftConfig.apiKeysByProvider ?? {}),
-        ...(draftConfig.apiKey.trim() ? { [draftConfig.provider]: draftConfig.apiKey.trim() } : {}),
+        ...(cleanKey ? { [draftConfig.provider]: cleanKey } : {}),
       },
     };
     sessionPromptRef.current = null;

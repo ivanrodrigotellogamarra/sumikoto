@@ -1,4 +1,5 @@
 import type { StoragePort } from '../platform/ports';
+import { sanitizeApiKeyInput } from '../services/ai/presets';
 import { isAiSttQuality } from '../services/ai/sttCatalog';
 import type {
   AiAutoRoutePool,
@@ -79,18 +80,21 @@ export function createAiDataRepository(getStorage: () => StoragePort): AiDataRep
         typeof saved.provider === 'string' && saved.provider.trim()
           ? (saved.provider.trim() as AiProviderId)
           : DEFAULT_AI_CONFIG.provider;
-      const activeApiKey = typeof saved.apiKey === 'string' ? saved.apiKey : '';
+      let activeApiKey = sanitizeApiKeyInput(saved.apiKey);
 
       const apiKeysByProvider: Partial<Record<AiProviderId, string>> = {};
       if (saved.apiKeysByProvider && typeof saved.apiKeysByProvider === 'object') {
         for (const [k, v] of Object.entries(saved.apiKeysByProvider)) {
-          if (typeof v === 'string' && v.trim()) {
-            apiKeysByProvider[k as AiProviderId] = v.trim();
+          const cleanVal = sanitizeApiKeyInput(typeof v === 'string' ? v : '');
+          if (cleanVal) {
+            apiKeysByProvider[k as AiProviderId] = cleanVal;
           }
         }
       }
-      if (activeApiKey.trim() && !apiKeysByProvider[activeProvider]) {
-        apiKeysByProvider[activeProvider] = activeApiKey.trim();
+      if (!activeApiKey && apiKeysByProvider[activeProvider]) {
+        activeApiKey = apiKeysByProvider[activeProvider]!;
+      } else if (activeApiKey && !apiKeysByProvider[activeProvider]) {
+        apiKeysByProvider[activeProvider] = activeApiKey;
       }
 
       const modelsByProvider: Partial<Record<AiProviderId, AiDiscoveredModel[]>> = {};

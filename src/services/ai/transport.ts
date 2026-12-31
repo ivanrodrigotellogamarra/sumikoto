@@ -15,6 +15,7 @@ import {
   inferCompanyNameFromUrl,
   isLocalHostUrl,
   normalizeEndpointCandidates,
+  sanitizeApiKeyInput,
   type IndieProviderRule,
 } from './presets';
 import { pickBestDefaultModel } from './modelCatalog';
@@ -25,7 +26,8 @@ export interface LocalAiDiscovery {
   models: string[];
 }
 
-export const NON_CHAT_MODEL_RE = /(whisper|tts|embedding|embed|dall-e|moderation)/i;
+export const NON_CHAT_MODEL_RE =
+  /(whisper|tts|embedding|embed|dall-e|moderation|lyria|imagen|veo|sora|flux|stable-diffusion|rerank|transcribe)/i;
 
 export function extractLocalPortFromUrl(rawUrl?: string): string | null {
   if (!rawUrl) return null;
@@ -469,14 +471,22 @@ function parseProviderModelsResponse(
             name?: string;
             context_length?: number;
             pricing?: { prompt?: string | number; completion?: string | number };
-            architecture?: { input_modalities?: string[]; modality?: string };
+            architecture?: {
+              input_modalities?: string[];
+              output_modalities?: string[];
+              modality?: string;
+            };
           }[];
           models?: {
             id?: string;
             name?: string;
             context_length?: number;
             pricing?: { prompt?: string | number; completion?: string | number };
-            architecture?: { input_modalities?: string[]; modality?: string };
+            architecture?: {
+              input_modalities?: string[];
+              output_modalities?: string[];
+              modality?: string;
+            };
           }[];
         }
       | {
@@ -484,7 +494,11 @@ function parseProviderModelsResponse(
           name?: string;
           context_length?: number;
           pricing?: { prompt?: string | number; completion?: string | number };
-          architecture?: { input_modalities?: string[]; modality?: string };
+          architecture?: {
+            input_modalities?: string[];
+            output_modalities?: string[];
+            modality?: string;
+          };
         }[];
     const isOpenRouter = provider === 'openrouter';
     const rawItems = Array.isArray(parsed)
@@ -498,6 +512,22 @@ function parseProviderModelsResponse(
       .map((m): AiDiscoveredModel | null => {
         const id = (m.id || m.name || '').trim();
         if (!id || NON_CHAT_MODEL_RE.test(id)) return null;
+        const outMods = m.architecture?.output_modalities;
+        if (
+          Array.isArray(outMods) &&
+          outMods.length > 0 &&
+          !outMods.some((x) => String(x).toLowerCase() === 'text')
+        ) {
+          return null;
+        }
+        const modalityStr = m.architecture?.modality || '';
+        const arrowIdx = modalityStr.indexOf('->');
+        if (arrowIdx >= 0) {
+          const rightMod = modalityStr.slice(arrowIdx + 2).toLowerCase();
+          if (/\b(?:image|audio|video)\b/.test(rightMod) && !/\btext\b/.test(rightMod)) {
+            return null;
+          }
+        }
         let inputPricePer1M: number | undefined;
         let outputPricePer1M: number | undefined;
         let isFreeLive: boolean | undefined;
@@ -511,7 +541,6 @@ function parseProviderModelsResponse(
           }
         }
         const mods = m.architecture?.input_modalities;
-        const modalityStr = m.architecture?.modality || '';
         const supportsVision =
           Array.isArray(mods)
             ? mods.includes('image')
@@ -556,7 +585,7 @@ function parseProviderModelsResponse(
 export async function fetchProviderModelsDetailed(config: AiConfig): Promise<AiDiscoveredModel[]> {
   const preset = AI_PROVIDER_PRESETS[config.provider];
   const base = (config.baseUrl || preset.baseUrl).replace(/\/+$/, '');
-  const key = config.apiKey.trim();
+  const key = sanitizeApiKeyInput(config.apiKey || config.apiKeysByProvider?.[config.provider]);
   const fallback = (): AiDiscoveredModel[] => preset.suggestedModels.map((id) => ({ id }));
 
   if (config.provider === 'gemini') {
@@ -638,7 +667,7 @@ export async function probeCustomOpenAiEndpoint(
   rawApiKey?: string,
   preferredName?: string,
 ): Promise<SmartApiKeyDetectionResult> {
-  const key = (rawApiKey || '').trim();
+  const key = sanitizeApiKeyInput(rawApiKey);
   const candidates = normalizeEndpointCandidates(rawUrlOrDomain);
   if (candidates.length === 0) {
     return {
@@ -650,6 +679,22 @@ export async function probeCustomOpenAiEndpoint(
   }
 
   const rule = findIndieProviderByDomain(rawUrlOrDomain) ?? detectIndieProviderFromApiKey(key);
+  if (rule?.id === 'huggingface' && key) {
+    const whoRes = await aiRequest({
+      url: 'https://huggingface.co/api/whoami-v2',
+      method: 'GET',
+      headers: { Authorization: `Bearer ${key}` },
+      timeoutMs: 6000,
+    });
+    if (whoRes.status === 401 || whoRes.status === 403) {
+      return {
+        ok: false,
+        needsCustomUrl: false,
+        models: [],
+        message: `Hugging Face rechazó el token (HTTP ${whoRes.status}). Revisa tu token hf_…`,
+      };
+    }
+  }
   const headers: Record<string, string> = {};
   if (key) headers.Authorization = `Bearer ${key}`;
 
@@ -749,10 +794,35 @@ export async function probeCustomOpenAiEndpoint(
 
 async function probeProviderWithKey(
   provider: AiProviderId,
-  apiKey: string,
+  rawApiKey: string,
 ): Promise<{ ok: boolean; models: AiDiscoveredModel[]; status: number }> {
+  const apiKey = sanitizeApiKeyInput(rawApiKey);
   const preset = AI_PROVIDER_PRESETS[provider];
   const base = preset.baseUrl.replace(/\/+$/, '');
+  if (provider === 'openrouter') {
+    const authRes = await aiRequest({
+      url: `${base}/auth/key`,
+      method: 'GET',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      timeoutMs: 6000,
+    });
+    if (!authRes.ok) {
+      return { ok: false, models: [], status: authRes.status };
+    }
+    const modelsRes = await aiRequest({
+      url: `${base}/models`,
+      method: 'GET',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      timeoutMs: 6000,
+    });
+    return {
+      ok: true,
+      models: modelsRes.ok
+        ? parseProviderModelsResponse(provider, modelsRes.text || '')
+        : preset.suggestedModels.map((id) => ({ id })),
+      status: authRes.status,
+    };
+  }
   const req =
     provider === 'gemini'
       ? aiRequest({
@@ -787,7 +857,7 @@ export async function smartDetectApiKey(
   preferredProvider?: AiProviderId | null,
   customUrlOrDomain?: string,
 ): Promise<SmartApiKeyDetectionResult> {
-  const key = rawKey.trim();
+  const key = sanitizeApiKeyInput(rawKey);
   const customUrl = (customUrlOrDomain || '').trim();
 
   if (customUrl) {

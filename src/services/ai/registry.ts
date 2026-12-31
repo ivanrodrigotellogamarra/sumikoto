@@ -11,6 +11,7 @@ import type {
   StreamTutorParams,
 } from './adapters/types';
 import {
+  getProviderApiKey,
   isRateLimitOrQuotaError,
   resolveAutoRouteCandidates,
   type AutoRouteTask,
@@ -59,7 +60,7 @@ function inferAutoRouteTask(config: AiConfig, params: CallTutorParams): AutoRout
 export async function callAiTutorModel(config: AiConfig, params: CallTutorParams): Promise<string> {
   if (!config.autoRouteEnabled) {
     const preset = AI_PROVIDER_PRESETS[config.provider];
-    if (preset.needsApiKey && !config.apiKey.trim()) {
+    if (preset.needsApiKey && !getProviderApiKey(config, config.provider)) {
       throw new Error(`Falta configurar la API Key para ${preset.name}.`);
     }
     return getAiProviderAdapter(config.provider).callTutor(config, params);
@@ -71,7 +72,7 @@ export async function callAiTutorModel(config: AiConfig, params: CallTutorParams
   for (let i = 0; i < candidates.length; i += 1) {
     const candidate = candidates[i];
     const preset = AI_PROVIDER_PRESETS[candidate.provider];
-    if (preset.needsApiKey && !candidate.apiKey.trim()) continue;
+    if (preset.needsApiKey && !getProviderApiKey(candidate, candidate.provider)) continue;
     try {
       return await getAiProviderAdapter(candidate.provider).callTutor(candidate, params);
     } catch (err) {
@@ -94,7 +95,7 @@ export async function callAiTutorModelStream(
 ): Promise<string> {
   if (!config.autoRouteEnabled) {
     const preset = AI_PROVIDER_PRESETS[config.provider];
-    if (preset.needsApiKey && !config.apiKey.trim()) {
+    if (preset.needsApiKey && !getProviderApiKey(config, config.provider)) {
       throw new Error(`Falta configurar la API Key para ${preset.name}.`);
     }
     return getAiProviderAdapter(config.provider).streamTutor(config, params, callbacks);
@@ -106,7 +107,7 @@ export async function callAiTutorModelStream(
   for (let i = 0; i < candidates.length; i += 1) {
     const candidate = candidates[i];
     const preset = AI_PROVIDER_PRESETS[candidate.provider];
-    if (preset.needsApiKey && !candidate.apiKey.trim()) continue;
+    if (preset.needsApiKey && !getProviderApiKey(candidate, candidate.provider)) continue;
     let emitted = false;
     try {
       return await getAiProviderAdapter(candidate.provider).streamTutor(candidate, params, {
@@ -131,7 +132,7 @@ export async function callAiTutorModelStream(
 
 export async function testAiConnection(config: AiConfig): Promise<AiConnectionTestResult> {
   const preset = AI_PROVIDER_PRESETS[config.provider];
-  if (preset.needsApiKey && !config.apiKey.trim()) {
+  if (preset.needsApiKey && !getProviderApiKey(config, config.provider)) {
     return {
       ok: false,
       message: `Primero pega tu clave de ${preset.name} (o elige «IA en tu PC» si prefieres usarla gratis sin clave).`,

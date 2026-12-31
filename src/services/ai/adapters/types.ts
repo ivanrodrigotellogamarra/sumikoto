@@ -1,5 +1,10 @@
 import type { AiConfig, AiThinkingLevel } from '../../../types/app';
-import { AI_PROVIDER_PRESETS, type AiProviderPreset, type AiUsageReport } from '../presets';
+import {
+  AI_PROVIDER_PRESETS,
+  sanitizeApiKeyInput,
+  type AiProviderPreset,
+  type AiUsageReport,
+} from '../presets';
 import {
   collectTutorImages,
   getOptimalSampling,
@@ -86,7 +91,7 @@ export function resolveTutorContext(
 ): ResolvedTutorContext {
   const preset = AI_PROVIDER_PRESETS[config.provider];
   const base = (config.baseUrl || preset.baseUrl).replace(/\/+$/, '');
-  const key = config.apiKey.trim();
+  const key = sanitizeApiKeyInput(config.apiKey || config.apiKeysByProvider?.[config.provider]);
   const model = config.model.trim() || preset.defaultModel;
   const kind = params.interactionKind ?? defaultKind;
   const level: AiThinkingLevel = params.thinkingLevelOverride ?? config.thinkingLevel ?? 'low';
