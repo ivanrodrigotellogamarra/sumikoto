@@ -37,6 +37,13 @@ export const KanjiModal: React.FC<KanjiModalProps> = ({
     onClose,
   });
 
+  const modePillLabel =
+    k.practiceMode === 'word'
+      ? '✎ Palabra completa'
+      : k.practiceMode === 'sentence'
+        ? '✎ Oración completa'
+        : '✎ 1 kanji';
+
   return (
     <div
       className={`kotobako-screen is-kanji-screen ${isPixel ? 'is-pixel-kanji' : 'is-sumie-kanji'}`}
@@ -66,7 +73,9 @@ export const KanjiModal: React.FC<KanjiModalProps> = ({
             {k.view === 'setup' ? (
               <div className="kotobako-ink-meta">
                 <span>
-                  {k.activeDeckName} · {k.sourceKanjiCards.length} palabras con kanji · Solo tableta
+                  {k.activeDeckName} · {k.sourceKanjiCards.length}{' '}
+                  {k.practiceMode === 'sentence' ? 'oraciones con kanji' : 'palabras con kanji'} ·
+                  Solo tableta
                 </span>
               </div>
             ) : (
@@ -99,7 +108,7 @@ export const KanjiModal: React.FC<KanjiModalProps> = ({
                 Lista
               </button>
             ) : null}
-            <span className="kotobako-ink-tag is-category">✎ Solo tableta</span>
+            <span className="kotobako-ink-tag is-category">{modePillLabel}</span>
             {activeProfile ? (
               <span className="kotobako-ink-tag is-user">{activeProfile.name}</span>
             ) : null}
@@ -142,6 +151,7 @@ export const KanjiModal: React.FC<KanjiModalProps> = ({
             />
           ) : k.view === 'summary' ? (
             <KanjiSummaryView
+              practiceMode={k.practiceMode}
               activeDeckName={k.activeDeckName}
               deck={k.deck}
               wordsCompletedCount={k.wordsCompletedCount}
@@ -154,12 +164,17 @@ export const KanjiModal: React.FC<KanjiModalProps> = ({
             />
           ) : k.currentCard ? (
             <KanjiSessionView
+              practiceMode={k.practiceMode}
               currentCard={k.currentCard}
+              exerciseTarget={k.exerciseTarget}
               index={k.index}
               wordChars={k.wordChars}
               kanjiIndices={k.kanjiIndices}
               activeKanjiPos={k.activeKanjiPos}
               completedPositions={k.completedPositions}
+              committedText={k.committedText}
+              committedCharCount={k.committedCharCount}
+              canUndoCommitted={k.committedChunks.length > 0}
               expectedKanji={k.expectedKanji}
               extraKanjiChars={k.extraKanjiChars}
               wordPhase={k.wordPhase}
@@ -171,6 +186,9 @@ export const KanjiModal: React.FC<KanjiModalProps> = ({
               settings={k.settings}
               options={options}
               onRecognized={k.handleKanjiRecognized}
+              onSequenceRecognized={k.handleSequenceRecognized}
+              onUndoCommitted={k.handleUndoCommittedChunk}
+              onClearCommitted={k.handleClearCommitted}
               onSkip={k.handleSkipWord}
               onAdvance={k.advanceToNextWord}
             />

@@ -3,6 +3,7 @@ import { soundEngine } from '../../core/audio';
 import {
   extractKanjiChars,
   KANJI_CHAR_RE,
+  type SequenceRecognitionResult,
   type SingleKanjiRecognitionResult,
 } from '../../core/handwritingRecognizer';
 import {
@@ -19,14 +20,17 @@ import { shuffleArray } from '../../shared/array';
 import type {
   AppOptions,
   CustomDeck,
+  KanjiPracticeMode,
   KanjiPracticeSettings,
   KanjiProgressState,
   PracticeCard,
   Profile,
 } from '../../types/app';
 import {
+  buildKanjiExerciseTarget,
   filterKanjiCards,
   groupKanjiCardsIntoBlocks,
+  isCardEligibleForKanjiMode,
   type KanjiScope,
   type KanjiView,
   type WordPhase,
@@ -67,6 +71,7 @@ export function useKanjiSession({
   const [index, setIndex] = useState(0);
   const [activeKanjiPos, setActiveKanjiPos] = useState(0);
   const [completedPositions, setCompletedPositions] = useState<number[]>([]);
+  const [committedChunks, setCommittedChunks] = useState<string[]>([]);
   const [slotWrongAttempts, setSlotWrongAttempts] = useState(0);
   const [wordPhase, setWordPhase] = useState<WordPhase>('drawing');
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
@@ -113,30 +118,38 @@ export function useKanjiSession({
     };
   }, [activeDeckId, activeProfile?.id]);
 
+  const practiceMode: KanjiPracticeMode = settings.practiceMode ?? 'single';
+
   const sourceKanjiCards = useMemo(() => {
     const raw =
       activeDeckId === 'builtin'
         ? builtinCards
         : (customDecks.find((d) => d.id === activeDeckId)?.cards ?? builtinCards);
-    return raw.filter((c) => extractKanjiChars(c.kanji).length > 0);
-  }, [activeDeckId, builtinCards, customDecks]);
+    return raw.filter((c) => isCardEligibleForKanjiMode(c, practiceMode));
+  }, [activeDeckId, builtinCards, customDecks, practiceMode]);
 
   const extraKanjiChars = useMemo(() => {
     const set = new Set<string>();
     for (const c of sourceKanjiCards) {
-      for (const ch of extractKanjiChars(c.kanji)) set.add(ch);
+      for (const ch of buildKanjiExerciseTarget(c, practiceMode).kanjiChars) set.add(ch);
     }
     return Array.from(set);
-  }, [sourceKanjiCards]);
+  }, [practiceMode, sourceKanjiCards]);
 
   const deckKanjiCounts = useMemo(() => {
     const map = new Map<string, number>();
-    map.set('builtin', builtinCards.filter((c) => extractKanjiChars(c.kanji).length > 0).length);
+    map.set(
+      'builtin',
+      builtinCards.filter((c) => isCardEligibleForKanjiMode(c, practiceMode)).length,
+    );
     for (const d of customDecks) {
-      map.set(d.id, d.cards.filter((c) => extractKanjiChars(c.kanji).length > 0).length);
+      map.set(
+        d.id,
+        d.cards.filter((c) => isCardEligibleForKanjiMode(c, practiceMode)).length,
+      );
     }
     return map;
-  }, [builtinCards, customDecks]);
+  }, [builtinCards, customDecks, practiceMode]);
 
   const activeDeckName = useMemo(() => {
     if (activeDeckId === 'builtin') return 'Mazo integrado';
@@ -226,8 +239,12 @@ export function useKanjiSession({
   }, [filteredCards, selectedIds, sourceKanjiCards]);
 
   const targetStartKanjiCount = useMemo(
-    () => targetStartCards.reduce((acc, c) => acc + extractKanjiChars(c.kanji).length, 0),
-    [targetStartCards],
+    () =>
+      targetStartCards.reduce(
+        (acc, c) => acc + buildKanjiExerciseTarget(c, practiceMode).kanjiChars.length,
+        0,
+      ),
+    [practiceMode, targetStartCards],
   );
 
   const startSessionWithCards = useCallback(
@@ -242,6 +259,7 @@ export function useKanjiSession({
       setIndex(0);
       setActiveKanjiPos(0);
       setCompletedPositions([]);
+      setCommittedChunks([]);
       setSlotWrongAttempts(0);
       setWordPhase('drawing');
       setFeedbackMsg(null);
@@ -258,6 +276,12 @@ export function useKanjiSession({
   );
 
   const currentCard = deck[index] ?? null;
+  const exerciseTarget = useMemo(
+    () => (currentCard ? buildKanjiExerciseTarget(currentCard, practiceMode) : null),
+    [currentCard, practiceMode],
+  );
+  const committedText = useMemo(() => committedChunks.join(''), [committedChunks]);
+  const committedCharCount = useMemo(() => Array.from(committedText).length, [committedText]);
   const wordChars = useMemo(
     () => (currentCard ? Array.from(currentCard.kanji) : []),
     [currentCard],
@@ -301,6 +325,7 @@ export function useKanjiSession({
     setIndex((i) => i + 1);
     setActiveKanjiPos(0);
     setCompletedPositions([]);
+    setCommittedChunks([]);
     setSlotWrongAttempts(0);
     setWordPhase('drawing');
     setFeedbackMsg(null);
@@ -402,6 +427,144 @@ export function useKanjiSession({
     ],
   );
 
+  const handleUndoCommittedChunk = useCallback(() => {
+    if (wordPhase !== 'drawing' || committedChunks.length === 0) return;
+    soundEngine.playHover();
+    const removed = committedChunks[committedChunks.length - 1];
+    const removedKanjis = extractKanjiChars(removed).length;
+    setCommittedChunks((prev) => prev.slice(0, -1));
+    if (removedKanjis > 0) {
+      setKanjisDrawnCount((c) => Math.max(0, c - removedKanjis));
+    }
+    setFeedbackMsg(
+      committedChunks.length > 1
+        ? `Tramo «${removed}» quitado · continúa desde ahí`
+        : 'Tramo quitado · traza desde el inicio',
+    );
+    setFeedbackTone('neutral');
+  }, [committedChunks, wordPhase]);
+
+  const handleClearCommitted = useCallback(() => {
+    if (wordPhase !== 'drawing' || committedChunks.length === 0) return;
+    soundEngine.playCancel();
+    const clearedKanjis = extractKanjiChars(committedChunks.join('')).length;
+    setCommittedChunks([]);
+    if (clearedKanjis > 0) {
+      setKanjisDrawnCount((c) => Math.max(0, c - clearedKanjis));
+    }
+    setFeedbackMsg('Tramos reiniciados · traza desde el inicio');
+    setFeedbackTone('neutral');
+  }, [committedChunks, wordPhase]);
+
+  const handleSequenceRecognized = useCallback(
+    (res: SequenceRecognitionResult) => {
+      if (!currentCard || !exerciseTarget || wordPhase !== 'drawing') return;
+
+      if (res.matchedFull) {
+        const addedKanjis = extractKanjiChars(res.matchedText).length;
+        setCommittedChunks((prev) => [...prev, res.matchedText]);
+        setSlotWrongAttempts(0);
+        setKanjisDrawnCount((c) => c + addedKanjis);
+        setWordPhase('completed');
+        setWordsCompletedCount((c) => c + 1);
+        setStreak((s) => {
+          const next = s + 1;
+          setBestStreak((b) => Math.max(b, next));
+          return next;
+        });
+        setFeedbackMsg(
+          practiceMode === 'sentence'
+            ? '¡Excelente! Completaste la oración'
+            : `¡Excelente! Trazaste ${currentCard.kanji}`,
+        );
+        setFeedbackTone('ok');
+        soundEngine.playKanjiTransform();
+        if (options.autoVoice) {
+          soundEngine.playWordAudio(exerciseTarget.audioText, exerciseTarget.customAudioUrl);
+        }
+        recordKanjiWordSuccess(currentCard.id, exerciseTarget.kanjiChars, activeProfile?.id)
+          .then(setProgress)
+          .catch(() => {});
+        clearTimers();
+        advanceTimerRef.current = window.setTimeout(
+          advanceToNextWord,
+          practiceMode === 'sentence' ? 1900 : 1650,
+        );
+        return;
+      }
+
+      if (res.matchedPrefix && res.matchedText) {
+        const nextText = committedText + res.matchedText;
+        const nextLen = Array.from(nextText).length;
+        const totalLen = Array.from(exerciseTarget.drawableTarget).length;
+        const addedKanjis = extractKanjiChars(res.matchedText).length;
+        setCommittedChunks((prev) => [...prev, res.matchedText]);
+        setSlotWrongAttempts(0);
+        if (addedKanjis > 0) {
+          setKanjisDrawnCount((c) => c + addedKanjis);
+        }
+        soundEngine.playConfirm();
+        setFeedbackMsg(
+          `¡Bien! «${res.matchedText}» (${nextLen}/${totalLen}) · Continúa con el resto`,
+        );
+        setFeedbackTone('ok');
+        return;
+      }
+
+      const nextAttempts = slotWrongAttempts + 1;
+      setSlotWrongAttempts(nextAttempts);
+      const limit = options.maxAttempts;
+      const outOfAttempts = limit > 0 && nextAttempts >= limit;
+
+      soundEngine.playWrong(outOfAttempts);
+      triggerShake();
+
+      if (outOfAttempts) {
+        setWordPhase('failed');
+        setStreak(0);
+        setMissedCards((prev) =>
+          prev.some((w) => w.id === currentCard.id) ? prev : [...prev, currentCard],
+        );
+        setFeedbackMsg(
+          res.detected
+            ? `Detectado: «${res.detected}» · Solución: ${exerciseTarget.displayJa}`
+            : `Sin intentos · Solución: ${exerciseTarget.displayJa}`,
+        );
+        setFeedbackTone('wrong');
+        clearTimers();
+        advanceTimerRef.current = window.setTimeout(advanceToNextWord, 2400);
+      } else {
+        const remaining = limit > 0 ? limit - nextAttempts : null;
+        const leftText =
+          remaining !== null
+            ? `te ${remaining === 1 ? 'queda 1 intento' : `quedan ${remaining} intentos`}`
+            : `intento ${nextAttempts}`;
+        setFeedbackMsg(
+          res.missingKanjiOnly
+            ? `Detectado: «${res.detected}» · Debes escribir también los kanji (${leftText})`
+            : res.detected
+              ? `Detectado: «${res.detected}» · Intenta de nuevo (${leftText})`
+              : `No reconocí el trazo · Intenta de nuevo (${leftText})`,
+        );
+        setFeedbackTone('wrong');
+      }
+    },
+    [
+      activeProfile?.id,
+      advanceToNextWord,
+      clearTimers,
+      committedText,
+      currentCard,
+      exerciseTarget,
+      options.autoVoice,
+      options.maxAttempts,
+      practiceMode,
+      slotWrongAttempts,
+      triggerShake,
+      wordPhase,
+    ],
+  );
+
   const handleSkipWord = useCallback(() => {
     if (!currentCard || wordPhase !== 'drawing') return;
     soundEngine.playCancel();
@@ -410,11 +573,11 @@ export function useKanjiSession({
     setMissedCards((prev) =>
       prev.some((w) => w.id === currentCard.id) ? prev : [...prev, currentCard],
     );
-    setFeedbackMsg(`Saltada · Solución: ${currentCard.kanji}`);
+    setFeedbackMsg(`Saltada · Solución: ${exerciseTarget?.displayJa ?? currentCard.kanji}`);
     setFeedbackTone('neutral');
     clearTimers();
     advanceTimerRef.current = window.setTimeout(advanceToNextWord, 2100);
-  }, [advanceToNextWord, clearTimers, currentCard, wordPhase]);
+  }, [advanceToNextWord, clearTimers, currentCard, exerciseTarget?.displayJa, wordPhase]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -435,6 +598,7 @@ export function useKanjiSession({
     view,
     setView,
     settings,
+    practiceMode,
     selectedIds,
     selectedSet,
     masteredSet,
@@ -450,6 +614,10 @@ export function useKanjiSession({
     index,
     activeKanjiPos,
     completedPositions,
+    committedChunks,
+    committedText,
+    committedCharCount,
+    exerciseTarget,
     wordPhase,
     feedbackMsg,
     feedbackTone,
@@ -482,6 +650,9 @@ export function useKanjiSession({
     startSessionWithCards,
     advanceToNextWord,
     handleKanjiRecognized,
+    handleSequenceRecognized,
+    handleUndoCommittedChunk,
+    handleClearCommitted,
     handleSkipWord,
   };
 }

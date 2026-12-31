@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { PracticeCard } from '../../types/app';
-import { filterKanjiCards, groupKanjiCardsIntoBlocks } from './kanjiUtils';
+import {
+  buildKanjiExerciseTarget,
+  filterKanjiCards,
+  groupKanjiCardsIntoBlocks,
+  isCardEligibleForKanjiMode,
+} from './kanjiUtils';
 
 function makeCard(overrides: Partial<PracticeCard> & { id: string; rank: number }): PracticeCard {
   return {
@@ -124,5 +129,66 @@ describe('kanjiUtils', () => {
       rangeEnd: 6,
     });
     expect(blocks[1].cards.map((c) => c.id)).toEqual(['c6']);
+  });
+
+  it('checks mode eligibility and builds targets for single, word, and sentence modes', () => {
+    const iu = makeCard({
+      id: 'iu',
+      rank: 2,
+      kanji: '言う',
+      kana: 'いう',
+      meaningEs: 'Decir',
+      contextBeforeJa: '{友達|ともだち}に「ありがとう」と',
+      contextAfterJa: '。',
+      contextEs: 'Voy a [decir] "gracias" a mi amigo.',
+    });
+    const kanaOnly = makeCard({
+      id: 'suru',
+      rank: 1,
+      kanji: 'する',
+      kana: 'する',
+      meaningEs: 'Hacer',
+      contextBeforeJa: '{毎日|まいにち}、{日本語|にほんご}の{勉強|べんきょう}を',
+      contextAfterJa: '。',
+      contextEs: 'Todos los días [hago] estudio de japonés.',
+    });
+    const noCtx = makeCard({
+      id: 'nihon',
+      rank: 3,
+      kanji: '日本',
+      kana: 'にほん',
+      meaningEs: 'Japón',
+    });
+
+    expect(isCardEligibleForKanjiMode(iu, 'single')).toBe(true);
+    expect(isCardEligibleForKanjiMode(iu, 'word')).toBe(true);
+    expect(isCardEligibleForKanjiMode(iu, 'sentence')).toBe(true);
+
+    expect(isCardEligibleForKanjiMode(kanaOnly, 'word')).toBe(false);
+    expect(isCardEligibleForKanjiMode(kanaOnly, 'sentence')).toBe(true);
+
+    expect(isCardEligibleForKanjiMode(noCtx, 'word')).toBe(true);
+    expect(isCardEligibleForKanjiMode(noCtx, 'sentence')).toBe(false);
+
+    const wordTarget = buildKanjiExerciseTarget(iu, 'word');
+    expect(wordTarget.drawableTarget).toBe('言う');
+    expect(wordTarget.drawableKana).toBe('いう');
+    expect(wordTarget.kanjiChars).toEqual(['言']);
+    expect(wordTarget.slots.map((s) => `${s.kind}:${s.char}:${s.drawIndex}`)).toEqual([
+      'kanji:言:0',
+      'kana:う:1',
+    ]);
+
+    const sentTarget = buildKanjiExerciseTarget(iu, 'sentence');
+    expect(sentTarget.displayJa).toBe('友達に「ありがとう」と言う。');
+    expect(sentTarget.drawableTarget).toBe('友達にありがとうと言う');
+    expect(sentTarget.readingKana).toBe('ともだちに「ありがとう」という。');
+    expect(sentTarget.promptEs).toBe('Voy a decir "gracias" a mi amigo.');
+    expect(sentTarget.kanjiChars).toEqual(['友', '達', '言']);
+    expect(sentTarget.slots.some((s) => s.kind === 'punct' && s.char === '「')).toBe(true);
+    expect(sentTarget.slots.some((s) => s.isTargetWord && s.char === '言')).toBe(true);
+
+    // Fallback to word when sentence context is absent
+    expect(buildKanjiExerciseTarget(noCtx, 'sentence').mode).toBe('word');
   });
 });

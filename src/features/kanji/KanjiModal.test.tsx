@@ -121,4 +121,145 @@ describe('KanjiModal', () => {
     fireEvent.click(screen.getByRole('button', { name: '← Atrás' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('switches to Palabra completa and completes 言う in one recognized stroke submission', async () => {
+    const recogMock = vi.fn(async () => ['言う']);
+    (
+      window as unknown as {
+        sumikotoAPI: { recognizeHandwriting: typeof recogMock };
+      }
+    ).sumikotoAPI = { recognizeHandwriting: recogMock };
+
+    const cards: PracticeCard[] = [
+      {
+        id: 'iu',
+        rank: 1,
+        sourceGroup: 'core200',
+        kana: 'いう',
+        kanji: '言う',
+        commonKanji: true,
+        romajiHints: ['iu'],
+        meaningEs: 'Decir',
+        category: 'Verbos',
+        script: 'hiragana',
+        wordKind: 'concrete',
+        usualKana: false,
+        contextBeforeJa: '{友達|ともだち}に「ありがとう」と',
+        contextAfterJa: '。',
+        contextEs: 'Voy a [decir] "gracias" a mi amigo.',
+      },
+    ];
+
+    render(
+      <KanjiModal
+        activeProfile={null}
+        builtinCards={cards}
+        customDecks={[]}
+        activeDeckId="builtin"
+        options={{ ...DEFAULT_OPTIONS, autoVoice: false }}
+        onChangeDeckId={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Palabra completa' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Palabra completa' }));
+    expect(screen.getByRole('button', { name: /palabra completa\)/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /palabra completa\)/i }));
+
+    expect(screen.getByLabelText('Progreso de la palabra completa')).toBeInTheDocument();
+    const canvas = screen.getByLabelText('Lienzo de trazo de palabra completa');
+    fireEvent.pointerDown(canvas, { pointerId: 1, button: 0, clientX: 40, clientY: 60 });
+    fireEvent.pointerMove(canvas, { pointerId: 1, button: 0, clientX: 120, clientY: 80 });
+    fireEvent.pointerUp(canvas, { pointerId: 1, button: 0, clientX: 120, clientY: 80 });
+
+    fireEvent.click(screen.getByRole('button', { name: /Comprobar \(OK\)/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/¡Excelente! Trazaste 言う/)).toBeInTheDocument();
+    });
+    expect(recogMock).toHaveBeenCalledTimes(1);
+    delete (window as unknown as { sumikotoAPI?: unknown }).sumikotoAPI;
+  });
+
+  it('switches to Oración completa and completes a sentence progressively in 2 chunks', async () => {
+    const recogMock = vi
+      .fn()
+      .mockResolvedValueOnce(['友達に'])
+      .mockResolvedValueOnce(['ありがとうと言う']);
+    (
+      window as unknown as {
+        sumikotoAPI: { recognizeHandwriting: typeof recogMock };
+      }
+    ).sumikotoAPI = { recognizeHandwriting: recogMock };
+
+    const cards: PracticeCard[] = [
+      {
+        id: 'iu',
+        rank: 1,
+        sourceGroup: 'core200',
+        kana: 'いう',
+        kanji: '言う',
+        commonKanji: true,
+        romajiHints: ['iu'],
+        meaningEs: 'Decir',
+        category: 'Verbos',
+        script: 'hiragana',
+        wordKind: 'concrete',
+        usualKana: false,
+        contextBeforeJa: '{友達|ともだち}に「ありがとう」と',
+        contextAfterJa: '。',
+        contextEs: 'Voy a [decir] "gracias" a mi amigo.',
+      },
+    ];
+
+    render(
+      <KanjiModal
+        activeProfile={null}
+        builtinCards={cards}
+        customDecks={[]}
+        activeDeckId="builtin"
+        options={{ ...DEFAULT_OPTIONS, autoVoice: false }}
+        onChangeDeckId={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Oración completa' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Oración completa' }));
+    expect(screen.getByText(/1 oraciones con kanji/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Trazar \(1 oración/i }));
+
+    expect(screen.getByLabelText('Progreso de la oración')).toBeInTheDocument();
+    expect(screen.getByText('Voy a decir "gracias" a mi amigo.')).toBeInTheDocument();
+    expect(screen.getByText('ともだちに「ありがとう」という。')).toBeInTheDocument();
+    expect(screen.getByText('「')).toBeInTheDocument();
+
+    const drawStrokeAndCheck = () => {
+      const canvas = screen.getByLabelText('Lienzo de trazo de oración completa');
+      fireEvent.pointerDown(canvas, { pointerId: 1, button: 0, clientX: 40, clientY: 60 });
+      fireEvent.pointerMove(canvas, { pointerId: 1, button: 0, clientX: 160, clientY: 80 });
+      fireEvent.pointerUp(canvas, { pointerId: 1, button: 0, clientX: 160, clientY: 80 });
+      fireEvent.click(screen.getByRole('button', { name: /Comprobar \(OK\)/i }));
+    };
+
+    drawStrokeAndCheck();
+    await waitFor(() => {
+      expect(screen.getByText(/¡Bien! «友達に»/)).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: /↶ Tramo/ })).toBeInTheDocument();
+
+    drawStrokeAndCheck();
+    await waitFor(() => {
+      expect(screen.getByText(/¡Excelente! Completaste la oración/)).toBeInTheDocument();
+    });
+    expect(recogMock).toHaveBeenCalledTimes(2);
+    delete (window as unknown as { sumikotoAPI?: unknown }).sumikotoAPI;
+  });
 });

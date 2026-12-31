@@ -1,8 +1,10 @@
 export type KanjiOrderMode = 'sequential' | 'shuffle';
+export type KanjiPracticeMode = 'single' | 'word' | 'sentence';
 
 export interface KanjiPracticeSettings {
   showKanaReading: boolean;
   orderMode: KanjiOrderMode;
+  practiceMode?: KanjiPracticeMode;
 }
 
 export interface KanjiProgressState {

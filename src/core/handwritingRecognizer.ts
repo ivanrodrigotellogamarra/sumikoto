@@ -1313,7 +1313,10 @@ function pickBestJapaneseCandidate(
   return top;
 }
 
-function buildNormalizedInkPayload(strokes: HandwritingStroke[]): {
+function buildNormalizedInkPayload(
+  strokes: HandwritingStroke[],
+  maxScaledWidth = 1500,
+): {
   width: number;
   height: number;
   ink: [number[], number[], number[]][];
@@ -1351,8 +1354,8 @@ function buildNormalizedInkPayload(strokes: HandwritingStroke[]): {
   }
 
   let scale = Math.min(12, Math.max(0.5, 200 / refH));
-  if (bw * scale > 1500) {
-    scale = 1500 / bw;
+  if (bw * scale > maxScaledWidth) {
+    scale = maxScaledWidth / bw;
   }
 
   const scaledW = bw * scale;
@@ -1584,5 +1587,199 @@ export async function recognizeSingleKanjiAsync(
     detected,
     candidates: kanjiCandidates,
     matched,
+  };
+}
+
+const SEQUENCE_PUNCT_RE = /[\s\u3000、。,.!?！？「」『』（）()・…〜~"'’“”：:;；－—-]/g;
+const SEQUENCE_JP_VALID_RE = /^[\u3040-\u30ff\u30fc\u4e00-\u9faf\u3005]+$/;
+
+/** Normaliza una secuencia japonesa quitando espacios y puntuación, manteniendo `ー` y `々`. */
+export function normalizeJapaneseSequence(raw: string): string {
+  return String(raw || '')
+    .replace(SEQUENCE_PUNCT_RE, '')
+    .trim();
+}
+
+function toHiraganaLocal(raw: string): string {
+  let out = '';
+  for (const ch of raw) {
+    const code = ch.charCodeAt(0);
+    if (code >= 0x30a1 && code <= 0x30f6) {
+      out += String.fromCharCode(code - 0x60);
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+export interface SequenceRecognitionResult {
+  detected: string;
+  candidates: string[];
+  matchedFull: boolean;
+  matchedPrefix: boolean;
+  matchedText: string;
+  missingKanjiOnly: boolean;
+}
+
+/**
+ * Reconoce una palabra completa (kanji + kana) o una oración completa / tramo progresivo
+ * dibujado en el lienzo panorámico. Usa motor neuronal japonés vía Electron IPC o proxy
+ * Vite y cae al motor local offline si no hay red.
+ */
+export async function recognizeJapaneseSequenceAsync(
+  strokes: HandwritingStroke[],
+  padW: number,
+  padH: number,
+  opts: {
+    expectedFull: string;
+    committedPrefix?: string;
+    expectedKana?: string;
+    targetScript?: 'hiragana' | 'katakana';
+    extraKanjiChars?: string[];
+  },
+): Promise<SequenceRecognitionResult> {
+  const normalized = buildNormalizedInkPayload(strokes, 2400);
+  if (normalized.ink.length === 0) {
+    return {
+      detected: '',
+      candidates: [],
+      matchedFull: false,
+      matchedPrefix: false,
+      matchedText: '',
+      missingKanjiOnly: false,
+    };
+  }
+
+  const targetScript = opts.targetScript ?? 'hiragana';
+  const candidates: string[] = [];
+  const pushUnique = (raw: string) => {
+    const cleaned = normalizeJapaneseSequence(raw);
+    if (!cleaned || !SEQUENCE_JP_VALID_RE.test(cleaned)) return;
+    if (!candidates.includes(cleaned)) candidates.push(cleaned);
+  };
+
+  try {
+    let rawCandidates: string[] | null = null;
+    if (typeof window !== 'undefined' && window.sumikotoAPI?.recognizeHandwriting) {
+      rawCandidates = await window.sumikotoAPI.recognizeHandwriting({
+        width: normalized.width,
+        height: normalized.height,
+        ink: normalized.ink,
+      });
+    } else if (typeof fetch === 'function') {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 2600);
+      try {
+        const res = await fetch('/api/handwriting', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            options: 'enable_pre_space',
+            requests: [
+              {
+                writing_guide: {
+                  writing_area_width: normalized.width,
+                  writing_area_height: normalized.height,
+                },
+                ink: normalized.ink,
+                language: 'ja',
+                itc: 'ja-t-i0-handwrit',
+              },
+            ],
+          }),
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json?.[1]?.[0]?.[1])) {
+            rawCandidates = json[1][0][1];
+          }
+        }
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+    }
+
+    if (rawCandidates && rawCandidates.length > 0) {
+      for (const raw of rawCandidates) {
+        if (typeof raw === 'string') pushUnique(raw);
+      }
+    }
+  } catch {
+    // Caer al motor offline local si no hay conexión o expiró el tiempo
+  }
+
+  if (candidates.length === 0) {
+    await ensureAutoHandwritingBanks(targetScript);
+    await ensureKanjiBankWithExtras(opts.extraKanjiChars ?? []);
+    const offline = recognizeAutoWord(strokes, padW, padH, targetScript);
+    pushUnique(offline);
+  }
+
+  const expectedNorm = normalizeJapaneseSequence(opts.expectedFull);
+  const prefixNorm = normalizeJapaneseSequence(opts.committedPrefix ?? '');
+
+  // 1. Coincidencia completa (top 5 candidatos)
+  for (const cand of candidates.slice(0, 5)) {
+    if (expectedNorm && prefixNorm + cand === expectedNorm) {
+      return {
+        detected: cand,
+        candidates,
+        matchedFull: true,
+        matchedPrefix: true,
+        matchedText: cand,
+        missingKanjiOnly: false,
+      };
+    }
+  }
+
+  // 2. Coincidencia progresiva de prefijo (top 3 candidatos, el más largo)
+  let bestPrefix = '';
+  if (expectedNorm) {
+    for (const cand of candidates.slice(0, 3)) {
+      if (cand.length > bestPrefix.length && expectedNorm.startsWith(prefixNorm + cand)) {
+        bestPrefix = cand;
+      }
+    }
+  }
+  if (bestPrefix) {
+    return {
+      detected: bestPrefix,
+      candidates,
+      matchedFull: false,
+      matchedPrefix: true,
+      matchedText: bestPrefix,
+      missingKanjiOnly: false,
+    };
+  }
+
+  // 3. Sin coincidencia: detectar si escribió solo en kana faltando los kanji
+  const detected = candidates[0] ?? '';
+  let missingKanjiOnly = false;
+  if (detected && opts.expectedKana && expectedNorm) {
+    const remainingExpected = expectedNorm.slice(prefixNorm.length);
+    if (
+      KANJI_CHAR_RE.test(remainingExpected) &&
+      extractKanjiChars(detected).length < extractKanjiChars(remainingExpected).length
+    ) {
+      const detHira = toHiraganaLocal(detected);
+      const expKanaHira = toHiraganaLocal(normalizeJapaneseSequence(opts.expectedKana));
+      if (
+        detHira === expKanaHira ||
+        (prefixNorm === '' && detHira.length >= 2 && expKanaHira.startsWith(detHira))
+      ) {
+        missingKanjiOnly = true;
+      }
+    }
+  }
+
+  return {
+    detected,
+    candidates,
+    matchedFull: false,
+    matchedPrefix: false,
+    matchedText: '',
+    missingKanjiOnly,
   };
 }

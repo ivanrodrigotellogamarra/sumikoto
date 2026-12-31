@@ -8,14 +8,14 @@ Este documento sirve como **memoria técnica viva** dentro del repositorio para 
 
 ## 1. Estado actual verificado
 
-- **Rama principal**: `main` (último commit verificado en remoto: **`0d4860a`**, fix de corte prematuro de voz/lectura en modo llamada listo para push).
+- **Rama principal**: `main` (último commit verificado en remoto: **`41f1b2b`**, modos `Palabra completa` y `Oración completa` en `KANJI` listos para push).
 - **Rama histórica**: `refactor/solid-tests-storybook` se conserva en `5d56bc4` (todo su contenido ya fue fusionado por fast-forward a `main`).
-- **Suites de verificación (estado local sobre `0d4860a`)**:
+- **Suites de verificación (estado local sobre `41f1b2b`)**:
   - `npm run test:py` (Python 3.11 en `%APPDATA%\sumikoto\stt_venv`): **55/55 OK**
   - `node --check` sobre `electron/main.cjs`, `preload.cjs`, `subtitle_preload.cjs`, módulos de `electron/main/` y scripts `.cjs`: **OK** (17 archivos)
   - `npm run typecheck`: **0 errores**
   - `npm run lint`: **0 errores, 0 warnings**
-  - `npm test` (Vitest): **63/63 archivos, 354/354 tests OK** *(incluye regresión de lectura continua en llamada `useReadAloud` y bloqueo síncrono de mic en `useLiveVoiceCall`)*
+  - `npm test` (Vitest): **63/63 archivos, 360/360 tests OK** *(incluye `recognizeJapaneseSequenceAsync`, elegibilidad/slots `single`/`word`/`sentence` y flujos completos en `KanjiModal.test.tsx`)*
   - `npm run build-storybook`: **OK** (24 stories, incluyendo `AiSetupWizard.stories.tsx` y `SubtitleHistoryModal.stories.tsx`)
   - `npm run build` (Vite 6): **OK**, sin warnings de chunk
     - Bundle inicial `dist/assets/index-*.js`: **373.98 kB** (`116.32 kB` gzip) — muy debajo del límite de 500 kB.
@@ -203,7 +203,11 @@ Probados en vivo en `%APPDATA%\sumikoto\stt_venv` (entorno aislado) con WAV ES d
 ---
 
 ## 6. Historial reciente resumido (de más nuevo a más antiguo)
-- `(local)` — **Fix corte prematuro de voz/lectura al terminar respuesta en modo llamada**:
+- `(local)` — **Nuevos modos `Palabra completa` y `Oración completa` en `KANJI` (reconocedor secuencial + tramos progresivos)**:
+  - **Tipos y persistencia (`src/types/kanji.ts`, `studyModesRepository.ts`)**: añadido `KanjiPracticeMode = 'single' | 'word' | 'sentence'` en `KanjiPracticeSettings` (`practiceMode`, default `'single'`, validado al cargar).
+  - **Reconocedor secuencial (`handwritingRecognizer.ts`)**: añadidos `normalizeJapaneseSequence` (conserva `ー` y `々`) y `recognizeJapaneseSequenceAsync` (`maxScaledWidth: 2400`, timeout `2600 ms`, fallback offline a `recognizeAutoWord`) con coincidencia completa (top 5), coincidencia progresiva por prefijos/tramos (top 3) y detección `missingKanjiOnly` cuando se traza solo kana faltando kanji.
+  - **UI panorámica (`KanjiDrawCanvas.tsx`, `kanjiUtils.ts`, `useKanjiSession.ts`, `KanjiSetupView.tsx`, `KanjiSessionView.tsx`, `KanjiModal.tsx`, `KanjiSummaryView.tsx`, CSS `08`/`11`/`16`)**: selector de 3 modos (`1 kanji`, `Palabra completa`, `Oración completa`) reutilizando los contextos reales del mazo (`buildFullSentenceTarget`); lienzos `960×280` (`word`) y `1080×260` (`sentence`) con guías de columna, botón `↶ Tramo`, atajos `backspaceChar`/`clearAll`, casillas kanji/kana/puntuación y QA visual en `1280×720` (`Tinta Clara`, `Tinta Negra` con papel `#f4eedd`, `Pixel Art` con esquinas `0px`, 0 scrollbars, 0 errores consola/red). Tests: Vitest **63/63 (360/360)**, Python **55/55**, `node --check` **17/17**, bundle inicial **374.10 kB** (`KanjiModal` lazy `39.64 kB`).
+- `41f1b2b` — **Fix corte prematuro de voz/lectura al terminar respuesta en modo llamada**:
   - **`useReadAloud.ts`**: `startLiveStreamingReadAloud` ponía `callPhase = 'speaking'` (usuario hablando) en lugar de `'ai_speaking'`, abriendo el micrófono apenas `busyRef` pasaba a `false` y cortando su propia voz. Ahora marca `ai_speaking` + `onBumpSttStreamGen()` antes de pedir y reproducir cada tramo, acepta `readAloudSessionRef`/`echoCooldownUntilRef`/`screenSubAiCooldownUntilRef` compartidos, y aplica cooldown anti-eco al finalizar o detener.
   - **`useLiveVoiceCall.ts` / `useAiChatStream.ts` / `AiPracticeModal.tsx`**: `setCallPhaseSync` actualiza `callPhaseRef.current` de forma síncrona; las guardas del micrófono comprueban `isAiAudioPlaying()` (`ai_speaking || speechDrainingRef || readAloudSessionRef`); `AiPracticeModal` comparte los refs reales entre los tres hooks sin copias desfasadas por render; `drainSpeechQueue` marca `ai_speaking` de inmediato y no vuelve a `listening` si `readAloudSessionRef` sigue activo; `enqueueSpeechSentence` trocea frases mono `> 170` chars con `splitLongChunk` para evitar recorte silencioso en `prefetchTts`. Tests: Vitest **63/63 (354/354)**, Python **55/55**, `node --check` **17/17**, bundle **373.98 kB**.
 - `0d4860a` — **Modelo `Auto` activo en píldora inferior y superior + ranking `gemma-4-26b-a4b-it` sobre `gemma-4-31b-it` en chat normal**:

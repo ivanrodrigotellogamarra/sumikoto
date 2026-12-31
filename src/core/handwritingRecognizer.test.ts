@@ -13,10 +13,12 @@ import {
   cycleKanaModifier,
   extractKanjiChars,
   getNextKanaModifierPreview,
+  normalizeJapaneseSequence,
   recognizeAutoCharacter,
   recognizeAutoWord,
   recognizeAutoWordAsync,
   recognizeHandwriting,
+  recognizeJapaneseSequenceAsync,
   recognizeSingleKanjiAsync,
   type HandwritingStroke,
 } from './handwritingRecognizer';
@@ -293,5 +295,107 @@ describe('recognizeSingleKanjiAsync', () => {
     const degraded = await recognizeSingleKanjiAsync(SAMPLE_STROKES, 200, 200, '水');
     expect(degraded.matched).toBe(false);
     expect(Array.isArray(degraded.candidates)).toBe(true);
+  });
+});
+
+describe('normalizeJapaneseSequence & recognizeJapaneseSequenceAsync', () => {
+  it('strips punctuation and whitespace while preserving ー and 々', () => {
+    expect(normalizeJapaneseSequence('友達に「ありがとう」と言う。')).toBe('友達にありがとうと言う');
+    expect(normalizeJapaneseSequence('日々、コーヒーを 飲む！')).toBe('日々コーヒーを飲む');
+  });
+
+  it('matches full words, full sentences without punctuation, and progressive prefixes', async () => {
+    setDesktopRecognizeMock(async () => ['日本']);
+    await expect(
+      recognizeJapaneseSequenceAsync(SAMPLE_STROKES, 960, 280, {
+        expectedFull: '日本',
+        expectedKana: 'にほん',
+      }),
+    ).resolves.toMatchObject({
+      matchedFull: true,
+      matchedPrefix: true,
+      matchedText: '日本',
+      missingKanjiOnly: false,
+    });
+
+    setDesktopRecognizeMock(async () => ['言う']);
+    await expect(
+      recognizeJapaneseSequenceAsync(SAMPLE_STROKES, 960, 280, {
+        expectedFull: '言う',
+        expectedKana: 'いう',
+      }),
+    ).resolves.toMatchObject({
+      matchedFull: true,
+      matchedText: '言う',
+    });
+
+    setDesktopRecognizeMock(async () => ['友達にありがとうと言う']);
+    await expect(
+      recognizeJapaneseSequenceAsync(SAMPLE_STROKES, 1080, 260, {
+        expectedFull: '友達に「ありがとう」と言う。',
+        expectedKana: 'ともだちにありがとうという',
+      }),
+    ).resolves.toMatchObject({
+      matchedFull: true,
+      matchedText: '友達にありがとうと言う',
+    });
+
+    // Progressive prefix: chunk 1
+    setDesktopRecognizeMock(async () => ['友達に']);
+    await expect(
+      recognizeJapaneseSequenceAsync(SAMPLE_STROKES, 1080, 260, {
+        expectedFull: '友達に「ありがとう」と言う。',
+        committedPrefix: '',
+        expectedKana: 'ともだちにありがとうという',
+      }),
+    ).resolves.toMatchObject({
+      matchedFull: false,
+      matchedPrefix: true,
+      matchedText: '友達に',
+      missingKanjiOnly: false,
+    });
+
+    // Progressive prefix: chunk 2 finishes the sentence
+    setDesktopRecognizeMock(async () => ['ありがとうと言う']);
+    await expect(
+      recognizeJapaneseSequenceAsync(SAMPLE_STROKES, 1080, 260, {
+        expectedFull: '友達に「ありがとう」と言う。',
+        committedPrefix: '友達に',
+        expectedKana: 'ともだちにありがとうという',
+      }),
+    ).resolves.toMatchObject({
+      matchedFull: true,
+      matchedPrefix: true,
+      matchedText: 'ありがとうと言う',
+      missingKanjiOnly: false,
+    });
+  });
+
+  it('flags missingKanjiOnly when user writes kana instead of required kanji', async () => {
+    setDesktopRecognizeMock(async () => ['いう']);
+    await expect(
+      recognizeJapaneseSequenceAsync(SAMPLE_STROKES, 960, 280, {
+        expectedFull: '言う',
+        expectedKana: 'いう',
+      }),
+    ).resolves.toMatchObject({
+      matchedFull: false,
+      matchedPrefix: false,
+      detected: 'いう',
+      missingKanjiOnly: true,
+    });
+
+    setDesktopRecognizeMock(async () => ['にほん']);
+    await expect(
+      recognizeJapaneseSequenceAsync(SAMPLE_STROKES, 960, 280, {
+        expectedFull: '日本',
+        expectedKana: 'にほん',
+      }),
+    ).resolves.toMatchObject({
+      matchedFull: false,
+      matchedPrefix: false,
+      detected: 'にほん',
+      missingKanjiOnly: true,
+    });
   });
 });

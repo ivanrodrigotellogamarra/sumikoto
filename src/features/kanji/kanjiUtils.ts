@@ -1,10 +1,131 @@
 import { ADAPTIVE_BLOCK_SIZE } from '../../core/adaptiveScheduler';
+import { extractKanjiChars, KANJI_CHAR_RE } from '../../core/handwritingRecognizer';
+import {
+  buildFullSentenceTarget,
+  hasSentenceContext,
+  stripSentencePunctuationKeepLongVowel,
+} from '../../core/japaneseInput';
 import { foldText } from '../../shared/text';
-import type { PracticeCard } from '../../types/app';
+import type { KanjiPracticeMode, PracticeCard } from '../../types/app';
 
 export type KanjiView = 'setup' | 'session' | 'summary';
 export type KanjiScope = 'all' | 'unlearned' | 'learned' | 'selected';
 export type WordPhase = 'drawing' | 'completed' | 'skipped' | 'failed';
+
+export interface KanjiSequenceSlot {
+  char: string;
+  kind: 'kanji' | 'kana' | 'punct';
+  drawIndex: number;
+  isTargetWord?: boolean;
+}
+
+export interface KanjiExerciseTarget {
+  mode: KanjiPracticeMode;
+  promptEs: string;
+  readingKana: string;
+  displayJa: string;
+  drawableTarget: string;
+  drawableKana: string;
+  kanjiChars: string[];
+  slots: KanjiSequenceSlot[];
+  audioText: string;
+  customAudioUrl?: string;
+}
+
+export function isCardEligibleForKanjiMode(
+  card: PracticeCard,
+  mode: KanjiPracticeMode,
+): boolean {
+  if (mode === 'sentence') {
+    if (!hasSentenceContext(card)) return false;
+    const target = buildFullSentenceTarget(card);
+    return Boolean(target && extractKanjiChars(target.kanjiSentence).length > 0);
+  }
+  return extractKanjiChars(card.kanji).length > 0;
+}
+
+export function buildKanjiExerciseTarget(
+  card: PracticeCard,
+  mode: KanjiPracticeMode,
+): KanjiExerciseTarget {
+  if (mode === 'sentence') {
+    const sentenceTarget = buildFullSentenceTarget(card);
+    if (sentenceTarget) {
+      const slots: KanjiSequenceSlot[] = [];
+      let drawIndex = 0;
+      for (const tok of sentenceTarget.tokens) {
+        for (const ch of Array.from(tok.text)) {
+          if (!stripSentencePunctuationKeepLongVowel(ch)) {
+            slots.push({
+              char: ch,
+              kind: 'punct',
+              drawIndex: -1,
+              isTargetWord: Boolean(tok.isTargetWord),
+            });
+          } else if (KANJI_CHAR_RE.test(ch)) {
+            slots.push({
+              char: ch,
+              kind: 'kanji',
+              drawIndex,
+              isTargetWord: Boolean(tok.isTargetWord),
+            });
+            drawIndex += 1;
+          } else {
+            slots.push({
+              char: ch,
+              kind: 'kana',
+              drawIndex,
+              isTargetWord: Boolean(tok.isTargetWord),
+            });
+            drawIndex += 1;
+          }
+        }
+      }
+      const drawableTarget = stripSentencePunctuationKeepLongVowel(sentenceTarget.kanjiSentence);
+      const drawableKana = stripSentencePunctuationKeepLongVowel(sentenceTarget.kanaSentence);
+      return {
+        mode: 'sentence',
+        promptEs: sentenceTarget.cleanEs,
+        readingKana: sentenceTarget.kanaSentence,
+        displayJa: sentenceTarget.kanjiSentence,
+        drawableTarget,
+        drawableKana,
+        kanjiChars: extractKanjiChars(drawableTarget),
+        slots,
+        audioText: sentenceTarget.kanjiSentence,
+        customAudioUrl: card.customSentenceAudioDataUrl,
+      };
+    }
+  }
+
+  const slots: KanjiSequenceSlot[] = [];
+  let drawIndex = 0;
+  for (const ch of Array.from(card.kanji)) {
+    if (!stripSentencePunctuationKeepLongVowel(ch)) {
+      slots.push({ char: ch, kind: 'punct', drawIndex: -1 });
+    } else if (KANJI_CHAR_RE.test(ch)) {
+      slots.push({ char: ch, kind: 'kanji', drawIndex });
+      drawIndex += 1;
+    } else {
+      slots.push({ char: ch, kind: 'kana', drawIndex });
+      drawIndex += 1;
+    }
+  }
+  const drawableTarget = stripSentencePunctuationKeepLongVowel(card.kanji);
+  const drawableKana = stripSentencePunctuationKeepLongVowel(card.kana);
+  return {
+    mode: mode === 'sentence' ? 'word' : mode,
+    promptEs: card.meaningEs,
+    readingKana: card.kana,
+    displayJa: card.kanji,
+    drawableTarget,
+    drawableKana,
+    kanjiChars: extractKanjiChars(drawableTarget),
+    slots,
+    audioText: card.kana,
+    customAudioUrl: card.customAudioDataUrl,
+  };
+}
 
 export interface KanjiBlockGroup {
   blockIndex: number;

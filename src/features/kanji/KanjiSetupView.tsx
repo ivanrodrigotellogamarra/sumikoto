@@ -5,10 +5,15 @@ import { extractKanjiChars } from '../../core/handwritingRecognizer';
 import type {
   CustomDeck,
   KanjiOrderMode,
+  KanjiPracticeMode,
   KanjiPracticeSettings,
   PracticeCard,
 } from '../../types/app';
-import type { KanjiBlockGroup, KanjiScope } from './kanjiUtils';
+import {
+  buildKanjiExerciseTarget,
+  type KanjiBlockGroup,
+  type KanjiScope,
+} from './kanjiUtils';
 
 export interface KanjiSetupViewProps {
   activeDeckId: string;
@@ -70,7 +75,35 @@ export const KanjiSetupView: React.FC<KanjiSetupViewProps> = ({
   onToggleBlock,
   onSelectNextBlock,
   onStartSession,
-}) => (
+}) => {
+  const practiceMode: KanjiPracticeMode = settings.practiceMode ?? 'single';
+  const startLabel =
+    practiceMode === 'word'
+      ? `Trazar (${targetStartCards.length} ${targetStartCards.length === 1 ? 'palabra' : 'palabras'} · palabra completa) →`
+      : practiceMode === 'sentence'
+        ? `Trazar (${targetStartCards.length} ${targetStartCards.length === 1 ? 'oración' : 'oraciones'} · ${targetStartKanjiCount} ${targetStartKanjiCount === 1 ? 'kanji' : 'kanjis'}) →`
+        : `Trazar (${targetStartCards.length} ${targetStartCards.length === 1 ? 'palabra' : 'palabras'} · ${targetStartKanjiCount} ${targetStartKanjiCount === 1 ? 'kanji' : 'kanjis'}) →`;
+  const footerNote =
+    practiceMode === 'word'
+      ? (
+          <>
+            Traza la <strong>palabra completa</strong> de una vez (todos sus kanji y kana)
+          </>
+        )
+      : practiceMode === 'sentence'
+        ? (
+            <>
+              Traza la <strong>oración completa</strong> con sus kanji, partículas y kana (de golpe
+              o por tramos)
+            </>
+          )
+        : (
+            <>
+              Solo se trazan los <strong>kanji</strong> (el kana aparece escrito)
+            </>
+          );
+
+  return (
   <section className="kotobako-selector" aria-label="Selector de palabras con kanji">
     <div className="selector-deck-mode-bar">
       <div className="selector-deck-picker">
@@ -83,12 +116,12 @@ export const KanjiSetupView: React.FC<KanjiSetupViewProps> = ({
             {
               value: 'builtin',
               label: 'Mazo integrado',
-              badge: `${deckKanjiCounts.get('builtin') ?? 0} kanji`,
+              badge: `${deckKanjiCounts.get('builtin') ?? 0} ${practiceMode === 'sentence' ? 'orac.' : 'kanji'}`,
             },
             ...customDecks.map((d) => ({
               value: d.id,
               label: d.name,
-              badge: `${deckKanjiCounts.get(d.id) ?? 0} kanji`,
+              badge: `${deckKanjiCounts.get(d.id) ?? 0} ${practiceMode === 'sentence' ? 'orac.' : 'kanji'}`,
             })),
           ]}
           onChange={(val) => {
@@ -96,6 +129,29 @@ export const KanjiSetupView: React.FC<KanjiSetupViewProps> = ({
             onChangeDeckId(val);
           }}
         />
+      </div>
+
+      <div className="selector-mode-pills" role="group" aria-label="Modo de escritura">
+        {(
+          [
+            ['single', '1 kanji'],
+            ['word', 'Palabra completa'],
+            ['sentence', 'Oración completa'],
+          ] as [KanjiPracticeMode, string][]
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={`mode-pill-btn ${practiceMode === id ? 'is-active' : ''}`}
+            aria-pressed={practiceMode === id}
+            onClick={() => {
+              soundEngine.playHover();
+              onUpdateSettings({ practiceMode: id });
+            }}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       <div className="selector-mode-pills" role="group" aria-label="Orden de práctica">
@@ -145,7 +201,11 @@ export const KanjiSetupView: React.FC<KanjiSetupViewProps> = ({
 
     {sourceKanjiCards.length === 0 ? (
       <div className="kotobako-selector-empty">
-        <p>Este mazo no contiene palabras con kanji. Elige otro mazo o importa uno con kanji.</p>
+        <p>
+          {practiceMode === 'sentence'
+            ? 'Este mazo no contiene oraciones de ejemplo con kanji. Elige otro mazo o cambia a «1 kanji» o «Palabra completa».'
+            : 'Este mazo no contiene palabras con kanji. Elige otro mazo o importa uno con kanji.'}
+        </p>
       </div>
     ) : (
       <>
@@ -308,13 +368,23 @@ export const KanjiSetupView: React.FC<KanjiSetupViewProps> = ({
                       {group.cards.map((w) => {
                         const isSelected = selectedSet.has(w.id);
                         const isDone = masteredSet.has(w.id);
-                        const kCount = extractKanjiChars(w.kanji).length;
+                        const targetInfo =
+                          practiceMode === 'sentence'
+                            ? buildKanjiExerciseTarget(w, 'sentence')
+                            : null;
+                        const kCount = targetInfo
+                          ? targetInfo.kanjiChars.length
+                          : extractKanjiChars(w.kanji).length;
+                        const tileMeaning = targetInfo ? targetInfo.promptEs : w.meaningEs;
+                        const tileTitle = targetInfo
+                          ? `#${w.rank} ${targetInfo.displayJa} — ${targetInfo.promptEs} · ${kCount} kanji`
+                          : `#${w.rank} ${w.kanji} (${w.kana}) — ${w.meaningEs} · ${kCount} kanji`;
                         return (
                           <button
                             key={w.id}
                             type="button"
                             aria-pressed={isSelected}
-                            title={`#${w.rank} ${w.kanji} (${w.kana}) — ${w.meaningEs} · ${kCount} kanji`}
+                            title={tileTitle}
                             className={`kotobako-word-tile is-block-tile ${isSelected ? 'is-selected' : ''} ${isDone ? 'is-learned' : ''}`}
                             onClick={() => onToggleCard(w.id)}
                           >
@@ -333,7 +403,7 @@ export const KanjiSetupView: React.FC<KanjiSetupViewProps> = ({
                                 ) : null}
                               </div>
                               <span className="kotobako-word-kana">{w.kana}</span>
-                              <span className="kotobako-word-meaning">{w.meaningEs}</span>
+                              <span className="kotobako-word-meaning">{tileMeaning}</span>
                             </div>
                           </button>
                         );
@@ -349,9 +419,7 @@ export const KanjiSetupView: React.FC<KanjiSetupViewProps> = ({
     )}
 
     <footer className="kotobako-selector-footer">
-      <span className="kotobako-selector-prefs-note">
-        Solo se trazan los <strong>kanji</strong> (el kana aparece escrito)
-      </span>
+      <span className="kotobako-selector-prefs-note">{footerNote}</span>
       <button
         type="button"
         className="kotobako-ink-btn is-accent"
@@ -361,9 +429,9 @@ export const KanjiSetupView: React.FC<KanjiSetupViewProps> = ({
           onStartSession(targetStartCards);
         }}
       >
-        Trazar ({targetStartCards.length} {targetStartCards.length === 1 ? 'palabra' : 'palabras'} ·{' '}
-        {targetStartKanjiCount} {targetStartKanjiCount === 1 ? 'kanji' : 'kanjis'}) →
+        {startLabel}
       </button>
     </footer>
   </section>
-);
+  );
+};

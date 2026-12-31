@@ -618,6 +618,84 @@
   color: #1c2024;
 }
 
+.viewport-shell.theme-dark .kanji-word-panel {
+  background: var(--dk-surface);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kanji-word-kicker,
+.viewport-shell.theme-dark .kanji-word-nuance,
+.viewport-shell.theme-dark .kanji-pad-hint,
+.viewport-shell.theme-dark .kanji-slot-punct {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .kanji-word-meaning,
+.viewport-shell.theme-dark .kanji-slot-char,
+.viewport-shell.theme-dark .kanji-slot-kana {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kanji-word-kana {
+  background: var(--dk-surface-2);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kanji-slot-box {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-border-strong);
+}
+
+.viewport-shell.theme-dark .kanji-slot-box.is-kana-slot {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.viewport-shell.theme-dark .kanji-slot-box.is-active {
+  border-color: var(--dk-accent);
+  background: rgba(201, 61, 48, 0.16);
+  box-shadow: 0 0 0 3px rgba(201, 61, 48, 0.2);
+}
+
+.viewport-shell.theme-dark .kanji-slot-box.is-done {
+  border-color: #6ab34b;
+  background: rgba(106, 179, 75, 0.18);
+}
+
+.viewport-shell.theme-dark .kanji-slot-box.is-done .kanji-slot-char {
+  color: #b8e89e;
+}
+
+.viewport-shell.theme-dark .kanji-slot-box.is-revealed {
+  border-color: var(--dk-accent);
+  background: rgba(201, 61, 48, 0.2);
+}
+
+.viewport-shell.theme-dark .kanji-slot-box.is-revealed .kanji-slot-char {
+  color: #ffb3aa;
+}
+
+.viewport-shell.theme-dark .kanji-slot-index {
+  color: rgba(242, 238, 229, 0.42);
+}
+
+.viewport-shell.theme-dark .kanji-slot-box.is-active .kanji-slot-index {
+  color: #ff8e82;
+}
+
+.viewport-shell.theme-dark .kanji-feedback-line {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kanji-feedback-line.is-ok {
+  color: #a6e388;
+}
+
+.viewport-shell.theme-dark .kanji-feedback-line.is-wrong {
+  color: #ff9c92;
+}
+
 /* ============================================================
    ESTUDIO 話 PRÁCTICA IA EN MODO OSCURO (Tinta Negra / Noche Índigo)
    ============================================================ */

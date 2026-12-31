@@ -28,6 +28,7 @@ export const DEFAULT_KANA_SELECTION: KanaSelectionState = {
 export const DEFAULT_KANJI_SETTINGS: KanjiPracticeSettings = {
   showKanaReading: true,
   orderMode: 'sequential',
+  practiceMode: 'single',
 };
 
 export interface StudyModesRepository {
@@ -163,7 +164,12 @@ export function createStudyModesRepository(getStorage: () => StoragePort): Study
       const saved = await getStorage().read<Partial<KanjiPracticeSettings>>(
         scopedKey('kanji_settings', profileId),
       );
-      return { ...DEFAULT_KANJI_SETTINGS, ...(saved ?? {}) };
+      const rawMode = saved?.practiceMode;
+      const practiceMode =
+        rawMode === 'single' || rawMode === 'word' || rawMode === 'sentence'
+          ? rawMode
+          : 'single';
+      return { ...DEFAULT_KANJI_SETTINGS, ...(saved ?? {}), practiceMode };
     },
 
     async saveKanjiSettings(settings, profileId) {

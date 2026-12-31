@@ -1,8 +1,9 @@
 import React from 'react';
 import { soundEngine } from '../../core/audio';
-import type { PracticeCard } from '../../types/app';
+import type { KanjiPracticeMode, PracticeCard } from '../../types/app';
 
 export interface KanjiSummaryViewProps {
+  practiceMode?: KanjiPracticeMode;
   activeDeckName: string;
   deck: PracticeCard[];
   wordsCompletedCount: number;
@@ -15,6 +16,7 @@ export interface KanjiSummaryViewProps {
 }
 
 export const KanjiSummaryView: React.FC<KanjiSummaryViewProps> = ({
+  practiceMode = 'single',
   activeDeckName,
   deck,
   wordsCompletedCount,
@@ -36,7 +38,7 @@ export const KanjiSummaryView: React.FC<KanjiSummaryViewProps> = ({
         <strong>
           {wordsCompletedCount} / {deck.length}
         </strong>
-        <span>Palabras</span>
+        <span>{practiceMode === 'sentence' ? 'Oraciones' : 'Palabras'}</span>
       </div>
       <div className="summary-stat-card">
         <strong>{kanjisDrawnCount}</strong>
