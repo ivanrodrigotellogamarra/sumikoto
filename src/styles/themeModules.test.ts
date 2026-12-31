@@ -138,4 +138,24 @@ describe('theme.css modular manifest', () => {
     );
     expect(pixelCss).toContain('.viewport-shell.theme-pixel .srs-pie-card');
   });
+
+  it('keeps column modal scroll bodies stretched so content centers cleanly', () => {
+    const css = fs.readFileSync(
+      path.join(MODULES_DIR, '05-profiles-and-import.css'),
+      'utf8',
+    );
+    const getRuleBody = (selector: string): string => {
+      const idx = css.indexOf(selector);
+      expect(idx, `Selector not found: ${selector}`).toBeGreaterThanOrEqual(0);
+      const braceStart = css.indexOf('{', idx);
+      const braceEnd = css.indexOf('}', braceStart);
+      expect(braceStart).toBeGreaterThan(idx);
+      expect(braceEnd).toBeGreaterThan(braceStart);
+      return css.slice(braceStart + 1, braceEnd);
+    };
+
+    expect(getRuleBody('.kotobako-scroll-body.is-import {')).toMatch(/align-items:\s*stretch;/);
+    expect(getRuleBody('.kotobako-scroll-body.is-profiles {')).toMatch(/align-items:\s*stretch;/);
+    expect(getRuleBody('.import-dropzone-panel {')).toMatch(/width:\s*100%;/);
+  });
 });
