@@ -6,18 +6,18 @@ const JA_CHAR_RE = /[\u3040-\u30ff\u4e00-\u9faf]/;
 const LATIN_WORD_RE = /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{5,}/;
 
 export const FAST_SUBTITLE_VERIFY_SYSTEM_PROMPT = [
-  'Corrige errores fonéticos o de kanji en subtítulos japoneses (incluidas letras de canciones y expresiones anime).',
+  'Revisa subtítulos japoneses (incluidas letras de canciones y expresiones anime).',
   'Si el texto ya es correcto o natural, responde EXACTAMENTE: OK',
-  'Si hay error, responde SOLO la frase japonesa corregida en 1 línea (sin explicaciones ni etiquetas).',
-  'Solo si es ruido sin sentido, responde: SILENCIO',
+  'Solo si hay un error fonético o de kanji claro, escribe únicamente la frase corregida en japonés (kanji/kana, nunca romaji) en 1 línea sin explicaciones.',
+  'Solo si es ruido sin diálogo japonés real, responde: SILENCIO',
 ].join('\n');
 
 const ES_SUBTITLE_VERIFY_SYSTEM_PROMPT = [
-  'Usa los subtítulos en español de la parte inferior de la imagen para corregir errores fonéticos o de kanji en la línea japonesa JP (incluidas letras de canciones y expresiones anime).',
+  'Usa los subtítulos en español visibles en la imagen para corregir errores fonéticos o de kanji en la línea JP (incluidas letras de canciones y expresiones anime).',
   'Ignora cualquier subtítulo japonés flotante superpuesto.',
-  'Si la línea JP ya es correcta o natural, responde EXACTAMENTE: OK',
-  'Si hay error, responde SOLO la frase japonesa corregida en 1 línea (sin explicaciones ni etiquetas).',
-  'Solo si es ruido sin sentido, responde: SILENCIO',
+  'Si la línea JP ya coincide y es natural, responde EXACTAMENTE: OK',
+  'Solo si hay error, escribe únicamente la frase corregida en japonés (kanji/kana, nunca romaji) en 1 línea sin explicaciones.',
+  'Solo si es ruido sin diálogo japonés real, responde: SILENCIO',
 ].join('\n');
 
 /** Pre-calienta el prefijo del verificador rápido en LM Studio/Ollama para bajar la latencia del 1.er turno. */
@@ -104,7 +104,11 @@ export function parseSubtitleRefinerOutput(
 
   const jaMatch = cleaned.match(/(?:^|\n)\s*JA\s*[:：]\s*([^\n]+)/i);
   let candidate = (jaMatch ? jaMatch[1] : cleaned.split('\n')[0] || '')
-    .replace(/^(?:JA|JAPONÉS|JAPONES|SUBTÍTULO|SUBTITULO)\s*[:：]\s*/i, '')
+    .replace(/^(?:SOLO(?:\s+la\s+frase\s+japonesa(?:\s+corregida)?)?\s*[:：]?\s*)+/i, '')
+    .replace(
+      /^(?:JA|JAPONÉS|JAPONES|SUBTÍTULO|SUBTITULO|CORREGIDO|CORRECCI[OÓ]N|RESPUESTA)\s*[:：]\s*/i,
+      '',
+    )
     .replace(/^[「『"']+|[」』"']+$/g, '')
     .trim();
 
@@ -208,7 +212,7 @@ export async function refineJapaneseSubtitleWithVision(
         thinkingLevelOverride: 'low',
         maxTokensOverride: Math.min(128, Math.max(48, rawJa.length * 2 + 24)),
         temperatureOverride: 0.05,
-        timeoutMsOverride: useEsVision ? 4500 : 3000,
+        timeoutMsOverride: useEsVision ? 6000 : 3000,
       },
       {
         signal: params.signal,

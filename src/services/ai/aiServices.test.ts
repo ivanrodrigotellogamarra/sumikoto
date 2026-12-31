@@ -29,7 +29,7 @@ import {
   type AiProviderAdapter,
 } from './index';
 import { resetGeminiThinkingCache } from './adapters/geminiAdapter';
-import { getGeminiThinkingConfig } from './thinking';
+import { getGeminiThinkingConfig, getOpenAiReasoningEffort } from './thinking';
 import { runRawStream } from './transport';
 
 function makeConfig(overrides: Partial<AiConfig> = {}): AiConfig {
@@ -253,6 +253,39 @@ describe('subtitleVision', () => {
       ),
     ).toEqual({
       refinedJa: 'どんなに平気な振りしても',
+      contextWords: [],
+      changed: true,
+    });
+
+    // Strips echoed prompt prefixes from small 2B models
+    expect(
+      parseSubtitleRefinerOutput(
+        'SOLO 君に会いたい人だったをこねてる',
+        '君に会いたいとなった。遅れてる',
+        [],
+        true,
+      ),
+    ).toEqual({
+      refinedJa: '君に会いたい人だったをこねてる',
+      contextWords: [],
+      changed: true,
+    });
+    expect(
+      parseSubtitleRefinerOutput(
+        'SOLO la frase japonesa corregida: きみに出会いたい人だったをこねてる',
+        '君に会いたい人だったをこねてる',
+        [],
+        true,
+      ),
+    ).toEqual({
+      refinedJa: 'きみに出会いたい人だったをこねてる',
+      contextWords: [],
+      changed: true,
+    });
+    expect(
+      parseSubtitleRefinerOutput('CORRECCIÓN: 恋は嘘をつけない', '恋は嘘つけない'),
+    ).toEqual({
+      refinedJa: '恋は嘘をつけない',
       contextWords: [],
       changed: true,
     });
@@ -711,5 +744,82 @@ describe('Gemini thinking config & Auto-Route failover', () => {
       ),
     ).rejects.toThrow();
     expect(calls).toHaveLength(0);
+  });
+
+  it('maps OpenAI-compatible reasoning effort for lmstudio, custom, and groq gemma-4', () => {
+    expect(getOpenAiReasoningEffort('lmstudio', 'google/gemma-4-e2b', 'low')).toBe('none');
+    expect(getOpenAiReasoningEffort('lmstudio', 'google/gemma-4-e2b', 'medium')).toBe('medium');
+    expect(getOpenAiReasoningEffort('lmstudio', 'google/gemma-4-e2b', 'ultra')).toBe('high');
+    expect(getOpenAiReasoningEffort('custom', 'local-model', 'low')).toBe('none');
+    expect(getOpenAiReasoningEffort('groq', 'gemma-4-26b-a4b-it', 'low')).toBe('low');
+    expect(getOpenAiReasoningEffort('groq', 'gemma-4-26b-a4b-it', 'ultra')).toBe('high');
+    expect(getOpenAiReasoningEffort('groq', 'llama-3.3-70b-versatile', 'low')).toBeNull();
+  });
+
+  it('retries with reasoning_effort none when lmstudio returns empty content on callTutor and streamTutor', async () => {
+    vi.restoreAllMocks();
+    const sentCallBodies: Record<string, unknown>[] = [];
+    const sentStreamBodies: Record<string, unknown>[] = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/api/local-proxy') {
+        return new Response('', { status: 404 });
+      }
+      const rawOuter = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+      const body =
+        url === '/api/local-stream'
+          ? (JSON.parse(String(rawOuter.body || '{}')) as Record<string, unknown>)
+          : rawOuter;
+      if (body.stream) {
+        sentStreamBodies.push(body);
+        const ssePayload =
+          body.reasoning_effort === 'none'
+            ? 'data: {"choices":[{"delta":{"content":"Hola desde fallback"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+            : 'data: {"choices":[{"delta":{"reasoning_content":"pensando..."},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n';
+        return new Response(ssePayload, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      }
+      sentCallBodies.push(body);
+      const replyJson =
+        body.reasoning_effort === 'none'
+          ? { choices: [{ message: { content: 'OK fallback' } }] }
+          : { choices: [{ message: { content: '' } }] };
+      return new Response(JSON.stringify(replyJson), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const adapter = getAiProviderAdapter('lmstudio');
+    const cfg = makeConfig({
+      provider: 'lmstudio',
+      baseUrl: 'http://127.0.0.1:1234/v1',
+      model: 'google/gemma-4-e2b',
+      thinkingLevel: 'high',
+    });
+
+    const callRes = await adapter.callTutor(cfg, {
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', text: 'hola' }],
+    });
+    expect(callRes).toBe('OK fallback');
+    expect(sentCallBodies.map((b) => b.reasoning_effort)).toEqual(['high', 'none']);
+
+    let streamed = '';
+    const streamRes = await adapter.streamTutor(
+      cfg,
+      { systemPrompt: 'sys', messages: [{ role: 'user', text: 'hola' }] },
+      {
+        onToken: (_delta, full) => {
+          streamed = full;
+        },
+      },
+    );
+    expect(streamRes).toBe('Hola desde fallback');
+    expect(streamed).toBe('Hola desde fallback');
+    expect(sentStreamBodies.map((b) => b.reasoning_effort)).toEqual(['high', 'none']);
   });
 });

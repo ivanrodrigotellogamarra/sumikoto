@@ -123,13 +123,18 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
     const headers = buildOpenAiHeaders(config, key);
     const reasoningEffort = getOpenAiReasoningEffort(config.provider, model, level);
 
-    const attemptOpenAi = (includeReasoning: boolean, includeImage: boolean) => {
+    const attemptOpenAi = (
+      includeReasoning: boolean,
+      includeImage: boolean,
+      effortOverride?: string,
+    ) => {
+      const effectiveEffort = effortOverride ?? reasoningEffort;
       const bodyObj: Record<string, unknown> = {
         model,
         temperature,
         top_p: sampling.top_p,
         max_tokens:
-          includeReasoning && reasoningEffort && reasoningEffort !== 'none'
+          includeReasoning && effectiveEffort && effectiveEffort !== 'none'
             ? maxTokens + getThinkingReserveTokens(level)
             : maxTokens,
         messages: buildOpenAiMessages(
@@ -139,8 +144,8 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
           includeImage,
         ),
       };
-      if (includeReasoning && reasoningEffort) {
-        bodyObj.reasoning_effort = reasoningEffort;
+      if (includeReasoning && effectiveEffort) {
+        bodyObj.reasoning_effort = effectiveEffort;
       }
       return aiRequest({
         url: `${base}/chat/completions`,
@@ -152,12 +157,16 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
     };
 
     let res = await attemptOpenAi(Boolean(reasoningEffort), hasImage);
+    let usedImage = hasImage;
     if (!res.ok && (res.status === 400 || res.status === 422) && reasoningEffort) {
-      res = await attemptOpenAi(false, hasImage);
+      res = await attemptOpenAi(false, usedImage);
     }
-    if (!res.ok && (res.status === 400 || res.status === 422) && hasImage) {
+    if (!res.ok && (res.status === 400 || res.status === 422) && usedImage) {
       res = await attemptOpenAi(false, false);
-      if (res.ok) params.onVisionUnsupported?.();
+      if (res.ok) {
+        usedImage = false;
+        params.onVisionUnsupported?.();
+      }
     }
 
     if (!res.ok) {
@@ -165,15 +174,30 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
         res.error || formatOpenAiHttpError(preset, res.status, res.text || res.statusText, key),
       );
     }
-    const json = JSON.parse(res.text || '{}') as {
-      choices?: { message?: { content?: string } }[];
-      usage?: {
-        prompt_tokens?: number;
-        completion_tokens?: number;
-        total_tokens?: number;
-        cost?: number;
+    const parseCallJson = (rawText: string) =>
+      JSON.parse(rawText || '{}') as {
+        choices?: { message?: { content?: string } }[];
+        usage?: {
+          prompt_tokens?: number;
+          completion_tokens?: number;
+          total_tokens?: number;
+          cost?: number;
+        };
       };
-    };
+    let json = parseCallJson(res.text || '');
+    let text = json.choices?.[0]?.message?.content?.trim();
+    if (
+      !text &&
+      (config.provider === 'lmstudio' || config.provider === 'custom') &&
+      reasoningEffort &&
+      reasoningEffort !== 'none'
+    ) {
+      const retryRes = await attemptOpenAi(true, usedImage, 'none');
+      if (retryRes.ok) {
+        json = parseCallJson(retryRes.text || '');
+        text = json.choices?.[0]?.message?.content?.trim();
+      }
+    }
     if (json.usage && params.onUsage) {
       const inp = Number(json.usage.prompt_tokens) || 0;
       const out = Number(json.usage.completion_tokens) || 0;
@@ -186,7 +210,6 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
         params.onUsage({ inputTokens: inp, outputTokens: out, totalTokens: tot, providerCostUsd });
       }
     }
-    const text = json.choices?.[0]?.message?.content?.trim();
     if (!text) throw new Error(`${preset.name} devolvió una respuesta vacía.`);
     return text;
   },
@@ -224,14 +247,16 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
       includeReasoning: boolean,
       includeImage: boolean,
       includeUsage = true,
+      effortOverride?: string,
     ) => {
       fullText = '';
       let buf = '';
+      const effectiveEffort = effortOverride ?? reasoningEffort;
       const bodyObj: Record<string, unknown> = {
         model,
         stream: true,
         max_tokens:
-          includeReasoning && reasoningEffort && reasoningEffort !== 'none'
+          includeReasoning && effectiveEffort && effectiveEffort !== 'none'
             ? maxTokens + getThinkingReserveTokens(level)
             : maxTokens,
         temperature,
@@ -245,8 +270,8 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
       if (includeUsage) {
         bodyObj.stream_options = { include_usage: true };
       }
-      if (includeReasoning && reasoningEffort) {
-        bodyObj.reasoning_effort = reasoningEffort;
+      if (includeReasoning && effectiveEffort) {
+        bodyObj.reasoning_effort = effectiveEffort;
       }
 
       return runRawStream(
@@ -311,21 +336,37 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
     };
 
     const wantUsage = Boolean(callbacks.onUsage);
-    let res = await attemptOpenAiStream(Boolean(reasoningEffort), hasImage, wantUsage);
+    let usedImage = hasImage;
+    let res = await attemptOpenAiStream(Boolean(reasoningEffort), usedImage, wantUsage);
     if (!res.ok && (res.status === 400 || res.status === 422) && wantUsage) {
-      res = await attemptOpenAiStream(Boolean(reasoningEffort), hasImage, false);
+      res = await attemptOpenAiStream(Boolean(reasoningEffort), usedImage, false);
     }
     if (!res.ok && (res.status === 400 || res.status === 422) && reasoningEffort) {
-      res = await attemptOpenAiStream(false, hasImage, false);
+      res = await attemptOpenAiStream(false, usedImage, false);
     }
-    if (!res.ok && (res.status === 400 || res.status === 422) && hasImage) {
+    if (!res.ok && (res.status === 400 || res.status === 422) && usedImage) {
       res = await attemptOpenAiStream(false, false, false);
-      if (res.ok) params.onVisionUnsupported?.();
+      if (res.ok) {
+        usedImage = false;
+        params.onVisionUnsupported?.();
+      }
     }
     if (!res.ok) {
       throw new Error(
         res.error || formatOpenAiHttpError(preset, res.status, res.text || '', key),
       );
+    }
+    if (
+      !fullText &&
+      !callbacks.signal?.aborted &&
+      (config.provider === 'lmstudio' || config.provider === 'custom') &&
+      reasoningEffort &&
+      reasoningEffort !== 'none'
+    ) {
+      const retryRes = await attemptOpenAiStream(true, usedImage, wantUsage, 'none');
+      if (retryRes.ok && fullText) {
+        return fullText.trim();
+      }
     }
     if (!fullText && !callbacks.signal?.aborted) {
       throw new Error(`${preset.name} devolvió una respuesta vacía.`);

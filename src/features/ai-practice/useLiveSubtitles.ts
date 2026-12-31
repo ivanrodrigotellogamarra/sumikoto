@@ -612,10 +612,10 @@ export function useLiveSubtitles({
               screenStreamRef.current,
               screenVideoRef.current,
               screenCanvasRef,
-              512,
+              640,
               {
                 quality: 0.68,
-                cropBottomFraction: 0.38,
+                cropBottomFraction: 0.65,
                 lumaScratchRef: screenLumaCanvasRef,
               },
             );

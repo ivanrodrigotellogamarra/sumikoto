@@ -2156,6 +2156,144 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
         self.assertEqual(sessions["screen_sub"].peek_interval, 8000)
         self.assertEqual(sessions["practice"].peek_interval, 7000)
 
+    def test_onnx_music_intro_hallucinations_suppressed_and_lyrics_kept(self):
+        class FakeOnnxModel:
+            def __init__(self, text: str):
+                self.japanese_only = False
+                self.spanish_only = False
+                self.native_auto_lang = True
+                self.engine_name = "onnx-asr"
+                self.text = text
+
+            def transcribe(self, audio, **kwargs):
+                # Simula decoders ONNX/MLX-Audio que no devuelven logprobs ni no_speech_prob reales.
+                return iter([FakeSegment(self.text, avg_logprob=0.0, no_speech_prob=0.0)]), {
+                    "language": "ja",
+                    "raw_language": "ja",
+                    "engine": self.engine_name,
+                }
+
+        audio_sample = make_sine(440.0, 0.6, amp=0.1)
+
+        # Durante música activa, stubs vocales ("うん", "お!") y 1-char ("か") sin logprobs se descartan.
+        for bad_txt in ("うん", "お!", "か"):
+            res = stt_worker.transcribe_es_ja(
+                FakeOnnxModel(bad_txt),
+                FakeFwVad(),
+                audio_sample,
+                hint_lang="jp_only",
+                force_lang="ja",
+                is_peek=False,
+                session_music_active=True,
+            )
+            self.assertTrue(res["ignored"], f"expected ignored for {bad_txt!r} under music")
+
+        # Sin música (diálogo normal), "うん" sigue siendo válido.
+        res_dialogue = stt_worker.transcribe_es_ja(
+            FakeOnnxModel("うん"),
+            FakeFwVad(),
+            audio_sample,
+            hint_lang="jp_only",
+            force_lang="ja",
+            is_peek=False,
+            session_music_active=False,
+            skip_vad=True,
+        )
+        self.assertFalse(res_dialogue["ignored"])
+        self.assertEqual(res_dialogue["text"], "うん")
+
+        # Con música activa, una letra cantada real se conserva intacta.
+        res_lyric = stt_worker.transcribe_es_ja(
+            FakeOnnxModel("恋は嘘つけない"),
+            FakeFwVad(),
+            audio_sample,
+            hint_lang="jp_only",
+            force_lang="ja",
+            is_peek=False,
+            session_music_active=True,
+        )
+        self.assertFalse(res_lyric["ignored"])
+        self.assertEqual(res_lyric["text"], "恋は嘘つけない")
+
+        # Rompe el bucle de auto-enclavamiento: con session_music_active=True sobre audio pulsado no musical,
+        # el descarte music_peek devuelve music_detected=False (solo señal acústica real).
+        pulsed_vocal = np.zeros((SR,), dtype=np.float32)
+        for start in (0, SR // 2):
+            pulsed_vocal[start : start + SR // 4] = make_sine(300.0, 0.25, amp=0.12)
+        res_no_latch = stt_worker.transcribe_es_ja(
+            FakeOnnxModel("恋は嘘つけない"),
+            FakeFwVad(),
+            pulsed_vocal,
+            hint_lang="jp_only",
+            force_lang="ja",
+            is_peek=True,
+            session_music_active=True,
+            allow_vocal_over_music=False,
+            skip_vad=True,
+        )
+        self.assertTrue(res_no_latch["ignored"])
+        self.assertEqual(res_no_latch["reason"], "music_peek")
+        self.assertFalse(res_no_latch["music_detected"])
+
+    def test_stream_session_peek_propagates_music_hold_and_vocal_ratio(self):
+        captured = []
+
+        def fake_transcribe(*args, **kwargs):
+            captured.append(
+                {
+                    "is_peek": kwargs.get("is_peek"),
+                    "session_music_active": kwargs.get("session_music_active"),
+                    "allow_vocal_over_music": kwargs.get("allow_vocal_over_music"),
+                }
+            )
+            return {"ok": True, "text": "", "ignored": True, "reason": "music_peek", "ms": 0}
+
+        orig_tx = stt_worker.transcribe_es_ja
+        orig_vad = stt_worker.compute_chunk_vad_prob
+        try:
+            stt_worker.transcribe_es_ja = fake_transcribe
+            chunk = make_sine(440.0, 0.064, amp=0.05)
+
+            # Caso 1: music_active=False pero music_vad_hold_ms>0 y ráfaga esporádica (<50%)
+            sess = stt_worker.StreamSession(subtitle_mode=True)
+            sess.in_speech = True
+            sess.speech_chunks = [chunk] * 10
+            sess.total_samples = 10 * chunk.size
+            sess.active_vad_chunks = 3
+            sess.total_utt_chunks = 9
+            sess.last_peek_samples = 0
+            sess.first_peek_samples = 1024
+            sess.music_active = False
+            sess.music_vad_hold_ms = 5500
+            stt_worker.compute_chunk_vad_prob = lambda _m, _c: 0.72
+
+            sess.push_chunk(chunk, object(), object(), FakeFwVad(), "jp_only", [])
+            self.assertEqual(len(captured), 1)
+            self.assertTrue(captured[0]["is_peek"])
+            self.assertTrue(captured[0]["session_music_active"])
+            self.assertFalse(captured[0]["allow_vocal_over_music"])
+
+            # Caso 2: línea cantada sostenida (>=65% ratio, >=12 chunks, vad>=0.52) -> permitida
+            sess2 = stt_worker.StreamSession(subtitle_mode=True)
+            sess2.in_speech = True
+            sess2.speech_chunks = [chunk] * 14
+            sess2.total_samples = 14 * chunk.size
+            sess2.active_vad_chunks = 10
+            sess2.total_utt_chunks = 13
+            sess2.last_peek_samples = 0
+            sess2.first_peek_samples = 1024
+            sess2.music_active = True
+            sess2.music_vad_hold_ms = 6500
+            stt_worker.compute_chunk_vad_prob = lambda _m, _c: 0.56
+
+            sess2.push_chunk(chunk, object(), object(), FakeFwVad(), "jp_only", [])
+            self.assertEqual(len(captured), 2)
+            self.assertTrue(captured[1]["session_music_active"])
+            self.assertTrue(captured[1]["allow_vocal_over_music"])
+        finally:
+            stt_worker.transcribe_es_ja = orig_tx
+            stt_worker.compute_chunk_vad_prob = orig_vad
+
 
 class TestRedTeamResilience(unittest.TestCase):
     def test_parse_worker_request_line_rejects_hostile_inputs(self):

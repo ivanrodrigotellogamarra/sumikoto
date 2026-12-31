@@ -822,11 +822,10 @@ def transcribe_es_ja(
             else:
                 chosen = "ja" if p_ja > p_es else "es"
 
-    likely_music = (
-        (is_likely_music_audio(speech_audio, SAMPLE_RATE) or bool(session_music_active))
-        if force_lang == "ja"
-        else False
+    acoustic_music = (
+        is_likely_music_audio(speech_audio, SAMPLE_RATE) if force_lang == "ja" else False
     )
+    likely_music = (acoustic_music or bool(session_music_active)) if force_lang == "ja" else False
     if force_lang == "ja" and likely_music and is_peek and not allow_vocal_over_music:
         return {
             "ok": True,
@@ -835,7 +834,7 @@ def transcribe_es_ja(
             "prob": 1.0,
             "ignored": True,
             "reason": "music_peek",
-            "music_detected": True,
+            "music_detected": bool(acoustic_music),
             "ms": int((time.perf_counter() - t0) * 1000),
         }
 
@@ -945,6 +944,7 @@ def transcribe_es_ja(
     min_alp = 0.0
     last_raw_kept = ""
     if force_lang == "ja":
+        has_whisper_logprobs = active_engine in ("faster-whisper", "mlx-whisper")
         for seg in segments_iter:
             nsp = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
             alp = float(getattr(seg, "avg_logprob", 0.0) or 0.0)
@@ -960,8 +960,13 @@ def transcribe_es_ja(
                     likely_music or nsp >= 0.14 or alp <= -0.18
                 ):
                     continue
-                if likely_music and MUSIC_VOWEL_STUB_PEEK_RE.match(norm_part):
+            if likely_music and not is_expr:
+                if MUSIC_VOWEL_STUB_PEEK_RE.match(norm_part):
                     continue
+                if not has_whisper_logprobs:
+                    bare_ja = re.sub(r"[「」『』()（）!！?？。、…\s]+", "", norm_part)
+                    if len(bare_ja) <= 1:
+                        continue
             if likely_music:
                 nsp_cap = 0.28 if is_peek else 0.42
                 alp_floor = -0.50 if is_peek else -0.78
@@ -1094,7 +1099,7 @@ def transcribe_es_ja(
             "ms": elapsed_ms,
         }
         if force_lang == "ja":
-            no_words_res["music_detected"] = bool(likely_music)
+            no_words_res["music_detected"] = bool(acoustic_music)
         return no_words_res
 
     ok_res = {
@@ -1108,7 +1113,7 @@ def transcribe_es_ja(
         "ms": elapsed_ms,
     }
     if force_lang == "ja":
-        ok_res["music_detected"] = bool(likely_music)
+        ok_res["music_detected"] = bool(acoustic_music)
     return ok_res
 
 
@@ -1525,6 +1530,23 @@ class StreamSession:
                 if (force_lang == "ja" or hint_lang == "jp_only")
                 else ("es" if hint_lang == "es_only" else "")
             )
+            peek_music_active = bool(
+                self.subtitle_mode and (self.music_active or self.music_vad_hold_ms > 0)
+            )
+            peek_speech_ratio = self.active_vad_chunks / float(max(1, self.total_utt_chunks))
+            sustained_vocal_in_music = self.total_utt_chunks < 8 or peek_speech_ratio >= 0.50
+            allow_vocal_over_music = bool(
+                self.subtitle_mode
+                and sustained_vocal_in_music
+                and (
+                    vad_prob >= 0.68
+                    or (
+                        self.total_utt_chunks >= 12
+                        and peek_speech_ratio >= 0.65
+                        and vad_prob >= 0.52
+                    )
+                )
+            )
             peek = transcribe_es_ja(
                 peek_wm,
                 fw_vad,
@@ -1541,8 +1563,8 @@ class StreamSession:
                 locked_lang=peek_locked_lang,
                 skip_vad=True,
                 fast_audio_clean=self.subtitle_mode,
-                allow_vocal_over_music=(self.subtitle_mode and vad_prob >= 0.68),
-                session_music_active=bool(self.subtitle_mode and self.music_active),
+                allow_vocal_over_music=allow_vocal_over_music,
+                session_music_active=peek_music_active,
             )
             if self.subtitle_mode and peek.get("music_detected"):
                 self.music_active = True

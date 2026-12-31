@@ -97,7 +97,7 @@ export function getOpenAiReasoningEffort(
     return apiEffort;
   }
   if (provider === 'groq') {
-    return /(deepseek-r1|qwq|qwen3|gpt-oss|reasoning)/i.test(model) ? apiEffort : null;
+    return /(deepseek-r1|qwq|qwen3|gpt-oss|gemma-?4|reasoning)/i.test(model) ? apiEffort : null;
   }
   if (provider === 'xai') {
     return /(grok-3-mini|grok-4)/i.test(model) ? apiEffort : null;
