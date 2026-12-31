@@ -8,19 +8,19 @@ Este documento sirve como **memoria técnica viva** dentro del repositorio para 
 
 ## 1. Estado actual verificado
 
-- **Rama principal**: `main` (último commit verificado en remoto: **`6dc3cda`**, ocultada la pista de kana en `Palabra completa` y `Oración completa` + regla **`R-07`** listos para push).
+- **Rama principal**: `main` (último commit verificado en remoto: **`9d8e087`**, CI GitHub Actions `52978042654` **success**; previos `52972170332` sobre `dc41c91` y `52967518472` sobre `6dc3cda` también **success**).
 - **Rama histórica**: `refactor/solid-tests-storybook` se conserva en `5d56bc4` (todo su contenido ya fue fusionado por fast-forward a `main`).
-- **Suites de verificación (estado local sobre `41f1b2b`)**:
+- **Suites de verificación (estado verificado sobre `9d8e087`)**:
   - `npm run test:py` (Python 3.11 en `%APPDATA%\sumikoto\stt_venv`): **55/55 OK**
   - `node --check` sobre `electron/main.cjs`, `preload.cjs`, `subtitle_preload.cjs`, módulos de `electron/main/` y scripts `.cjs`: **OK** (17 archivos)
   - `npm run typecheck`: **0 errores**
   - `npm run lint`: **0 errores, 0 warnings**
-  - `npm test` (Vitest): **63/63 archivos, 360/360 tests OK** *(incluye `recognizeJapaneseSequenceAsync`, elegibilidad/slots `single`/`word`/`sentence` y flujos completos en `KanjiModal.test.tsx`)*
+  - `npm test` (Vitest): **63/63 archivos, 361/361 tests OK** *(incluye `recognizeJapaneseSequenceAsync`, elegibilidad/slots `single`/`word`/`sentence`, `KanjiModal.test.tsx` y guardias **`R-01`**, **`R-07`** y **`R-08`**)*
   - `npm run build-storybook`: **OK** (24 stories, incluyendo `AiSetupWizard.stories.tsx` y `SubtitleHistoryModal.stories.tsx`)
   - `npm run build` (Vite 6): **OK**, sin warnings de chunk
-    - Bundle inicial `dist/assets/index-*.js`: **373.98 kB** (`116.32 kB` gzip) — muy debajo del límite de 500 kB.
-    - Modales pesados cargados bajo demanda: `AiPracticeModal` (~338.5 kB), `kotobakoWords` (~154.8 kB), `PracticeModal` (~151.5 kB), `ImportDeckModal` (~52.7 kB), `OptionsModal` (~33.1 kB), `KanjiModal` (~29.6 kB), `KanaModal` (~28.0 kB), `SumiCombobox` (~4.5 kB).
-  - Empaquetado offline Windows (`npm run build:exe`): **OK** (`release/SUMIKOTO 1.0.0.exe` = **358.2 MB**).
+    - Bundle inicial `dist/assets/index-*.js`: **374.10 kB** (`116.35 kB` gzip) — muy debajo del límite de 500 kB.
+    - Modales pesados cargados bajo demanda: `AiPracticeModal` (~340.4 kB), `kotobakoWords` (~154.8 kB), `PracticeModal` (~151.5 kB), `ImportDeckModal` (~52.7 kB), `OptionsModal` (~33.1 kB), `KanjiModal` (~39.5 kB), `KanaModal` (~28.0 kB), `SumiCombobox` (~4.5 kB).
+  - Empaquetado offline Windows (`npm run build:exe`): **OK** (`release/SUMIKOTO 1.0.0.exe` = **358.2 MB**, `31/12/2026`).
   - Runtime real Electron **35.7.5** en Windows (`win32`): **PASS** (`safeStorageAvailable: true`, `dpapiRoundTripOk: true`, `encryptedDiffers: true`, `setShapeAvailable: true`, `setShapeCallsOk: true`, `screenSourceCount: 1`).
   - CI en GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)): ejecuta Node 22 + Python 3.11 (`npm ci`, `typecheck`, `lint`, `test`, `unittest`, `build`).
 
@@ -176,7 +176,7 @@ Probados en vivo en `%APPDATA%\sumikoto\stt_venv` (entorno aislado) con WAV ES d
 
 ## 5. Hoja de ruta priorizada
 
-### P0 — Seguridad y robustez rápida
+### P0 — Seguridad y robustez rápida (COMPLETADO ✅)
 - [x] **`decryptSensitiveSave` defensivo en `electron/main/ipcHandlers.cjs`**: ahora preserva `apiKeyEncrypted` y `apiKeysEncrypted` cuando `safeStorage.decryptString()` lanza excepción (evitando perder la clave cifrada en el siguiente guardado) + cifrado de mapa multiproveedor `apiKeysByProvider` + test unitario de fallo de descifrado en `src/test/electronMain.test.ts`.
 - [x] **Hub inteligente de conexión IA + `IA en Automático` + empresas pequeñas/custom + STT propio**:
   - Detección automática de las 8 empresas grandes **y** 13 empresas pequeñas/alternativas (`Cerebras`, `Perplexity`, `Fireworks AI`, `NVIDIA NIM`, `Hugging Face`, `Together AI`, `Chutes AI`, `SambaNova`, `Moonshot`, `SiliconFlow`, `Hyperbolic`, `Cohere`, `Novita AI`) por prefijo de API key o dominio/URL.
@@ -187,23 +187,31 @@ Probados en vivo en `%APPDATA%\sumikoto\stt_venv` (entorno aislado) con WAV ES d
 - [x] **Sesión Red Team adversarial (`RT-01`–`RT-07`)**: copia fallback de `electron/stt/*.py` en `sttWorker.cjs`, parser seguro `parse_worker_request_line` + `try/except` en `stt_worker.py`, anti-prototype-pollution + whitelist `profile` + sanitización media/ReDoS + tope 25 MB en `backupService.ts`, `https:` estricto en `webDevAdapter.openExternal`, guardia anti-ReDoS `isSafeRegexPattern` (validada contra los 38 `GRAMMAR_POINTS` integrados) + límites de importación en `deckImporter.ts`/`grammarUtils.ts`, nombres reservados Windows en `sanitizeSaveKey`, `sanitizeOutboundHeaders` contra CRLF/header-smuggling y topes IPC en `ipcHandlers.cjs`, tope 25 MB en `devMiddlewarePlugin.ts`, más suite `src/test/redTeamSecurity.test.ts` y fuzz tests en `test_stt_worker.py`.
 - [x] **Hardening adicional Red Team**: `isPublicWebUrl` (bloquea localhost/LAN/metadata/mapped-IPv6/no-HTTP) + `validateRedirectUrl` + strip de headers sensibles (`Authorization`/`X-Api-Key`/`Cookie`) en redirects cross-origin en `net.cjs`, `isTrustedLocalUrl` con `new URL()`, bloqueo link-local/metadata incluso en HTTPS en `isAllowedAiUrl`, límites `maxBytes`/`truncateOnLimit` en `readNodeResponseBuffer` y `webSearch.cjs`, `sandbox: true` + `will-navigate`/`will-redirect`/`setWindowOpenHandler` en `windowManager.cjs` y `subtitleOverlay.cjs`, `<meta http-equiv="Content-Security-Policy">` en `index.html` y `subtitle_overlay.html`, protección anti-Zip-Bomb (`MAX_APKG_DB_UNCOMPRESSED_BYTES`, `MAX_APKG_ARCHIVE_BYTES`, `MAX_APKG_NOTES`) en `apkgParser.cjs`/`ipcHandlers.cjs`, y whitelist `sanitizeMediaDataUrl` en `deckImporter.ts`.
 
-### P1 — Paridad STT y validación real en Windows
-- [x] **Build portable offline y smoke test aislado en Windows**: ejecutado `npm run prepare:whisper:win && npm run build:exe` (`SUMIKOTO 1.0.0.exe` = 354.6 MB, `electron/stt/*.py` desempaquetados en `app.asar.unpacked`) y validado arranque 100% offline con `HF_HOME` vacío (`1,466 ms`, `auto` → `Whisper Base (en caché)`, `vad: silero`, exit `0`).
+### P1 — Paridad STT y validación real en Windows (COMPLETADO ✅)
+- [x] **Build portable offline y smoke test aislado en Windows**: ejecutado `npm run prepare:whisper:win && npm run build:exe` (`SUMIKOTO 1.0.0.exe` = 358.2 MB al `31/12/2026`, `electron/stt/*.py` desempaquetados en `app.asar.unpacked`) y validado arranque 100% offline con `HF_HOME` vacío (`1,466 ms`, `auto` → `Whisper Base (en caché)`, `vad: silero`, exit `0`).
 - [x] **Checks de runtime Electron 35.7.5 en Windows (`win32`)**: verificados DPAPI `safeStorage` (round-trip + cifrado real), API `BrowserWindow.setShape` y `desktopCapturer.getSources(['screen'])` (`screenSourceCount: 1`).
-- [ ] **QA visual/interactivo en escritorio Windows**: validar manualmente arrastre multi-monitor del overlay click-through y captura de audio loopback en vivo dentro de la app abierta.
-- [x] **Parakeet TDT, Cohere 2 Nano y Qwen3-ASR 0.6B nativos en Windows**: venv dedicado `%APPDATA%\sumikoto\stt_venv` (`npm run setup:stt:win`) con `onnx-asr` fijado a commit `a4e7ed88`, soporte bilingüe en `OnnxAsrAdapter`, enrutamiento seguro en `stt_worker.py` (prioridad MLX en Mac, ONNX `int8` en Windows), benchmarks reales medidos (`134 ms` ES, `185–208 ms` `cohere_nano`, `475–622 ms` `qwen3_asr`) y `onnx-asr` empaquetado en `SUMIKOTO 1.0.0.exe` (**355.8 MB**, `+1.2 MB`).
+- [x] **QA visual/interactivo y funcional en escritorio Windows (cerrado el 2026-12-31)**: completado con la investigación real del usuario y los fixes verificados en `.exe` portable (subtítulos JP en vivo con `Anime-Whisper` / `Kotoba v2.0` / `Cohere 2 Nano` / `Qwen3-ASR`, modo `IA en Automático`/latencia/voz alta en llamada, modos `Palabra completa` y `Oración completa` de `KANJI` sin pista kana **`R-07`**, y encuadre de modales en los 5 temas **`R-08`**).
+- [x] **Parakeet TDT, Cohere 2 Nano y Qwen3-ASR 0.6B nativos en Windows**: venv dedicado `%APPDATA%\sumikoto\stt_venv` (`npm run setup:stt:win`) con `onnx-asr` fijado a commit `a4e7ed88`, soporte bilingüe en `OnnxAsrAdapter`, enrutamiento seguro en `stt_worker.py` (prioridad MLX en Mac, ONNX `int8` en Windows), benchmarks reales medidos (`134 ms` ES, `185–208 ms` `cohere_nano`, `475–622 ms` `qwen3_asr`) y `onnx-asr` empaquetado en `SUMIKOTO 1.0.0.exe`.
 - [x] **Evaluación y fix de precisión en anime en Windows CPU (`kanawanai` OP 40 s)**: `Whisper Small`, `Kotoba v2.0` y `Anime-Whisper` medidos y corregidos con `music_vad_hold_ms` + `PROLONGED_SOKUON_ONLY_RE` (**0** alucinaciones en intro y **5/5** frases cantadas en los 3 modelos, §3).
-- [ ] **Evaluación comparativa en macOS / `Contexto IA` de visión**: comparar en sesiones reales `qwen3_asr` vs `cohere_nano` vs `anime_whisper` (con/sin visión) en Apple Silicon y documentar resultados.
 
-### P2 — CI, cobertura y pulido de UX
+### P2 — CI, cobertura y pulido de UX (COMPLETADO ✅)
 - [x] **Tests Python en CI**: job `verify` en `.github/workflows/ci.yml` ahora configura Python 3.11, instala `numpy` y ejecuta `python -m unittest discover -s tests/python -v`.
 - [x] **Fallback sutil de `<Suspense>` en `src/App.tsx`**: `<div className="modal-lazy-fallback" aria-busy="true" />` estilizado por tema en `16-pixel-and-responsive-polish.css` (evita parpadeo al abrir modales lazy).
 - [x] **Más tests y Storybook**: añadidos `src/features/ai-practice/useLiveSubtitles.test.tsx` (6/6: filtro anti-aliasing 7.2 kHz, cola PCM, silencio 6 s, `stt_timeout`, IPC `lookup:<word>`, toggle historial y CRUD) y `src/components/modals/SubtitleHistoryModal.stories.tsx` (junto a `AiSetupWizard.stories.tsx`; `build-storybook` OK con 24 stories).
 
+### P3 — Sincronización y validación en macOS (próximo hito)
+- [ ] **Sincronizar y compilar en macOS**: hacer `git pull` de `main` en Mac, correr verificación completa (`typecheck`, `lint`, `test`, `test:py`, `build`) y compilar `.dmg` Apple Silicon (`npm run build:mac:arm64`) con todas las mejoras validadas en Windows.
+- [ ] **QA real en macOS**: comprobar `.is-mac-desktop` (`hiddenInset` + padding superior de modales con los nuevos tamaños **`R-08`**), posición del overlay sobre el Dock y comparativa real `cohere_nano` vs `qwen3_asr` vs `anime_whisper` en `mlx-audio` + `Contexto IA` de visión.
+
+### P4 — Release v1.0 y backlog evolutivo (opcional)
+- [ ] **Pulido visual menor pendiente**: contraste del botón `Eliminar` deshabilitado del perfil activo en `PERFILES` (`Tinta Negra`) y `border-radius: 0` en `.srs-pie-card` de `PROGRESO` (`Pixel Art`).
+- [ ] **Empaquetar release `v1.0.0` multiplataforma**: publicar Windows `.exe` + macOS `.dmg` en un Release privado de GitHub tras cerrar el QA de macOS.
+- [ ] **Evolución de producto a demanda**: sincronización cómoda de perfiles/mazos entre Windows y macOS, estadísticas detalladas de `KANJI` (`Palabra completa` / `Oración completa`) y posibles nuevos modos de estudio.
+
 ---
 
 ## 6. Historial reciente resumido (de más nuevo a más antiguo)
-- `(local)` — **Fix encuadre de modales en los 5 temas + guardia `R-08` + contraste oscuro y `0px` Pixel Art**: restauradas las áreas seguras dentro de los bordes pintados reales de cada fondo (`1344×756`), corrigiendo la regresión de `b104bb1` (`03-kotobako-practice.css` `bg_kotobako.png` `60×34.6 * var(--ku)`, `07-chalkboard-and-motion.css` pizarrón `72×37.4 * var(--ku)` con `top: 49.5%`, `04-kana.css` `68×38.4 * var(--ku)`, y nueva clase `is-framed-sheet` en `ProfilesModal`/`ProgressModal`/`ImportDeckModal`/`SrsStatusModal` con reglas `06-pixel-and-progress.css` `≤ 38.4 * var(--ku)`). Además: eliminada la caja flotante en `.is-pixel-kanji .kotobako-selector-prefs-note`, corregido contraste de `.sumi-select-badge` en pizarrón, etiquetas/perfiles en `Tinta Negra`, `transition: border-color` en `.mode-pill-btn`, y esquinas `0px` residuales en `KANA`/`PROGRESO`/`PERFILES`/`COMENZAR`/`GRAMÁTICA` (`16-pixel-and-responsive-polish.css`, `11-visual-themes-and-controls.css`). Añadida regla **`R-08`** en [`VISUAL_DESIGN_GUIDE.md`](VISUAL_DESIGN_GUIDE.md) y test guardia en `themeModules.test.ts`. Auditado visualmente a `1280×720` en los 5 temas y todos los modales (0 errores de consola/red, 0 scrollbars en `KANJI` panorámico).
+- `9d8e087` *(CI `52978042654` **success**)* — **Fix encuadre de modales en los 5 temas + guardia `R-08` + contraste oscuro y `0px` Pixel Art**: restauradas las áreas seguras dentro de los bordes pintados reales de cada fondo (`1344×756`), corrigiendo la regresión de `b104bb1` (`03-kotobako-practice.css` `bg_kotobako.png` `60×34.6 * var(--ku)`, `07-chalkboard-and-motion.css` pizarrón `72×37.4 * var(--ku)` con `top: 49.5%`, `04-kana.css` `68×38.4 * var(--ku)`, y nueva clase `is-framed-sheet` en `ProfilesModal`/`ProgressModal`/`ImportDeckModal`/`SrsStatusModal` con reglas `06-pixel-and-progress.css` `≤ 38.4 * var(--ku)`). Además: eliminada la caja flotante en `.is-pixel-kanji .kotobako-selector-prefs-note`, corregido contraste de `.sumi-select-badge` en pizarrón, etiquetas/perfiles en `Tinta Negra`, `transition: border-color` en `.mode-pill-btn`, y esquinas `0px` residuales en `KANA`/`PROGRESO`/`PERFILES`/`COMENZAR`/`GRAMÁTICA` (`16-pixel-and-responsive-polish.css`, `11-visual-themes-and-controls.css`). Añadida regla **`R-08`** en [`VISUAL_DESIGN_GUIDE.md`](VISUAL_DESIGN_GUIDE.md) y test guardia en `themeModules.test.ts`. Auditado visualmente a `1280×720` en los 5 temas y todos los modales (0 errores de consola/red, 0 scrollbars en `KANJI` panorámico).
 - `dc41c91` — **Sin pista de kana en `Palabra completa` y `Oración completa` de `KANJI` (regla `R-07`)**: quitada la línea `.kanji-word-kana` en la rama panorámica de `KanjiSessionView.tsx` y oculto el toggle `Con kana / Solo significado` en `KanjiSetupView.tsx` fuera del modo `1 kanji` (manteniendo `Con kana` intacto en `1 kanji`). Registrada la regla **`R-07`** en [`VISUAL_DESIGN_GUIDE.md`](VISUAL_DESIGN_GUIDE.md) con aserciones guardia en `KanjiModal.test.tsx`.
 - `6dc3cda` — **Nuevos modos `Palabra completa` y `Oración completa` en `KANJI` (reconocedor secuencial + tramos progresivos)**:
   - **Tipos y persistencia (`src/types/kanji.ts`, `studyModesRepository.ts`)**: añadido `KanjiPracticeMode = 'single' | 'word' | 'sentence'` en `KanjiPracticeSettings` (`practiceMode`, default `'single'`, validado al cargar).
