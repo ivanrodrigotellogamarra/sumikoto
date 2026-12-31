@@ -2,6 +2,7 @@ import { isSafeRegexPattern, sanitizeMediaDataUrl } from '../core/deckImporter';
 import { normalizeSrsMap } from '../core/srs';
 import type { StoragePort } from '../platform/ports';
 import type { CustomDeck } from '../types/deck';
+import type { KanaHistoryState, KanaSessionRecord } from '../types/kana';
 import type { KanjiModeStats, KanjiPracticeMode, KanjiProgressState } from '../types/kanji';
 import type { Profile, ProfileBackupBundle } from '../types/profile';
 import type { SrsProgressMap, WordSrsEntry } from '../types/srs';
@@ -128,6 +129,63 @@ function isIncomingSrsStronger(inc: WordSrsEntry, cur: WordSrsEntry): boolean {
   return (inc.lastReviewedAt || '') > (cur.lastReviewedAt || '');
 }
 
+function toNonNegInt(raw: unknown): number {
+  return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
+}
+
+function sanitizePositiveIntMap(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (DANGEROUS_KEYS.has(k) || !k || k.length > 64) continue;
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+      out[k] = Math.round(v);
+    }
+  }
+  return out;
+}
+
+function sanitizeKanjiProgress(raw: unknown): KanjiProgressState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { masteredWordIds: [], drawnKanjiCounts: {}, sessionsCompleted: 0 };
+  }
+  const inc = stripDangerousKeys(raw) as Partial<KanjiProgressState>;
+  const masteredWordIds = Array.from(
+    new Set(toStringList(inc.masteredWordIds, MAX_BACKUP_LEARNED_WORDS)),
+  );
+  const drawnKanjiCounts = sanitizePositiveIntMap(inc.drawnKanjiCounts);
+  const sessionsCompleted = toNonNegInt(inc.sessionsCompleted);
+  const byMode = mergeKanjiByMode(undefined, inc.byMode);
+  return {
+    masteredWordIds,
+    drawnKanjiCounts,
+    sessionsCompleted,
+    ...(byMode ? { byMode } : {}),
+  };
+}
+
+function sanitizeKanaHistory(raw: unknown): KanaHistoryState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { sessions: [], errorCounts: {} };
+  }
+  const inc = stripDangerousKeys(raw) as Partial<KanaHistoryState>;
+  const seen = new Set<string>();
+  const sessions: KanaSessionRecord[] = [];
+  if (Array.isArray(inc.sessions)) {
+    for (const s of inc.sessions) {
+      if (!s || typeof s !== 'object' || Array.isArray(s)) continue;
+      if (typeof s.id !== 'string' || !s.id || s.id.length > 120 || seen.has(s.id)) continue;
+      seen.add(s.id);
+      sessions.push(s);
+    }
+  }
+  sessions.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+  return {
+    sessions: sessions.slice(0, 50),
+    errorCounts: sanitizePositiveIntMap(inc.errorCounts),
+  };
+}
+
 function mergeKanjiByMode(
   cur: KanjiProgressState['byMode'],
   inc: KanjiProgressState['byMode'],
@@ -135,14 +193,17 @@ function mergeKanjiByMode(
   if (!cur && !inc) return undefined;
   const out: Partial<Record<KanjiPracticeMode, KanjiModeStats>> = {};
   for (const mode of ['single', 'word', 'sentence'] as KanjiPracticeMode[]) {
-    const a = cur?.[mode];
-    const b = inc?.[mode];
+    const a = cur && typeof cur === 'object' ? cur[mode] : undefined;
+    const b = inc && typeof inc === 'object' ? inc[mode] : undefined;
     if (!a && !b) continue;
     out[mode] = {
-      wordsCompleted: Math.max(a?.wordsCompleted ?? 0, b?.wordsCompleted ?? 0),
-      kanjisDrawn: Math.max(a?.kanjisDrawn ?? 0, b?.kanjisDrawn ?? 0),
-      sessionsCompleted: Math.max(a?.sessionsCompleted ?? 0, b?.sessionsCompleted ?? 0),
-      bestStreak: Math.max(a?.bestStreak ?? 0, b?.bestStreak ?? 0),
+      wordsCompleted: Math.max(toNonNegInt(a?.wordsCompleted), toNonNegInt(b?.wordsCompleted)),
+      kanjisDrawn: Math.max(toNonNegInt(a?.kanjisDrawn), toNonNegInt(b?.kanjisDrawn)),
+      sessionsCompleted: Math.max(
+        toNonNegInt(a?.sessionsCompleted),
+        toNonNegInt(b?.sessionsCompleted),
+      ),
+      bestStreak: Math.max(toNonNegInt(a?.bestStreak), toNonNegInt(b?.bestStreak)),
     };
   }
   return Object.keys(out).length > 0 ? out : undefined;
@@ -269,7 +330,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         );
       }
       if (parsed.kanaHistory && Array.isArray(parsed.kanaHistory.sessions)) {
-        await storage.write(`kana_history_${newId}`, stripDangerousKeys(parsed.kanaHistory));
+        await storage.write(`kana_history_${newId}`, sanitizeKanaHistory(parsed.kanaHistory));
       }
       if (parsed.kanjiSettings && typeof parsed.kanjiSettings === 'object') {
         await studyModes.saveKanjiSettings(
@@ -278,7 +339,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         );
       }
       if (parsed.kanjiProgress && typeof parsed.kanjiProgress === 'object') {
-        await storage.write(`kanji_progress_${newId}`, stripDangerousKeys(parsed.kanjiProgress));
+        await storage.write(`kanji_progress_${newId}`, sanitizeKanjiProgress(parsed.kanjiProgress));
       }
       if (parsed.grammarProgress && Array.isArray(parsed.grammarProgress.studiedIds)) {
         await storage.write(`grammar_progress_${newId}`, {
@@ -384,52 +445,39 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       let kanjiMasteredAdded = 0;
       if (parsed.kanjiProgress && typeof parsed.kanjiProgress === 'object') {
         const localKanji = await studyModes.loadKanjiProgress(targetProfileId);
-        const incKanji = stripDangerousKeys(parsed.kanjiProgress) as Partial<KanjiProgressState>;
+        const incKanji = sanitizeKanjiProgress(parsed.kanjiProgress);
         const masteredSet = new Set(localKanji.masteredWordIds);
         const beforeSize = masteredSet.size;
-        for (const id of toStringList(incKanji.masteredWordIds, MAX_BACKUP_LEARNED_WORDS)) {
+        for (const id of incKanji.masteredWordIds) {
           masteredSet.add(id);
         }
         kanjiMasteredAdded = masteredSet.size - beforeSize;
         const drawnCounts: Record<string, number> = { ...localKanji.drawnKanjiCounts };
-        if (incKanji.drawnKanjiCounts && typeof incKanji.drawnKanjiCounts === 'object') {
-          for (const [ch, cnt] of Object.entries(incKanji.drawnKanjiCounts)) {
-            if (typeof cnt === 'number' && Number.isFinite(cnt) && cnt > 0) {
-              drawnCounts[ch] = Math.max(drawnCounts[ch] ?? 0, Math.round(cnt));
-            }
-          }
+        for (const [ch, cnt] of Object.entries(incKanji.drawnKanjiCounts)) {
+          drawnCounts[ch] = Math.max(drawnCounts[ch] ?? 0, cnt);
         }
         const mergedByMode = mergeKanjiByMode(localKanji.byMode, incKanji.byMode);
-        const incSessions =
-          typeof incKanji.sessionsCompleted === 'number' &&
-          Number.isFinite(incKanji.sessionsCompleted)
-            ? Math.max(0, Math.round(incKanji.sessionsCompleted))
-            : 0;
         await storage.write(`kanji_progress_${targetProfileId}`, {
           masteredWordIds: Array.from(masteredSet),
           drawnKanjiCounts: drawnCounts,
-          sessionsCompleted: Math.max(localKanji.sessionsCompleted, incSessions),
+          sessionsCompleted: Math.max(localKanji.sessionsCompleted, incKanji.sessionsCompleted),
           ...(mergedByMode ? { byMode: mergedByMode } : {}),
         });
       }
 
       if (parsed.kanaHistory && Array.isArray(parsed.kanaHistory.sessions)) {
         const localKana = await studyModes.loadKanaHistory(targetProfileId);
-        const incKana = stripDangerousKeys(parsed.kanaHistory);
+        const incKana = sanitizeKanaHistory(parsed.kanaHistory);
         const seenIds = new Set(localKana.sessions.map((s) => s.id));
         const mergedSessions = [
           ...localKana.sessions,
-          ...incKana.sessions.filter((s) => s && typeof s.id === 'string' && !seenIds.has(s.id)),
+          ...incKana.sessions.filter((s) => !seenIds.has(s.id)),
         ]
           .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
           .slice(0, 50);
         const mergedErrors: Record<string, number> = { ...localKana.errorCounts };
-        if (incKana.errorCounts && typeof incKana.errorCounts === 'object') {
-          for (const [ch, cnt] of Object.entries(incKana.errorCounts)) {
-            if (typeof cnt === 'number' && Number.isFinite(cnt) && cnt > 0) {
-              mergedErrors[ch] = Math.max(mergedErrors[ch] ?? 0, Math.round(cnt));
-            }
-          }
+        for (const [ch, cnt] of Object.entries(incKana.errorCounts)) {
+          mergedErrors[ch] = Math.max(mergedErrors[ch] ?? 0, cnt);
         }
         await storage.write(`kana_history_${targetProfileId}`, {
           sessions: mergedSessions,

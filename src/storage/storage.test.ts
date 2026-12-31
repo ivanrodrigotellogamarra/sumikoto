@@ -460,6 +460,48 @@ describe('BackupService and core/storage facade', () => {
     );
   });
 
+  it('sanitizes kanjiProgress and kanaHistory during importProfileBackup', async () => {
+    const { port } = makeInMemoryStoragePort();
+    const profiles = createProfileRepository(() => port);
+    const decks = createDeckRepository(() => port);
+    const studyModes = createStudyModesRepository(() => port);
+    const backup = createBackupService({ getStorage: () => port, profiles, decks, studyModes });
+
+    const manySessions = Array.from({ length: 65 }, (_, i) => ({
+      id: `s_${i}`,
+      timestamp: `2026-01-${String((i % 28) + 1).padStart(2, '0')}T00:00:${String(i % 60).padStart(2, '0')}.000Z`,
+      script: 'hiragana',
+      inputMode: 'keyboard',
+      total: 10,
+      correct: 8,
+      accuracy: 80,
+      bestStreak: 4,
+      durationSec: 30,
+      selectedRowCount: 5,
+    }));
+
+    const raw =
+      '{"format":"sumikoto-profile-backup","version":1,"profile":{"name":"Hana","__proto__":{"polluted":true}},' +
+      `"kanjiProgress":{"masteredWordIds":["w1","w1",123],"drawnKanjiCounts":{"水":3,"火":-5,"木":null,"__proto__":9},"sessionsCompleted":-2,` +
+      `"byMode":{"word":{"wordsCompleted":2,"kanjisDrawn":-4,"sessionsCompleted":1.7,"bestStreak":5},"invalid":{"wordsCompleted":99}}},` +
+      `"kanaHistory":{"sessions":${JSON.stringify([null, { id: '' }, ...manySessions])},"errorCounts":{"あ":4,"い":0,"う":-1,"__proto__":2}}}`;
+
+    const { imported } = await backup.importProfileBackup(raw);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+
+    const kanji = await studyModes.loadKanjiProgress(imported.id);
+    expect(kanji.masteredWordIds).toEqual(['w1']);
+    expect(kanji.drawnKanjiCounts).toEqual({ 水: 3 });
+    expect(kanji.sessionsCompleted).toBe(0);
+    expect(kanji.byMode).toEqual({
+      word: { wordsCompleted: 2, kanjisDrawn: 0, sessionsCompleted: 2, bestStreak: 5 },
+    });
+
+    const kana = await studyModes.loadKanaHistory(imported.id);
+    expect(kana.sessions).toHaveLength(50);
+    expect(kana.errorCounts).toEqual({ あ: 4 });
+  });
+
   it('routes core/storage.ts facade calls through the injected PlatformServices', async () => {
     const browserStore = makeBrowserMemoryStorage();
     setPlatform(createWebDevPlatformAdapter({ storage: browserStore }));

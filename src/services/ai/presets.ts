@@ -510,7 +510,7 @@ export function normalizeEndpointCandidates(rawUrlOrDomain: string): string[] {
 }
 
 /**
- * Detección universal del proveedor por prefijo de API Key (arquitectura inspirada en Aura).
+ * Detección universal del proveedor por prefijo de API Key (detección automática multi-proveedor).
  */
 export function detectProviderFromApiKey(rawKey: string): AiProviderId | null {
   const key = sanitizeApiKeyInput(rawKey);

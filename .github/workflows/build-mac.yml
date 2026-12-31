@@ -2,15 +2,22 @@ name: Build macOS Installer (DMG & ZIP)
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag de GitHub Release donde subir los instaladores macOS (ej. v1.0.0). Déjalo vacío para solo artifact.'
+        required: false
+        default: ''
+        type: string
   push:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 jobs:
   build-mac:
-    runs-on: macos-14
-    permissions:
-      contents: read
+    runs-on: macos-15
 
     steps:
       - name: Checkout repository
@@ -48,3 +55,22 @@ jobs:
             release/*.zip
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload macOS installers to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ] && [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          fi
+          if [ -n "$TAG" ]; then
+            shopt -s nullglob
+            ASSETS=(release/*.dmg release/*.zip)
+            if [ ${#ASSETS[@]} -eq 0 ]; then
+              echo "No macOS installers found in release/" >&2
+              exit 1
+            fi
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+          fi

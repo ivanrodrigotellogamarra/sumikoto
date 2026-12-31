@@ -100,7 +100,6 @@ function createSttWorkerManager({ electronDir, getUserDataDir = null, idPrefix =
       bundled.pythonExe || '',
       process.env.SUMIKOTO_STT_PYTHON || '',
       appData ? path.join(appData, 'sumikoto', 'stt_venv', 'Scripts', 'python.exe') : '',
-      path.join(home, 'AppData', 'Local', 'Aura', 'runtime', '.venv', 'Scripts', 'python.exe'),
       path.join(home, 'Library', 'Application Support', 'sumikoto', 'stt_venv', 'bin', 'python3'),
       '/opt/homebrew/bin/python3',
       '/usr/local/bin/python3',
