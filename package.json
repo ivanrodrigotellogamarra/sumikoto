@@ -19,6 +19,7 @@
     "build-storybook": "storybook build",
     "build": "tsc --noEmit && vite build",
     "desktop": "vite build && electron .",
+    "setup:stt:win": "node scripts/setup-stt-win.cjs",
     "prepare:whisper:win": "node scripts/prepare-whisper-win.cjs",
     "build:exe": "vite build && electron-builder --win portable",
     "build:win:setup": "vite build && electron-builder --win nsis",

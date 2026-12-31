@@ -3,6 +3,7 @@ const os = require('os');
 const path = require('path');
 
 const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
 const home = os.homedir();
 const cacheRoot = path.join(localAppData, 'sumikoto_build_cache');
 const outDir = path.join(cacheRoot, 'stt_runtime_win');
@@ -16,6 +17,7 @@ const AURA_PY_BASE = path.join(
   'python',
   'cpython-3.11-windows-x86_64-none',
 );
+const SUMIKOTO_VENV_SITE_PKGS = path.join(appData, 'sumikoto', 'stt_venv', 'Lib', 'site-packages');
 const AURA_SITE_PKGS = path.join(localAppData, 'Aura', 'runtime', '.venv', 'Lib', 'site-packages');
 const HF_CACHE = path.join(home, '.cache', 'huggingface', 'hub');
 
@@ -123,13 +125,19 @@ function dirSizeMb(target) {
 }
 
 function main() {
-  if (!fs.existsSync(AURA_PY_BASE) || !fs.existsSync(AURA_SITE_PKGS)) {
+  const useSumikotoVenv = fs.existsSync(path.join(SUMIKOTO_VENV_SITE_PKGS, 'faster_whisper'));
+  const sitePkgsSrc = useSumikotoVenv ? SUMIKOTO_VENV_SITE_PKGS : AURA_SITE_PKGS;
+  if (!fs.existsSync(AURA_PY_BASE) || !fs.existsSync(sitePkgsSrc)) {
     throw new Error(
-      `No se encontró el runtime local de Python/faster-whisper en ${localAppData}\\Aura\\runtime`,
+      `No se encontró el runtime local de Python/faster-whisper en ${sitePkgsSrc} ni ${AURA_PY_BASE}`,
     );
   }
 
-  console.log('Preparando stt_runtime_win (100% offline: Python 3.11 + faster-whisper + tiny + base)...');
+  const hasOnnxAsr = fs.existsSync(path.join(sitePkgsSrc, 'onnx_asr'));
+  console.log(
+    `Preparando stt_runtime_win (100% offline: Python 3.11 + faster-whisper${hasOnnxAsr ? ' + onnx-asr' : ''} + tiny + base)...`,
+  );
+  console.log(`Fuente site-packages: ${sitePkgsSrc}`);
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outPython, { recursive: true });
   fs.mkdirSync(outModels, { recursive: true });
@@ -137,9 +145,9 @@ function main() {
   console.log('1/3 Copiando Python portable...');
   copyFilteredDir(AURA_PY_BASE, outPython);
 
-  console.log('2/3 Copiando paquetes de faster-whisper en Lib/site-packages...');
+  console.log('2/3 Copiando paquetes STT en Lib/site-packages...');
   const dstSite = path.join(outPython, 'Lib', 'site-packages');
-  copyFilteredDir(AURA_SITE_PKGS, dstSite, true);
+  copyFilteredDir(sitePkgsSrc, dstSite, true);
 
   console.log('3/3 Copiando modelos offline (tiny + base)...');
   for (const [shortName, repo] of [

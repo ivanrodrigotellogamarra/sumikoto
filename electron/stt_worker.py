@@ -24,6 +24,7 @@ import base64
 from collections import deque
 import contextlib
 import gc
+import importlib.util
 import io
 import json
 import os
@@ -34,6 +35,11 @@ import tempfile
 import threading
 import time
 import wave
+
+if sys.platform == "win32":
+    # Evita bloqueos de hf_xet (huggingface_hub 2.x) y avisos de symlinks en Windows
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
 import numpy as np
 
@@ -171,6 +177,29 @@ ONNX_ASR_QUALITY_TO_SPEC = {
         "repo": "istupakov/parakeet-tdt-0.6b-v3-onnx",
         "quantization": "int8",
         "check_file": "encoder-model.int8.onnx",
+        "spanish_only": True,
+        "native_auto_lang": False,
+        "family": "parakeet",
+    },
+    "cohere_nano": {
+        "model": "istupakov/cohere-transcribe-2.0-nano-onnx",
+        "repo": "istupakov/cohere-transcribe-2.0-nano-onnx",
+        "quantization": "int8",
+        "check_file": "encoder-model.int8.onnx",
+        "spanish_only": False,
+        "native_auto_lang": True,
+        "family": "cohere_asr_v2",
+        "requires_module": "onnx_asr.models.cohere",
+    },
+    "qwen3_asr": {
+        "model": "istupakov/qwen3-asr-0.6b-onnx",
+        "repo": "istupakov/qwen3-asr-0.6b-onnx",
+        "quantization": "int8",
+        "check_file": "encoder-model.int8.onnx",
+        "spanish_only": False,
+        "native_auto_lang": True,
+        "family": "qwen3_asr",
+        "requires_module": "onnx_asr.models.qwen",
     },
 }
 
@@ -204,6 +233,7 @@ QUALITY_DISPLAY_LABELS = {
 _MLX_AVAILABLE_CACHE = None
 _MLX_AUDIO_AVAILABLE_CACHE = None
 _ONNX_ASR_AVAILABLE_CACHE = None
+_ONNX_ASR_QUALITIES_CACHE = None
 _TRANSFORMERS_ASR_AVAILABLE_CACHE = None
 
 
@@ -246,7 +276,7 @@ def has_mlx_audio() -> bool:
 
 
 def has_onnx_asr() -> bool:
-    """Devuelve True cuando onnx-asr está instalado (CPU rápido para Parakeet)."""
+    """Devuelve True cuando onnx-asr está instalado (CPU rápido para Parakeet/Cohere/Qwen3)."""
     global _ONNX_ASR_AVAILABLE_CACHE
     if _ONNX_ASR_AVAILABLE_CACHE is not None:
         return _ONNX_ASR_AVAILABLE_CACHE
@@ -257,6 +287,33 @@ def has_onnx_asr() -> bool:
     except Exception:
         _ONNX_ASR_AVAILABLE_CACHE = False
     return _ONNX_ASR_AVAILABLE_CACHE
+
+
+def get_supported_onnx_qualities(has_onnx_asr_rt=None) -> set:
+    """Devuelve el conjunto de modos ONNX ASR realmente soportados por la versión instalada de onnx-asr."""
+    global _ONNX_ASR_QUALITIES_CACHE
+    use_cache = has_onnx_asr_rt is None
+    if use_cache and _ONNX_ASR_QUALITIES_CACHE is not None:
+        return set(_ONNX_ASR_QUALITIES_CACHE)
+    enabled = has_onnx_asr() if has_onnx_asr_rt is None else bool(has_onnx_asr_rt)
+    if not enabled:
+        if use_cache:
+            _ONNX_ASR_QUALITIES_CACHE = set()
+        return set()
+    supported = set()
+    for q, spec in ONNX_ASR_QUALITY_TO_SPEC.items():
+        req_mod = spec.get("requires_module")
+        if req_mod:
+            try:
+                if importlib.util.find_spec(req_mod) is not None:
+                    supported.add(q)
+            except Exception:
+                continue
+        else:
+            supported.add(q)
+    if use_cache:
+        _ONNX_ASR_QUALITIES_CACHE = set(supported)
+    return supported
 
 
 def has_transformers_asr() -> bool:
@@ -352,6 +409,8 @@ def detect_cached_qualities() -> set:
         if _hf_repo_cached(spec["repo"]):
             cached.add(q)
     for q, model_name in QUALITY_TO_MODEL.items():
+        if q in MLX_AUDIO_QUALITY_TO_SPEC or q in ONNX_ASR_QUALITY_TO_SPEC:
+            continue
         if resolve_bundled_model_dir(model_name):
             cached.add(q)
         elif "/" in model_name and _hf_repo_cached(model_name):
@@ -367,16 +426,24 @@ def resolve_effective_quality(
     has_mlx_audio_rt: bool = False,
     has_onnx_asr_rt: bool = False,
     has_mlx: bool = False,
+    onnx_qualities=None,
 ):
     """Mapea modelos exclusivos de MLX/ONNX a su fallback real en Windows/CPU sin engañar a la UI."""
+    eff_onnx = (
+        set(onnx_qualities)
+        if onnx_qualities is not None
+        else ({"parakeet_es"} if has_onnx_asr_rt else set())
+    )
     if quality in MLX_AUDIO_QUALITY_TO_SPEC and not has_mlx_audio_rt:
+        if quality in eff_onnx:
+            return quality, ""
         if has_mlx:
             fallback_q = "deep" if quality in ("cohere", "qwen3_asr_large") else "turbo"
         else:
             # En Windows/Linux CPU, large-v3-turbo es ~5.6× más lento que tiempo real; usar small (medium)
             fallback_q = "medium"
         return fallback_q, "Solo Mac MLX"
-    if quality == "parakeet_es" and not has_onnx_asr_rt and not has_mlx_audio_rt:
+    if quality == "parakeet_es" and ("parakeet_es" not in eff_onnx) and not has_mlx_audio_rt:
         return "medium", "Requiere onnx-asr"
     return quality, ""
 
@@ -388,18 +455,28 @@ def resolve_auto_quality(
     has_onnx_asr_rt: bool = False,
     ram_gb: float = 8.0,
     cached_qualities=None,
+    onnx_qualities=None,
 ):
     """Selector determinista para el modo 'auto': seguro en 8 GB RAM y enfocado en ES + JP."""
     cached = set(cached_qualities or ())
     allow_heavy = float(ram_gb) > 12.0
     mode = str(hint_lang or "mixed")
+    eff_onnx = (
+        set(onnx_qualities)
+        if onnx_qualities is not None
+        else ({"parakeet_es"} if has_onnx_asr_rt else set())
+    )
 
     def _allowed(q: str) -> bool:
         if q in HEAVY_ON_8GB_QUALITIES and not allow_heavy:
             return False
-        if q in MLX_AUDIO_QUALITY_TO_SPEC and not has_mlx_audio_rt:
+        if q in MLX_AUDIO_QUALITY_TO_SPEC and not has_mlx_audio_rt and q not in eff_onnx:
             return False
-        if q in ONNX_ASR_QUALITY_TO_SPEC and not has_onnx_asr_rt:
+        if (
+            q in ONNX_ASR_QUALITY_TO_SPEC
+            and q not in MLX_AUDIO_QUALITY_TO_SPEC
+            and q not in eff_onnx
+        ):
             return False
         # En CPU (Windows/Linux sin MLX), evitar turbo/deep en auto para mantener tiempo real
         if not has_mlx and q in ("turbo", "deep"):
@@ -1679,9 +1756,9 @@ def load_whisper_model(
     is_es_only = quality in SPANISH_ONLY_QUALITIES
 
     # 1. Parakeet TDT 0.6B v3 (ES ultrarrápido vía onnx-asr CPU int8, o fallback MLX Audio)
-    if quality in ONNX_ASR_QUALITY_TO_SPEC:
+    if quality == "parakeet_es" and quality in ONNX_ASR_QUALITY_TO_SPEC:
         spec = ONNX_ASR_QUALITY_TO_SPEC[quality]
-        if has_onnx_asr():
+        if quality in get_supported_onnx_qualities():
             try:
                 return OnnxAsrAdapter(
                     spec["model"],
@@ -1689,6 +1766,9 @@ def load_whisper_model(
                     quantization=spec.get("quantization", "int8"),
                     check_file=spec.get("check_file", "encoder-model.int8.onnx"),
                     allow_download=allow_download,
+                    spanish_only=spec.get("spanish_only", True),
+                    native_auto_lang=spec.get("native_auto_lang", False),
+                    family=spec.get("family", "parakeet"),
                 )
             except Exception:
                 if not allow_download:
@@ -1705,7 +1785,7 @@ def load_whisper_model(
                 if not allow_download:
                     raise
 
-    # 2. Cohere Transcribe 2 / Nano, Qwen3-ASR, Voxtral Mini 4B Realtime vía mlx-audio GPU
+    # 2. Cohere Transcribe 2 / Nano, Qwen3-ASR, Voxtral Mini 4B Realtime vía mlx-audio GPU (prioridad en Mac)
     if prefer_mlx and quality in MLX_AUDIO_QUALITY_TO_SPEC and has_mlx_audio():
         spec = MLX_AUDIO_QUALITY_TO_SPEC[quality]
         try:
@@ -1713,6 +1793,24 @@ def load_whisper_model(
                 spec["repo"],
                 family=spec["family"],
                 allow_download=allow_download,
+            )
+        except Exception:
+            if not allow_download:
+                raise
+
+    # 2b. Cohere 2 Nano / Qwen3-ASR 0.6B nativos vía onnx-asr CPU int8 (Windows / Linux / sin MLX Audio)
+    if quality in ONNX_ASR_QUALITY_TO_SPEC and quality in get_supported_onnx_qualities():
+        spec = ONNX_ASR_QUALITY_TO_SPEC[quality]
+        try:
+            return OnnxAsrAdapter(
+                spec["model"],
+                spec["repo"],
+                quantization=spec.get("quantization", "int8"),
+                check_file=spec.get("check_file", "encoder-model.int8.onnx"),
+                allow_download=allow_download,
+                spanish_only=spec.get("spanish_only", False),
+                native_auto_lang=spec.get("native_auto_lang", False),
+                family=spec.get("family", "onnx"),
             )
         except Exception:
             if not allow_download:
@@ -1797,6 +1895,7 @@ def boot_models():
         has_onnx_asr_rt=has_onnx_asr(),
         ram_gb=get_system_ram_gb(),
         cached_qualities=cached,
+        onnx_qualities=get_supported_onnx_qualities(),
     )
     # Solo arrancar instantáneamente con modelos YA cacheados en disco (priorizando bilingües ES+JP en mixed).
     if has_mlx_whisper():
@@ -1834,7 +1933,12 @@ def boot_models():
                 quality=quality,
                 prefer_mlx=True,
             )
-            return wm, fw_vad, vad_model, quality, model_name, auto_reason
+            actual_summary = (
+                auto_reason
+                if quality == auto_q
+                else f"Auto → {QUALITY_DISPLAY_LABELS.get(quality, quality)} (en caché)"
+            )
+            return wm, fw_vad, vad_model, quality, model_name, actual_summary
         except Exception:
             continue
     if resolve_bundled_model_dir("base"):
@@ -2149,6 +2253,7 @@ def main():
         "mlx_available": has_mlx_whisper(),
         "mlx_audio_available": has_mlx_audio(),
         "onnx_asr_available": has_onnx_asr(),
+        "onnx_asr_qualities": sorted(get_supported_onnx_qualities()),
         "ram_gb": get_system_ram_gb(),
         "vad": "silero",
         "cpu_threads": CPU_THREADS,
@@ -2246,6 +2351,7 @@ def main():
                                 has_onnx_asr_rt=has_onnx_asr(),
                                 ram_gb=get_system_ram_gb(),
                                 cached_qualities=detect_cached_qualities(),
+                                onnx_qualities=get_supported_onnx_qualities(),
                             )
                         else:
                             fb_q, _fb_note = resolve_effective_quality(
@@ -2253,6 +2359,7 @@ def main():
                                 has_mlx_audio_rt=has_mlx_audio(),
                                 has_onnx_asr_rt=has_onnx_asr(),
                                 has_mlx=has_mlx_whisper(),
+                                onnx_qualities=get_supported_onnx_qualities(),
                             )
                         if wm is None:
                             try:
@@ -2310,6 +2417,7 @@ def main():
                     has_onnx_asr_rt=has_onnx_asr(),
                     ram_gb=get_system_ram_gb(),
                     cached_qualities=detect_cached_qualities(),
+                    onnx_qualities=get_supported_onnx_qualities(),
                 )
                 fallback_note = ""
             else:
@@ -2318,6 +2426,7 @@ def main():
                     has_mlx_audio_rt=has_mlx_audio(),
                     has_onnx_asr_rt=has_onnx_asr(),
                     has_mlx=has_mlx_whisper(),
+                    onnx_qualities=get_supported_onnx_qualities(),
                 )
                 target_summary = QUALITY_DISPLAY_LABELS.get(target_quality, target_quality)
 

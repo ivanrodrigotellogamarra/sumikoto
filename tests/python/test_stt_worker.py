@@ -1845,6 +1845,155 @@ class TestTranscriptionAndStreaming(unittest.TestCase):
             sess.push_chunk(quiet_64ms, vad_zero, wm, vad, "jp_only", [])
         self.assertEqual(sess.music_vad_hold_ms, 0)
 
+    def test_onnx_bilingual_routing_and_effective_quality(self):
+        # Sin onnx_qualities (solo Parakeet legacy), cohere_nano/qwen3_asr caen a fallback
+        self.assertEqual(
+            stt_worker.resolve_effective_quality("cohere_nano", False, True, has_mlx=False),
+            ("medium", "Solo Mac MLX"),
+        )
+        # Con onnx_qualities completo (onnx-asr >= 0.14/main), se resuelven nativamente sin fallback
+        full_onnx = {"parakeet_es", "cohere_nano", "qwen3_asr"}
+        self.assertEqual(
+            stt_worker.resolve_effective_quality(
+                "cohere_nano", False, True, has_mlx=False, onnx_qualities=full_onnx
+            ),
+            ("cohere_nano", ""),
+        )
+        self.assertEqual(
+            stt_worker.resolve_effective_quality(
+                "qwen3_asr", False, True, has_mlx=False, onnx_qualities=full_onnx
+            ),
+            ("qwen3_asr", ""),
+        )
+        # Cohere 2B / Qwen3 1.7B / Voxtral siguen siendo Solo Mac MLX
+        self.assertEqual(
+            stt_worker.resolve_effective_quality(
+                "cohere", False, True, has_mlx=False, onnx_qualities=full_onnx
+            ),
+            ("medium", "Solo Mac MLX"),
+        )
+        self.assertEqual(
+            stt_worker.resolve_effective_quality(
+                "qwen3_asr_large", False, True, has_mlx=False, onnx_qualities=full_onnx
+            ),
+            ("medium", "Solo Mac MLX"),
+        )
+        pick_win_onnx, _r = stt_worker.resolve_auto_quality(
+            hint_lang="mixed",
+            has_mlx=False,
+            has_mlx_audio_rt=False,
+            has_onnx_asr_rt=True,
+            ram_gb=16.0,
+            cached_qualities={"cohere_nano", "medium"},
+            onnx_qualities=full_onnx,
+        )
+        self.assertEqual(pick_win_onnx, "cohere_nano")
+
+    def test_onnx_asr_adapter_bilingual_and_language_norm(self):
+        class FakeTimedResult:
+            def __init__(self, text, language):
+                self.text = text
+                self.language = language
+
+        class FakeTimedModel:
+            def __init__(self, parent):
+                self._parent = parent
+
+            def recognize(self, audio, **kwargs):
+                self._parent.last_calls.append(("timed", kwargs))
+                return FakeTimedResult("こんにちは", "Japanese")
+
+        class FakeOnnxModel:
+            def __init__(self):
+                self.last_calls = []
+
+            def with_timestamps(self):
+                return FakeTimedModel(self)
+
+            def recognize(self, audio, **kwargs):
+                self.last_calls.append(("plain", kwargs))
+                return "hola mundo"
+
+        fake_mod = FakeOnnxModel()
+        fake_onnx_asr = type("FakeOnnxAsrMod", (), {"load_model": staticmethod(lambda *a, **kw: fake_mod)})
+        fake_rt = type(
+            "FakeRtMod",
+            (),
+            {
+                "SessionOptions": lambda: type("Opts", (), {})(),
+                "get_available_providers": staticmethod(lambda: ["CPUExecutionProvider"]),
+            },
+        )
+        with patch.dict(sys.modules, {"onnx_asr": fake_onnx_asr, "onnxruntime": fake_rt}):
+            adapter = stt_worker.OnnxAsrAdapter(
+                "istupakov/qwen3-asr-0.6b-onnx",
+                "istupakov/qwen3-asr-0.6b-onnx",
+                spanish_only=False,
+                native_auto_lang=True,
+                family="qwen3_asr",
+            )
+            self.assertFalse(adapter.spanish_only)
+            self.assertTrue(adapter.native_auto_lang)
+            self.assertEqual(adapter.detect_language(np.zeros((1600,), dtype=np.float32))[0], "auto")
+
+            segs, info = adapter.transcribe(np.zeros((1600,), dtype=np.float32), language=None)
+            self.assertEqual([s.text for s in segs], ["こんにちは"])
+            self.assertEqual(info["language"], "ja")
+            self.assertEqual(fake_mod.last_calls[-1][0], "timed")
+
+            segs_es, info_es = adapter.transcribe(np.zeros((1600,), dtype=np.float32), language="es")
+            self.assertEqual([s.text for s in segs_es], ["hola mundo"])
+            self.assertEqual(info_es["language"], "es")
+            self.assertEqual(fake_mod.last_calls[-1], ("plain", {"sample_rate": 16000, "language": "es"}))
+
+    def test_load_whisper_model_prefers_mlx_audio_then_onnx_asr(self):
+        calls = []
+
+        class FakeMlx:
+            def __init__(self, repo, **kw):
+                calls.append(("mlx-audio", repo))
+
+        class FakeOnnx:
+            def __init__(self, model_name, repo_id, **kw):
+                calls.append(("onnx-asr", model_name, kw.get("native_auto_lang")))
+
+        with (
+            patch.object(stt_worker, "has_mlx_audio", return_value=True),
+            patch.object(stt_worker, "get_supported_onnx_qualities", return_value={"cohere_nano", "qwen3_asr"}),
+            patch.object(stt_worker, "MlxAudioAsrAdapter", FakeMlx),
+            patch.object(stt_worker, "OnnxAsrAdapter", FakeOnnx),
+        ):
+            stt_worker.load_whisper_model("ignored", allow_download=True, quality="cohere_nano", prefer_mlx=True)
+            self.assertEqual(calls[-1][0], "mlx-audio")
+
+        calls.clear()
+        with (
+            patch.object(stt_worker, "has_mlx_audio", return_value=False),
+            patch.object(stt_worker, "get_supported_onnx_qualities", return_value={"cohere_nano", "qwen3_asr"}),
+            patch.object(stt_worker, "OnnxAsrAdapter", FakeOnnx),
+        ):
+            stt_worker.load_whisper_model("ignored", allow_download=True, quality="qwen3_asr", prefer_mlx=True)
+            self.assertEqual(calls[-1], ("onnx-asr", "istupakov/qwen3-asr-0.6b-onnx", True))
+
+    def test_detect_cached_qualities_ignores_fallback_models_for_mlx_and_onnx(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hub = Path(tmpdir) / "hub"
+            (hub / "models--Systran--faster-whisper-small" / "snapshots" / "abc").mkdir(parents=True)
+            (hub / "models--deepdml--faster-whisper-large-v3-turbo-ct2" / "snapshots" / "abc").mkdir(parents=True)
+            with patch.dict(
+                os.environ,
+                {"HF_HOME": str(tmpdir), "SUMIKOTO_WHISPER_MODELS_DIR": ""},
+            ):
+                cached = stt_worker.detect_cached_qualities()
+                self.assertIn("medium", cached)
+                self.assertIn("turbo", cached)
+                for q in ("cohere_nano", "qwen3_asr", "parakeet_es", "cohere", "qwen3_asr_large", "voxtral"):
+                    self.assertNotIn(q, cached)
+
+                (hub / "models--istupakov--cohere-transcribe-2.0-nano-onnx" / "snapshots" / "abc").mkdir(parents=True)
+                cached2 = stt_worker.detect_cached_qualities()
+                self.assertIn("cohere_nano", cached2)
+
 
 class TestRedTeamResilience(unittest.TestCase):
     def test_parse_worker_request_line_rejects_hostile_inputs(self):

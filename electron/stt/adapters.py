@@ -320,7 +320,7 @@ class MlxAudioAsrAdapter:
 
 
 class OnnxAsrAdapter:
-    """Adaptador rápido en CPU vía onnx-asr (Parakeet TDT 0.6B v3 int8 para español)."""
+    """Adaptador rápido en CPU vía onnx-asr (Parakeet TDT 0.6B v3, Cohere 2 Nano, Qwen3-ASR 0.6B)."""
 
     def __init__(
         self,
@@ -329,16 +329,20 @@ class OnnxAsrAdapter:
         quantization: str = "int8",
         check_file: str = "encoder-model.int8.onnx",
         allow_download: bool = True,
+        spanish_only: bool = True,
+        native_auto_lang: bool = False,
+        family: str = "parakeet",
     ):
         import onnx_asr
         import onnxruntime as rt
 
         self.model_name = model_name
         self.repo_id = repo_id
+        self.family = str(family or "parakeet")
         self.engine_name = "onnx-asr"
-        self.spanish_only = True
+        self.spanish_only = bool(spanish_only)
         self.japanese_only = False
-        self.native_auto_lang = False
+        self.native_auto_lang = bool(native_auto_lang) and (not self.spanish_only)
 
         with contextlib.redirect_stdout(sys.stderr):
             if not allow_download:
@@ -364,7 +368,9 @@ class OnnxAsrAdapter:
                 self.model = onnx_asr.load_model(model_name, **load_kwargs)
 
     def detect_language(self, audio_f32: np.ndarray):
-        return "es", 1.0, [("es", 1.0)]
+        if self.spanish_only:
+            return "es", 1.0, [("es", 1.0)]
+        return "auto", 0.5, [("es", 0.5), ("ja", 0.5)]
 
     def transcribe(
         self,
@@ -385,14 +391,55 @@ class OnnxAsrAdapter:
         is_peek: bool = False,
     ):
         audio_arr = np.asarray(audio_f32, dtype=np.float32)
+        if self.spanish_only:
+            with contextlib.redirect_stdout(sys.stderr):
+                res = self.model.recognize(audio_arr, sample_rate=SAMPLE_RATE)
+            if isinstance(res, list):
+                text = " ".join(str(x or "").strip() for x in res if str(x or "").strip()).strip()
+            else:
+                text = str(res or "").strip()
+            segs = [SimpleSegment(text, 0.0, 0.0)] if text else []
+            return iter(segs), {"language": "es", "engine": self.engine_name}
+
+        lang_arg = language if language in ("ja", "es") else None
+        rec_kwargs = {"sample_rate": SAMPLE_RATE}
+        if lang_arg:
+            rec_kwargs["language"] = lang_arg
+
         with contextlib.redirect_stdout(sys.stderr):
-            res = self.model.recognize(audio_arr, sample_rate=SAMPLE_RATE)
+            if lang_arg is None and hasattr(self.model, "with_timestamps"):
+                try:
+                    res = self.model.with_timestamps().recognize(audio_arr, **rec_kwargs)
+                except Exception:
+                    res = self.model.recognize(audio_arr, **rec_kwargs)
+            else:
+                try:
+                    res = self.model.recognize(audio_arr, **rec_kwargs)
+                except TypeError:
+                    res = self.model.recognize(audio_arr, sample_rate=SAMPLE_RATE)
+
+        raw_lang = None
         if isinstance(res, list):
-            text = " ".join(str(x or "").strip() for x in res if str(x or "").strip()).strip()
+            text = " ".join(
+                str(getattr(x, "text", x) or "").strip()
+                for x in res
+                if str(getattr(x, "text", x) or "").strip()
+            ).strip()
+            if res:
+                raw_lang = getattr(res[0], "language", None)
+        elif hasattr(res, "text"):
+            text = str(getattr(res, "text", "") or "").strip()
+            raw_lang = getattr(res, "language", None)
         else:
             text = str(res or "").strip()
+
+        norm_lang = normalize_model_lang(raw_lang or lang_arg, text)
         segs = [SimpleSegment(text, 0.0, 0.0)] if text else []
-        return iter(segs), {"language": "es", "engine": self.engine_name}
+        return iter(segs), {
+            "language": norm_lang,
+            "raw_language": str(raw_lang or ""),
+            "engine": self.engine_name,
+        }
 
 
 class CustomOnnxAsrAdapter:
