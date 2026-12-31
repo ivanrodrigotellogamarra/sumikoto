@@ -2,7 +2,9 @@ import { isSafeRegexPattern, sanitizeMediaDataUrl } from '../core/deckImporter';
 import { normalizeSrsMap } from '../core/srs';
 import type { StoragePort } from '../platform/ports';
 import type { CustomDeck } from '../types/deck';
+import type { KanjiModeStats, KanjiPracticeMode, KanjiProgressState } from '../types/kanji';
 import type { Profile, ProfileBackupBundle } from '../types/profile';
+import type { SrsProgressMap, WordSrsEntry } from '../types/srs';
 import type { DeckRepository } from './deckRepository';
 import {
   normalizeSeal,
@@ -101,9 +103,49 @@ function toStringList(raw: unknown, maxLen: number): string[] {
     .slice(0, maxLen);
 }
 
+export interface ProfileMergeSummary {
+  srsMerged: number;
+  decksAdded: number;
+  decksUpdated: number;
+  kanjiMasteredAdded: number;
+}
+
 export interface BackupService {
   exportProfileBackup(profileId: string): Promise<ProfileBackupBundle | null>;
   importProfileBackup(rawText: string): Promise<ProfilesSavePayload & { imported: Profile }>;
+  mergeProfileBackup(
+    targetProfileId: string,
+    rawText: string,
+  ): Promise<ProfilesSavePayload & { merged: Profile; summary: ProfileMergeSummary }>;
+}
+
+function isIncomingSrsStronger(inc: WordSrsEntry, cur: WordSrsEntry): boolean {
+  const incLvl = inc.srsLevel ?? 0;
+  const curLvl = cur.srsLevel ?? 0;
+  if (incLvl !== curLvl) return incLvl > curLvl;
+  if (inc.box !== cur.box) return inc.box > cur.box;
+  if (inc.correctCount !== cur.correctCount) return inc.correctCount > cur.correctCount;
+  return (inc.lastReviewedAt || '') > (cur.lastReviewedAt || '');
+}
+
+function mergeKanjiByMode(
+  cur: KanjiProgressState['byMode'],
+  inc: KanjiProgressState['byMode'],
+): KanjiProgressState['byMode'] {
+  if (!cur && !inc) return undefined;
+  const out: Partial<Record<KanjiPracticeMode, KanjiModeStats>> = {};
+  for (const mode of ['single', 'word', 'sentence'] as KanjiPracticeMode[]) {
+    const a = cur?.[mode];
+    const b = inc?.[mode];
+    if (!a && !b) continue;
+    out[mode] = {
+      wordsCompleted: Math.max(a?.wordsCompleted ?? 0, b?.wordsCompleted ?? 0),
+      kanjisDrawn: Math.max(a?.kanjisDrawn ?? 0, b?.kanjisDrawn ?? 0),
+      sessionsCompleted: Math.max(a?.sessionsCompleted ?? 0, b?.sessionsCompleted ?? 0),
+      bestStreak: Math.max(a?.bestStreak ?? 0, b?.bestStreak ?? 0),
+    };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export interface BackupServiceDeps {
@@ -254,6 +296,177 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       };
       await profiles.saveState(next);
       return { ...next, imported };
+    },
+
+    async mergeProfileBackup(targetProfileId, rawText) {
+      if (typeof rawText !== 'string' || rawText.length > MAX_BACKUP_TEXT_CHARS) {
+        throw new Error('El respaldo excede el tamaño máximo permitido (25 MB).');
+      }
+      const parsed = stripDangerousKeys(
+        JSON.parse(rawText.replace(/^\uFEFF/, '')) as Partial<ProfileBackupBundle>,
+      );
+      if (
+        !parsed ||
+        parsed.format !== 'sumikoto-profile-backup' ||
+        !parsed.profile ||
+        typeof parsed.profile.name !== 'string'
+      ) {
+        throw new Error('El archivo no es un respaldo válido de perfil de SUMIKOTO.');
+      }
+
+      const state = await profiles.loadState();
+      const target = state.profiles.find((p) => p.id === targetProfileId);
+      if (!target) {
+        throw new Error('No se encontró el perfil destino para sincronizar.');
+      }
+
+      const incomingStudyStep =
+        typeof parsed.profile.studyStep === 'number' && Number.isFinite(parsed.profile.studyStep)
+          ? Math.max(0, Math.round(parsed.profile.studyStep))
+          : 0;
+      const incomingSrs = normalizeSrsMap(parsed.profile.srsMap, incomingStudyStep);
+      const mergedSrs: SrsProgressMap = { ...target.srsMap };
+      let srsMerged = 0;
+      for (const [wordId, entry] of Object.entries(incomingSrs)) {
+        const existing = mergedSrs[wordId];
+        if (!existing || isIncomingSrsStronger(entry, existing)) {
+          mergedSrs[wordId] = entry;
+          srsMerged += 1;
+        }
+      }
+
+      const learnedSet = new Set<string>(target.learnedWords);
+      for (const w of toStringList(parsed.profile.learnedWords, MAX_BACKUP_LEARNED_WORDS)) {
+        learnedSet.add(w);
+        if (learnedSet.size >= MAX_BACKUP_LEARNED_WORDS) break;
+      }
+
+      const mergedProfile: Profile = {
+        ...target,
+        lastStudiedAt: new Date().toISOString(),
+        learnedWords: Array.from(learnedSet),
+        srsMap: mergedSrs,
+        studyStep: Math.max(target.studyStep ?? 0, incomingStudyStep),
+      };
+
+      const storage = getStorage();
+      let decksAdded = 0;
+      let decksUpdated = 0;
+      if (Array.isArray(parsed.customDecks)) {
+        const localDecks = await decks.loadCustomDecks(targetProfileId);
+        const incomingDecks = sanitizeImportedDecks(parsed.customDecks);
+        const nextDecks = [...localDecks];
+        const byId = new Map(nextDecks.map((d, idx) => [d.id, idx]));
+        for (const incDeck of incomingDecks) {
+          const idx = byId.get(incDeck.id);
+          if (idx === undefined) {
+            if (nextDecks.length < MAX_BACKUP_DECKS) {
+              nextDecks.push(incDeck);
+              byId.set(incDeck.id, nextDecks.length - 1);
+              decksAdded += 1;
+            }
+            continue;
+          }
+          const curDeck = nextDecks[idx];
+          const cardIds = new Set(curDeck.cards.map((c) => c.id));
+          const addedCards = incDeck.cards.filter((c) => !cardIds.has(c.id));
+          if (addedCards.length > 0) {
+            nextDecks[idx] = {
+              ...curDeck,
+              cards: [...curDeck.cards, ...addedCards].slice(0, MAX_BACKUP_CARDS_PER_DECK),
+            };
+            decksUpdated += 1;
+          }
+        }
+        await storage.write(`decks_${targetProfileId}`, nextDecks);
+      }
+
+      let kanjiMasteredAdded = 0;
+      if (parsed.kanjiProgress && typeof parsed.kanjiProgress === 'object') {
+        const localKanji = await studyModes.loadKanjiProgress(targetProfileId);
+        const incKanji = stripDangerousKeys(parsed.kanjiProgress) as Partial<KanjiProgressState>;
+        const masteredSet = new Set(localKanji.masteredWordIds);
+        const beforeSize = masteredSet.size;
+        for (const id of toStringList(incKanji.masteredWordIds, MAX_BACKUP_LEARNED_WORDS)) {
+          masteredSet.add(id);
+        }
+        kanjiMasteredAdded = masteredSet.size - beforeSize;
+        const drawnCounts: Record<string, number> = { ...localKanji.drawnKanjiCounts };
+        if (incKanji.drawnKanjiCounts && typeof incKanji.drawnKanjiCounts === 'object') {
+          for (const [ch, cnt] of Object.entries(incKanji.drawnKanjiCounts)) {
+            if (typeof cnt === 'number' && Number.isFinite(cnt) && cnt > 0) {
+              drawnCounts[ch] = Math.max(drawnCounts[ch] ?? 0, Math.round(cnt));
+            }
+          }
+        }
+        const mergedByMode = mergeKanjiByMode(localKanji.byMode, incKanji.byMode);
+        const incSessions =
+          typeof incKanji.sessionsCompleted === 'number' &&
+          Number.isFinite(incKanji.sessionsCompleted)
+            ? Math.max(0, Math.round(incKanji.sessionsCompleted))
+            : 0;
+        await storage.write(`kanji_progress_${targetProfileId}`, {
+          masteredWordIds: Array.from(masteredSet),
+          drawnKanjiCounts: drawnCounts,
+          sessionsCompleted: Math.max(localKanji.sessionsCompleted, incSessions),
+          ...(mergedByMode ? { byMode: mergedByMode } : {}),
+        });
+      }
+
+      if (parsed.kanaHistory && Array.isArray(parsed.kanaHistory.sessions)) {
+        const localKana = await studyModes.loadKanaHistory(targetProfileId);
+        const incKana = stripDangerousKeys(parsed.kanaHistory);
+        const seenIds = new Set(localKana.sessions.map((s) => s.id));
+        const mergedSessions = [
+          ...localKana.sessions,
+          ...incKana.sessions.filter((s) => s && typeof s.id === 'string' && !seenIds.has(s.id)),
+        ]
+          .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+          .slice(0, 50);
+        const mergedErrors: Record<string, number> = { ...localKana.errorCounts };
+        if (incKana.errorCounts && typeof incKana.errorCounts === 'object') {
+          for (const [ch, cnt] of Object.entries(incKana.errorCounts)) {
+            if (typeof cnt === 'number' && Number.isFinite(cnt) && cnt > 0) {
+              mergedErrors[ch] = Math.max(mergedErrors[ch] ?? 0, Math.round(cnt));
+            }
+          }
+        }
+        await storage.write(`kana_history_${targetProfileId}`, {
+          sessions: mergedSessions,
+          errorCounts: mergedErrors,
+        });
+      }
+
+      if (parsed.grammarProgress && Array.isArray(parsed.grammarProgress.studiedIds)) {
+        const localGrammar = await studyModes.loadGrammarProgress(targetProfileId);
+        const mergedIds = new Set([
+          ...localGrammar.studiedIds,
+          ...toStringList(parsed.grammarProgress.studiedIds, 2000),
+        ]);
+        await storage.write(`grammar_progress_${targetProfileId}`, {
+          studiedIds: Array.from(mergedIds),
+        });
+      }
+
+      if (Array.isArray(parsed.builtinSelection)) {
+        const localSel = await decks.loadSelection(targetProfileId, 'builtin');
+        const mergedSel = new Set([
+          ...localSel,
+          ...toStringList(parsed.builtinSelection, 25000),
+        ]);
+        await decks.saveSelection(Array.from(mergedSel), targetProfileId, 'builtin');
+      }
+
+      const nextState: ProfilesSavePayload = {
+        ...state,
+        profiles: state.profiles.map((p) => (p.id === targetProfileId ? mergedProfile : p)),
+      };
+      await profiles.saveState(nextState);
+      return {
+        ...nextState,
+        merged: mergedProfile,
+        summary: { srsMerged, decksAdded, decksUpdated, kanjiMasteredAdded },
+      };
     },
   };
 }

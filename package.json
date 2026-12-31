@@ -2,7 +2,7 @@
   "name": "sumikoto",
   "version": "1.0.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "GPL-3.0-or-later",
   "description": "SUMIKOTO - Herramienta de práctica de japonés (Sumi-e)",
   "main": "electron/main.cjs",
   "scripts": {

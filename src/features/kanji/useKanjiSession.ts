@@ -316,7 +316,7 @@ export function useKanjiSession({
   const advanceToNextWord = useCallback(() => {
     clearTimers();
     if (index + 1 >= deck.length) {
-      recordKanjiSessionCompleted(activeProfile?.id)
+      recordKanjiSessionCompleted(activeProfile?.id, practiceMode, bestStreak)
         .then(setProgress)
         .catch(() => {});
       setView('summary');
@@ -331,7 +331,7 @@ export function useKanjiSession({
     setFeedbackMsg(null);
     setFeedbackTone('neutral');
     setWrongShake(false);
-  }, [activeProfile?.id, clearTimers, deck.length, index]);
+  }, [activeProfile?.id, bestStreak, clearTimers, deck.length, index, practiceMode]);
 
   const handleKanjiRecognized = useCallback(
     (res: SingleKanjiRecognitionResult) => {
@@ -357,7 +357,7 @@ export function useKanjiSession({
           if (options.autoVoice) {
             soundEngine.playWordAudio(currentCard.kana, currentCard.customAudioDataUrl);
           }
-          recordKanjiWordSuccess(currentCard.id, kanjiCharsOfWord, activeProfile?.id)
+          recordKanjiWordSuccess(currentCard.id, kanjiCharsOfWord, activeProfile?.id, practiceMode)
             .then(setProgress)
             .catch(() => {});
           clearTimers();
@@ -421,6 +421,7 @@ export function useKanjiSession({
       kanjiIndices.length,
       options.autoVoice,
       options.maxAttempts,
+      practiceMode,
       slotWrongAttempts,
       triggerShake,
       wordPhase,
@@ -482,7 +483,12 @@ export function useKanjiSession({
         if (options.autoVoice) {
           soundEngine.playWordAudio(exerciseTarget.audioText, exerciseTarget.customAudioUrl);
         }
-        recordKanjiWordSuccess(currentCard.id, exerciseTarget.kanjiChars, activeProfile?.id)
+        recordKanjiWordSuccess(
+          currentCard.id,
+          exerciseTarget.kanjiChars,
+          activeProfile?.id,
+          practiceMode,
+        )
           .then(setProgress)
           .catch(() => {});
         clearTimers();

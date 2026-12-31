@@ -10,6 +10,7 @@ import {
   loadCustomDecks,
   loadKanaHistory,
 } from '../../core/storage';
+import type { ProfileMergeSummary } from '../../storage/backupService';
 import type { AppOptions, HankoSealConfig, KanaHistoryState, Profile } from '../../types/app';
 import { HankoSealPicker } from './HankoSealPicker';
 import { ProfileSrsCard } from './ProfileSrsCard';
@@ -30,6 +31,10 @@ export interface ProfilesModalProps {
   onResetProgress: (profileId: string) => Promise<void>;
   onDeleteProfile: (profileId: string) => Promise<void>;
   onImportProfileBackup: (rawText: string) => Promise<Profile>;
+  onMergeProfileBackup?: (
+    profileId: string,
+    rawText: string,
+  ) => Promise<{ merged: Profile; summary: ProfileMergeSummary }>;
   onStartSrsReview: (profileId: string, dueWordIds: string[]) => Promise<void>;
 }
 
@@ -52,9 +57,11 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
   onResetProgress,
   onDeleteProfile,
   onImportProfileBackup,
+  onMergeProfileBackup,
   onStartSrsReview,
 }) => {
   const backupInputRef = useRef<HTMLInputElement | null>(null);
+  const syncInputRef = useRef<HTMLInputElement | null>(null);
   const isPixel = options.visualTheme === 'pixel';
   const scrollBg = isPixel
     ? './assets/pixel/bg_profiles_pixel.png'
@@ -247,6 +254,25 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
     }
   };
 
+  const handleMergeBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !selectedProfile || !onMergeProfileBackup) return;
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const rawText = await file.text();
+      const { merged, summary } = await onMergeProfileBackup(selectedProfile.id, rawText);
+      soundEngine.playKanjiTransform();
+      setStatusMsg(
+        `Sincronizado en «${merged.name}»: +${summary.srsMerged} palabras SRS, +${summary.decksAdded} mazos nuevos, ${summary.decksUpdated} mazos actualizados.`,
+      );
+    } catch (err) {
+      soundEngine.playWrong(false);
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo sincronizar el respaldo JSON.');
+    }
+  };
+
   const srsStats = useMemo(() => {
     if (!selectedProfile) return null;
     return computeMasteryStats(
@@ -311,6 +337,16 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
               style={{ display: 'none' }}
               onChange={(e) => void handleImportBackupFile(e)}
             />
+            {onMergeProfileBackup ? (
+              <input
+                ref={syncInputRef}
+                type="file"
+                accept=".json,application/json"
+                aria-label="Seleccionar respaldo para sincronizar"
+                style={{ display: 'none' }}
+                onChange={(e) => void handleMergeBackupFile(e)}
+              />
+            ) : null}
             <button
               type="button"
               className="kotobako-ink-btn is-header-action"
@@ -497,6 +533,9 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
                       await onStartSrsReview(selectedProfile.id, dueIds);
                     }}
                     onExportBackup={() => void handleExportBackup(selectedProfile)}
+                    onSyncBackup={
+                      onMergeProfileBackup ? () => syncInputRef.current?.click() : undefined
+                    }
                     onResetProgress={async () => {
                       await onResetProgress(selectedProfile.id);
                       setConfirmReset(false);

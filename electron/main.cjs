@@ -95,7 +95,27 @@ app.whenReady().then(() => {
         permission === 'audioCapture' ||
         permission === 'videoCapture' ||
         permission === 'display-capture';
-      callback(isMedia && isTrustedLocalUrl(url));
+      const allowed = isMedia && isTrustedLocalUrl(url);
+      if (
+        allowed &&
+        process.platform === 'darwin' &&
+        (permission === 'media' || permission === 'videoCapture') &&
+        typeof systemPreferences?.getMediaAccessStatus === 'function' &&
+        typeof systemPreferences?.askForMediaAccess === 'function'
+      ) {
+        try {
+          if (systemPreferences.getMediaAccessStatus('camera') === 'not-determined') {
+            systemPreferences
+              .askForMediaAccess('camera')
+              .catch(() => false)
+              .finally(() => callback(true));
+            return;
+          }
+        } catch {
+          // Continuar con callback(true) si TCC no responde
+        }
+      }
+      callback(allowed);
     });
     ses.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
       const trusted =

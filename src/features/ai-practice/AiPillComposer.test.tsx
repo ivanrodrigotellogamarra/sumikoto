@@ -302,4 +302,76 @@ describe('AiPillComposer & AiModelSelector', () => {
     expect(manualPillBtn).not.toHaveTextContent('Auto ·');
     expect(manualPillBtn).toHaveAttribute('title', 'gemma-4-31b-it');
   });
+
+  it('flips upward and clamps maxHeight when space below is tight so Conectar IA y voz stays visible (R-10)', () => {
+    const wrapRef = createRef<HTMLDivElement>();
+    const stage = document.createElement('div');
+    stage.className = 'ai-main-stage';
+    vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      bottom: 700,
+      left: 0,
+      right: 1200,
+      width: 1200,
+      height: 700,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    document.body.appendChild(stage);
+
+    const origGetRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.classList.contains('ai-model-wrap')) {
+        return {
+          top: 460,
+          bottom: 496,
+          left: 700,
+          right: 880,
+          width: 180,
+          height: 36,
+          x: 700,
+          y: 460,
+          toJSON: () => ({}),
+        };
+      }
+      return origGetRect.call(this);
+    });
+
+    try {
+      const { container } = render(
+        <AiModelSelector
+          direction="down"
+          aiConfig={{ ...DEFAULT_AI_CONFIG, provider: 'gemini', model: 'gemini-2.5-flash' }}
+          aiReady
+          modelChoices={[{ id: 'gemini-2.5-flash', label: 'gemini-2.5-flash', desc: 'Capa gratis' }]}
+          modelMenuOpen
+          thinkingSubmenuOpen={false}
+          thinkingFlipLeft={false}
+          modelWrapRef={wrapRef}
+          thinkingAnchorRef={createRef<HTMLDivElement>()}
+          onToggleModelMenu={vi.fn()}
+          onSelectModel={vi.fn()}
+          onOpenThinkingSubmenu={vi.fn()}
+          onCloseThinkingSubmenu={vi.fn()}
+          onToggleThinkingSubmenu={vi.fn()}
+          onSelectThinkingLevel={vi.fn()}
+          onToggleAutoRoute={vi.fn()}
+          onOpenConnectModal={vi.fn()}
+        />,
+        { container: stage },
+      );
+
+      const popover = container.querySelector('.ai-model-popover') as HTMLElement | null;
+      expect(popover).not.toBeNull();
+      expect(popover?.classList.contains('is-up')).toBe(true);
+      expect(popover?.style.maxHeight).toBe('446px');
+      expect(screen.getByRole('button', { name: /Conectar IA y voz/ })).toBeInTheDocument();
+    } finally {
+      vi.restoreAllMocks();
+      stage.remove();
+    }
+  });
 });

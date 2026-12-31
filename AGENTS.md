@@ -7,7 +7,7 @@ Lee este archivo **antes** de tocar código.
 ## 1. Propósito y alcance
 - **SUMIKOTO** es una aplicación de escritorio multiplataforma (**macOS Apple Silicon** y **Windows**) para estudiar japonés con enfoque **español + japonés (ES + JP)**.
 - Stack: **Electron 35** + **React 19** + **TypeScript 5.7** + **Vite 6** + **Vitest** + **Storybook 8** + worker persistente local de voz en Python (**Silero VAD ONNX** + `mlx-audio` / `mlx-whisper` / `onnx-asr` / `faster-whisper`).
-- Licencia: propietaria (`LICENSE`, `"license": "UNLICENSED"` en `package.json`).
+- Licencia: GNU GPL v3.0 (`LICENSE`, `"license": "GPL-3.0-or-later"` en `package.json`).
 
 ## 2. Mapa rápido de arquitectura (SOLID)
 - `src/types/` — contratos de dominio (`ai.ts`, `deck.ts`, `options.ts`, `platform.ts`, `profile.ts`, `srs.ts`, etc.).

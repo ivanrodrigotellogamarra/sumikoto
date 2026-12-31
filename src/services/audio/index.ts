@@ -1,5 +1,6 @@
 export {
   detectTtsLang,
+  normalizeElapsedTimestampsForTts,
   splitBilingualSegments,
   splitLongChunk,
   type TtsLang,

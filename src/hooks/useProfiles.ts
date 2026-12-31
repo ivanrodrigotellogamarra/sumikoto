@@ -7,6 +7,7 @@ import {
   extractStudyPrefs,
   importProfileBackup,
   loadCustomDecks,
+  mergeProfileBackup,
   recordCardOutcome,
   resetProfileProgress,
   saveCustomDeck,
@@ -157,6 +158,19 @@ export function useProfiles() {
     return next.imported;
   }, []);
 
+  const mergeBackup = useCallback(
+    async (targetProfileId: string, rawText: string) => {
+      const next = await mergeProfileBackup(targetProfileId, rawText);
+      setProfiles(next.profiles);
+      if (targetProfileId === activeProfileId) {
+        const decks = await loadCustomDecks(targetProfileId);
+        setCustomDecks(decks);
+      }
+      return { merged: next.merged, summary: next.summary };
+    },
+    [activeProfileId],
+  );
+
   const discoverCards = useCallback(
     async (wordIds: string[]) => {
       if (!activeProfileId || wordIds.length === 0) return;
@@ -186,6 +200,7 @@ export function useProfiles() {
     saveDeck,
     deleteDeck,
     importBackup,
+    mergeBackup,
     discoverCards,
   };
 }

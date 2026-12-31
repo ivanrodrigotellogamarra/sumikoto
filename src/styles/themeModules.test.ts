@@ -111,4 +111,31 @@ describe('theme.css modular manifest', () => {
     expect(sumieFramed.ku).toBeLessThanOrEqual(39.5);
     expect(sumieFramed.cqh).toBeLessThanOrEqual(70.5);
   });
+
+  it('provides dark-theme overrides for summary views, button hovers, and secondary modals (R-09)', () => {
+    const css = fs.readFileSync(
+      path.join(MODULES_DIR, '11-visual-themes-and-controls.css'),
+      'utf8',
+    );
+    const requiredDarkSelectors = [
+      '.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-summary-head h3',
+      '.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .summary-stat-card',
+      '.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-perfect-msg',
+      '.viewport-shell.theme-dark .kana-screen .kotobako-ink-btn:hover:not(:disabled)',
+      '.viewport-shell.theme-dark .manual-grammar-intro',
+      '.viewport-shell.theme-dark .grammar-nav-empty',
+      '.viewport-shell.theme-dark .srs-empty-list',
+      '.viewport-shell.theme-dark .profiles-field',
+      '.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-danger-outline',
+    ];
+    for (const sel of requiredDarkSelectors) {
+      expect(css, `Missing dark-theme override: ${sel}`).toContain(sel);
+    }
+
+    const pixelCss = fs.readFileSync(
+      path.join(MODULES_DIR, '16-pixel-and-responsive-polish.css'),
+      'utf8',
+    );
+    expect(pixelCss).toContain('.viewport-shell.theme-pixel .srs-pie-card');
+  });
 });

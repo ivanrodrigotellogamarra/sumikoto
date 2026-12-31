@@ -7,7 +7,38 @@ import type {
   KanaSelectionState,
   KanaSessionRecord,
 } from '../types/kana';
-import type { KanjiPracticeSettings, KanjiProgressState } from '../types/kanji';
+import type {
+  KanjiModeStats,
+  KanjiPracticeMode,
+  KanjiPracticeSettings,
+  KanjiProgressState,
+} from '../types/kanji';
+
+function sanitizeKanjiModeStats(raw: unknown): KanjiModeStats | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const safeInt = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0;
+  return {
+    wordsCompleted: safeInt(r.wordsCompleted),
+    kanjisDrawn: safeInt(r.kanjisDrawn),
+    sessionsCompleted: safeInt(r.sessionsCompleted),
+    bestStreak: safeInt(r.bestStreak),
+  };
+}
+
+function sanitizeKanjiByMode(
+  raw: unknown,
+): Partial<Record<KanjiPracticeMode, KanjiModeStats>> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const out: Partial<Record<KanjiPracticeMode, KanjiModeStats>> = {};
+  for (const mode of ['single', 'word', 'sentence'] as KanjiPracticeMode[]) {
+    const clean = sanitizeKanjiModeStats(r[mode]);
+    if (clean) out[mode] = clean;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
 
 export const DEFAULT_KANA_SETTINGS: KanaPracticeSettings = {
   inputMode: 'keyboard',
@@ -52,8 +83,13 @@ export interface StudyModesRepository {
     wordId: string,
     kanjiChars: string[],
     profileId?: string | null,
+    mode?: KanjiPracticeMode,
   ): Promise<KanjiProgressState>;
-  recordKanjiSessionCompleted(profileId?: string | null): Promise<KanjiProgressState>;
+  recordKanjiSessionCompleted(
+    profileId?: string | null,
+    mode?: KanjiPracticeMode,
+    bestStreak?: number,
+  ): Promise<KanjiProgressState>;
 
   loadGrammarProgress(profileId?: string | null): Promise<GrammarProgressState>;
   toggleGrammarStudied(grammarId: string, profileId?: string | null): Promise<GrammarProgressState>;
@@ -78,6 +114,7 @@ export function createStudyModesRepository(getStorage: () => StoragePort): Study
     const saved = await getStorage().read<Partial<KanjiProgressState>>(
       scopedKey('kanji_progress', profileId),
     );
+    const byMode = sanitizeKanjiByMode(saved?.byMode);
     return {
       masteredWordIds: Array.isArray(saved?.masteredWordIds)
         ? saved.masteredWordIds.filter((id): id is string => typeof id === 'string')
@@ -90,6 +127,7 @@ export function createStudyModesRepository(getStorage: () => StoragePort): Study
         typeof saved?.sessionsCompleted === 'number' && Number.isFinite(saved.sessionsCompleted)
           ? Math.max(0, Math.round(saved.sessionsCompleted))
           : 0,
+      ...(byMode ? { byMode } : {}),
     };
   };
 
@@ -194,7 +232,7 @@ export function createStudyModesRepository(getStorage: () => StoragePort): Study
 
     loadKanjiProgress,
 
-    async recordKanjiWordSuccess(wordId, kanjiChars, profileId) {
+    async recordKanjiWordSuccess(wordId, kanjiChars, profileId, mode = 'single') {
       const current = await loadKanjiProgress(profileId);
       const nextWords = current.masteredWordIds.includes(wordId)
         ? current.masteredWordIds
@@ -203,20 +241,51 @@ export function createStudyModesRepository(getStorage: () => StoragePort): Study
       for (const ch of kanjiChars) {
         nextCounts[ch] = (nextCounts[ch] ?? 0) + 1;
       }
+      const prevMode: KanjiModeStats = current.byMode?.[mode] ?? {
+        wordsCompleted: 0,
+        kanjisDrawn: 0,
+        sessionsCompleted: 0,
+        bestStreak: 0,
+      };
+      const nextByMode: Partial<Record<KanjiPracticeMode, KanjiModeStats>> = {
+        ...(current.byMode ?? {}),
+        [mode]: {
+          ...prevMode,
+          wordsCompleted: prevMode.wordsCompleted + 1,
+          kanjisDrawn: prevMode.kanjisDrawn + kanjiChars.length,
+        },
+      };
       const next: KanjiProgressState = {
         ...current,
         masteredWordIds: nextWords,
         drawnKanjiCounts: nextCounts,
+        byMode: nextByMode,
       };
       await getStorage().write(scopedKey('kanji_progress', profileId), next);
       return next;
     },
 
-    async recordKanjiSessionCompleted(profileId) {
+    async recordKanjiSessionCompleted(profileId, mode = 'single', bestStreak = 0) {
       const current = await loadKanjiProgress(profileId);
+      const prevMode: KanjiModeStats = current.byMode?.[mode] ?? {
+        wordsCompleted: 0,
+        kanjisDrawn: 0,
+        sessionsCompleted: 0,
+        bestStreak: 0,
+      };
+      const safeBest = Number.isFinite(bestStreak) ? Math.max(0, Math.round(bestStreak)) : 0;
+      const nextByMode: Partial<Record<KanjiPracticeMode, KanjiModeStats>> = {
+        ...(current.byMode ?? {}),
+        [mode]: {
+          ...prevMode,
+          sessionsCompleted: prevMode.sessionsCompleted + 1,
+          bestStreak: Math.max(prevMode.bestStreak, safeBest),
+        },
+      };
       const next: KanjiProgressState = {
         ...current,
         sessionsCompleted: current.sessionsCompleted + 1,
+        byMode: nextByMode,
       };
       await getStorage().write(scopedKey('kanji_progress', profileId), next);
       return next;

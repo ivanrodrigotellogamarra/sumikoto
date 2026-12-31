@@ -17,6 +17,33 @@ export function formatElapsedClock(totalSec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+export function formatElapsedBadge(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  if (safe < 60) return `${safe}s`;
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return s === 0 ? `${m}m` : `${m}m ${String(s).padStart(2, '0')}s`;
+}
+
+export function formatElapsedMomentEs(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  if (safe < 60) return `segundo ${safe}`;
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  if (s === 0) return `minuto ${m}`;
+  return `minuto ${m} con ${s} ${s === 1 ? 'segundo' : 'segundos'}`;
+}
+
+export function formatElapsedDurationEs(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  if (safe < 60) return `${safe} ${safe === 1 ? 'segundo' : 'segundos'}`;
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  const minPart = `${m} ${m === 1 ? 'minuto' : 'minutos'}`;
+  if (s === 0) return minPart;
+  return `${minPart} y ${s} ${s === 1 ? 'segundo' : 'segundos'}`;
+}
+
 function normalizeForIntent(raw: string): string {
   return raw
     .toLowerCase()
@@ -283,7 +310,7 @@ export async function buildObservationStoryboards(
           : 10;
   const maxMoments = maxGrids * 4;
   const selected = selectKeyMoments(frames, maxMoments);
-  const selectedTimestamps = selected.map((m) => formatElapsedClock(m.elapsedSec));
+  const selectedTimestamps = selected.map((m) => formatElapsedMomentEs(m.elapsedSec));
 
   const images: { base64: string; mimeType: string }[] = [];
   const canvas = document.createElement('canvas');
@@ -301,7 +328,7 @@ export async function buildObservationStoryboards(
 
     const loaded = await Promise.all(group.map((m) => loadImageElement(m.dataUrl)));
     if (group.length === 1 && loaded[0]) {
-      drawCoverCell(ctx, loaded[0], 0, 0, 960, 540, formatElapsedClock(group[0].elapsedSec));
+      drawCoverCell(ctx, loaded[0], 0, 0, 960, 540, formatElapsedBadge(group[0].elapsedSec));
     } else {
       const cells: Array<[number, number]> = [
         [0, 0],
@@ -320,7 +347,7 @@ export async function buildObservationStoryboards(
           cy + 2,
           476,
           266,
-          formatElapsedClock(group[c].elapsedSec),
+          formatElapsedBadge(group[c].elapsedSec),
         );
       }
       ctx.strokeStyle = 'rgba(255,255,255,0.22)';

@@ -13,6 +13,7 @@ export interface ProfileSrsCardProps {
   onSetConfirmDelete: (val: boolean) => void;
   onStartSrsReview: (dueWordIds: string[]) => Promise<void>;
   onExportBackup: () => void;
+  onSyncBackup?: () => void;
   onResetProgress: () => Promise<void>;
   onDeleteProfile: () => Promise<void>;
 }
@@ -28,6 +29,7 @@ export const ProfileSrsCard: React.FC<ProfileSrsCardProps> = ({
   onSetConfirmDelete,
   onStartSrsReview,
   onExportBackup,
+  onSyncBackup,
   onResetProgress,
   onDeleteProfile,
 }) => (
@@ -100,6 +102,16 @@ export const ProfileSrsCard: React.FC<ProfileSrsCardProps> = ({
         <button type="button" className="kotobako-ink-btn is-mini" onClick={onExportBackup}>
           Exportar respaldo
         </button>
+        {onSyncBackup ? (
+          <button
+            type="button"
+            className="kotobako-ink-btn is-mini"
+            title="Fusionar respaldo JSON de otra PC (Windows/macOS) en este perfil sin duplicarlo"
+            onClick={onSyncBackup}
+          >
+            Sincronizar PC
+          </button>
+        ) : null}
         {confirmReset ? (
           <>
             <button

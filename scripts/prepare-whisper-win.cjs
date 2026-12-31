@@ -11,16 +11,30 @@ const outDir = path.join(cacheRoot, 'stt_runtime_win');
 const outPython = path.join(outDir, 'python');
 const outModels = path.join(outDir, 'models');
 
-const AURA_PY_BASE = path.join(
-  localAppData,
-  'Aura',
-  'runtime',
-  'python',
-  'cpython-3.11-windows-x86_64-none',
-);
 const SUMIKOTO_VENV_SITE_PKGS = path.join(appData, 'sumikoto', 'stt_venv', 'Lib', 'site-packages');
-const AURA_SITE_PKGS = path.join(localAppData, 'Aura', 'runtime', '.venv', 'Lib', 'site-packages');
 const HF_CACHE = path.join(home, '.cache', 'huggingface', 'hub');
+
+function resolvePythonBaseDir() {
+  if (process.env.SUMIKOTO_PY_BASE && fs.existsSync(process.env.SUMIKOTO_PY_BASE)) {
+    return process.env.SUMIKOTO_PY_BASE;
+  }
+  const venvPy = path.join(appData, 'sumikoto', 'stt_venv', 'Scripts', 'python.exe');
+  const candidates = [fs.existsSync(venvPy) ? venvPy : null, process.env.SUMIKOTO_BASE_PYTHON, 'python'].filter(
+    Boolean,
+  );
+  for (const cand of candidates) {
+    try {
+      const base = execFileSync(cand, ['-c', 'import sys; print(sys.base_prefix)'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+      if (base && fs.existsSync(base)) return base;
+    } catch {
+      // Probar siguiente candidato
+    }
+  }
+  return '';
+}
 
 const SKIP_DIRS = new Set(['__pycache__', 'tests', 'test', 'pip', 'setuptools', 'wheel']);
 const SKIP_EXTS = new Set(['.pyc', '.pyo']);
@@ -124,11 +138,11 @@ function dirSizeMb(target) {
 }
 
 function main() {
-  const useSumikotoVenv = fs.existsSync(path.join(SUMIKOTO_VENV_SITE_PKGS, 'faster_whisper'));
-  const sitePkgsSrc = useSumikotoVenv ? SUMIKOTO_VENV_SITE_PKGS : AURA_SITE_PKGS;
-  if (!fs.existsSync(AURA_PY_BASE) || !fs.existsSync(sitePkgsSrc)) {
+  const pyBaseDir = resolvePythonBaseDir();
+  const sitePkgsSrc = process.env.SUMIKOTO_STT_SITE_PACKAGES || SUMIKOTO_VENV_SITE_PKGS;
+  if (!pyBaseDir || !fs.existsSync(pyBaseDir) || !fs.existsSync(sitePkgsSrc)) {
     throw new Error(
-      `No se encontró el runtime local de Python/faster-whisper en ${sitePkgsSrc} ni ${AURA_PY_BASE}`,
+      `No se encontró el runtime local de Python/faster-whisper. Ejecuta primero "npm run setup:stt:win" o define SUMIKOTO_PY_BASE y SUMIKOTO_STT_SITE_PACKAGES (revisado: ${sitePkgsSrc}).`,
     );
   }
 
@@ -142,7 +156,7 @@ function main() {
   fs.mkdirSync(outModels, { recursive: true });
 
   console.log('1/3 Copiando Python portable...');
-  copyFilteredDir(AURA_PY_BASE, outPython);
+  copyFilteredDir(pyBaseDir, outPython);
 
   console.log('2/3 Copiando paquetes STT en Lib/site-packages...');
   const dstSite = path.join(outPython, 'Lib', 'site-packages');

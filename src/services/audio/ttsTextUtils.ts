@@ -3,6 +3,66 @@ export type TtsLang = 'ja' | 'es';
 const JA_CHAR_RE = /[\u3040-\u30ff\u4e00-\u9faf]/g;
 const LATIN_CHAR_RE = /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/g;
 
+function formatSecondOrStart(secNum: number, withAl = false): string {
+  if (secNum === 0) return withAl ? 'al inicio' : 'segundo 0';
+  return withAl ? `al segundo ${secNum}` : `segundo ${secNum}`;
+}
+
+function formatMinSecEs(minNum: number, secNum: number): string {
+  if (minNum === 0) return formatSecondOrStart(secNum, false);
+  if (secNum === 0) return `minuto ${minNum}`;
+  return `minuto ${minNum} con ${secNum} ${secNum === 1 ? 'segundo' : 'segundos'}`;
+}
+
+export function normalizeElapsedTimestampsForTts(text: string): string {
+  let out = String(text || '');
+  if (!out || !out.includes(':')) return out;
+
+  // Rangos "00:05-00:12" o "0:05–0:12" o "[1:05–1:20]"
+  out = out.replace(
+    /\[\s*0?(\d{1,2}):([0-5]\d)\s*[-–—]\s*0?(\d{1,2}):([0-5]\d)\s*\]/g,
+    (_m, m1: string, s1: string, m2: string, s2: string) => {
+      const a = formatMinSecEs(Number(m1), Number(s1));
+      const b = formatMinSecEs(Number(m2), Number(s2));
+      return `del ${a} al ${b}`;
+    },
+  );
+  out = out.replace(
+    /(?<!\d)0?0:([0-5]\d)\s*[-–—]\s*0?0:([0-5]\d)(?!\d)/g,
+    (_m, s1: string, s2: string) =>
+      `del ${formatSecondOrStart(Number(s1), false)} al ${formatSecondOrStart(Number(s2), false)}`,
+  );
+
+  // "[1:05]" o "[0:12]"
+  out = out.replace(
+    /\[\s*0?(\d{1,2}):([0-5]\d)\s*\]/g,
+    (_m, minStr: string, secStr: string) => formatMinSecEs(Number(minStr), Number(secStr)),
+  );
+
+  // "a las 00:12 de la noche" / "a las 0:12" / "a los 00:12"
+  out = out.replace(
+    /\ba\s+(?:las|los)\s+0?0:([0-5]\d)(?!\d)(?:\s+de\s+la\s+(?:noche|madrugada))?/gi,
+    (_m, secStr: string) => formatSecondOrStart(Number(secStr), true),
+  );
+
+  // "en el 00:12" / "en 0:12" / "en 00:12 de la madrugada"
+  out = out.replace(
+    /\ben\s+(?:el\s+)?0?0:([0-5]\d)(?!\d)(?:\s+de\s+la\s+(?:noche|madrugada))?/gi,
+    (_m, secStr: string) => {
+      const n = Number(secStr);
+      return n === 0 ? 'al inicio' : `en el segundo ${n}`;
+    },
+  );
+
+  // Cualquier "00:12" o "0:12" suelto (sin tocar horas reales como "8:30" o "14:30")
+  out = out.replace(
+    /(?<!\d)0?0:([0-5]\d)(?!\d)(?:\s+de\s+la\s+(?:noche|madrugada))?/gi,
+    (_m, secStr: string) => formatSecondOrStart(Number(secStr), false),
+  );
+
+  return out;
+}
+
 export function detectTtsLang(text: string, fallback: TtsLang = 'ja'): TtsLang {
   const jaCount = (text.match(JA_CHAR_RE) || []).length;
   const latCount = (text.match(LATIN_CHAR_RE) || []).length;
@@ -13,7 +73,7 @@ export function detectTtsLang(text: string, fallback: TtsLang = 'ja'): TtsLang {
 }
 
 export function splitLongChunk(text: string, maxLen = 160): string[] {
-  const clean = text.replace(/\s+/g, ' ').trim();
+  const clean = normalizeElapsedTimestampsForTts(text).replace(/\s+/g, ' ').trim();
   if (!clean) return [];
   if (clean.length <= maxLen) return [clean];
   const parts: string[] = [];
@@ -45,7 +105,7 @@ export function splitBilingualSegments(
   text: string,
   defaultLang: TtsLang = 'ja',
 ): { text: string; lang: TtsLang }[] {
-  const clean = text.replace(/\s+/g, ' ').trim();
+  const clean = normalizeElapsedTimestampsForTts(text).replace(/\s+/g, ' ').trim();
   if (!clean) return [];
   const jaMatches = (clean.match(JA_CHAR_RE) || []).length;
   const latMatches = (clean.match(LATIN_CHAR_RE) || []).length;

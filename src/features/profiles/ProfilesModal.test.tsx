@@ -134,4 +134,50 @@ describe('ProfilesModal', () => {
       expect(onDeleteProfile).toHaveBeenCalledWith('p1');
     });
   });
+
+  it('merges a backup JSON file into the selected profile via Sincronizar PC', async () => {
+    const onMergeProfileBackup = vi.fn(async () => ({
+      merged: PROFILES[0],
+      summary: { srsMerged: 4, decksAdded: 1, decksUpdated: 2, kanjiMasteredAdded: 3 },
+    }));
+    render(
+      <ProfilesModal
+        profiles={PROFILES}
+        activeProfileId="p1"
+        totalBuiltinCount={100}
+        options={DEFAULT_OPTIONS}
+        onClose={vi.fn()}
+        onCreateProfile={vi.fn(async () => PROFILES[0])}
+        onSelectProfile={vi.fn(async () => {})}
+        onUpdateProfile={vi.fn(async () => {})}
+        onResetProgress={vi.fn(async () => {})}
+        onDeleteProfile={vi.fn(async () => {})}
+        onImportProfileBackup={vi.fn(async () => PROFILES[0])}
+        onMergeProfileBackup={onMergeProfileBackup}
+        onStartSrsReview={vi.fn(async () => {})}
+      />,
+    );
+
+    const syncBtn = await screen.findByRole('button', { name: 'Sincronizar PC' });
+    expect(syncBtn).toBeInTheDocument();
+
+    const fileInput = screen.getByLabelText('Seleccionar respaldo para sincronizar');
+    const file = new File(['{"format":"sumikoto-profile-backup"}'], 'sync.json', {
+      type: 'application/json',
+    });
+    Object.defineProperty(file, 'text', {
+      value: async () => '{"format":"sumikoto-profile-backup"}',
+    });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(onMergeProfileBackup).toHaveBeenCalledWith(
+        'p1',
+        '{"format":"sumikoto-profile-backup"}',
+      );
+      expect(
+        screen.getByText(/Sincronizado en «Aoi»: \+4 palabras SRS, \+1 mazos nuevos, 2 mazos actualizados\./),
+      ).toBeInTheDocument();
+    });
+  });
 });

@@ -43,7 +43,7 @@ import {
 import {
   detectObservationStartIntent,
   detectObservationStopIntent,
-  formatElapsedClock,
+  formatElapsedDurationEs,
 } from '../../core/screenObserver';
 import {
   buildSubtitleDeckPrompt,
@@ -697,7 +697,7 @@ export function useAiChatStream({
               };
               const ackText =
                 startIntent.mode === 'timed' && startIntent.durationSec
-                  ? `Entendido, observo tu pantalla durante ${formatElapsedClock(startIntent.durationSec)}. Cuando termine analizo todo paso a paso.`
+                  ? `Entendido, observo tu pantalla durante ${formatElapsedDurationEs(startIntent.durationSec)}. Cuando termine analizo todo paso a paso.`
                   : 'Perfecto, ya estoy observando tu pantalla. Haz lo que quieras y dime «para» o «¿cómo me salió?» cuando termines.';
               const aMsg: AiChatMessageRecord = {
                 id: `ai_${Date.now()}_obs_start`,
@@ -971,7 +971,7 @@ export function useAiChatStream({
         }
 
         if (isWatchTogetherSideComment) {
-          turnTextForModel += `\n\n[MODO VER JUNTOS ACTIVO: Estás acompañando al usuario viendo su pantalla/video (${formatElapsedClock(screenObsElapsedSecRef.current)} grabados hasta ahora). Responde brevemente a su comentario o pregunta actual sobre lo que está viendo. NO cierres ni analices todavía toda la grabación completa.]`;
+          turnTextForModel += `\n\n[MODO VER JUNTOS ACTIVO: Estás acompañando al usuario viendo su pantalla/video (${formatElapsedDurationEs(screenObsElapsedSecRef.current)} grabados hasta ahora). Responde brevemente a su comentario o pregunta actual sobre lo que está viendo. NO cierres ni analices todavía toda la grabación completa.]`;
         }
 
         if (params.kind === 'call' && callScreenOnRef.current && callScreenSubsOnRef.current) {
@@ -988,7 +988,7 @@ export function useAiChatStream({
 
         if (params.observationMeta) {
           const obsDur = params.observationMeta.durationSec;
-          turnTextForModel += `\n\n[SECUENCIA VISUAL DE PANTALLA COMPLETA: Te adjunto ${params.observationMeta.gridCount} cuadrícula(s) 2×2 en orden cronológico (izquierda→derecha, arriba→abajo) grabadas durante ${formatElapsedClock(obsDur)}. Marcas de tiempo exactas: ${params.observationMeta.timestamps.join(', ')}. Objetivo del usuario: «${params.observationMeta.goal}». Elabora un análisis PROFUNDO y estructurado por tramos de tiempo (citando los momentos exactos mm:ss), qué salió bien, errores o oportunidades perdidas y recomendaciones concretas para mejorar. NO resumas en 1–2 frases: desarrolla cada segmento observado con detalle.]`;
+          turnTextForModel += `\n\n[SECUENCIA VISUAL DE PANTALLA COMPLETA: Te adjunto ${params.observationMeta.gridCount} cuadrícula(s) 2×2 en orden cronológico (izquierda→derecha, arriba→abajo) grabadas durante ${formatElapsedDurationEs(obsDur)}. Marcas de tiempo exactas: ${params.observationMeta.timestamps.join(', ')}. Objetivo del usuario: «${params.observationMeta.goal}». Elabora un análisis PROFUNDO y estructurado por tramos de tiempo. Cita cada momento de forma natural en español, por ejemplo «al segundo 12», «en el segundo 18» o «en el minuto 1 con 5 segundos»; PROHIBIDO escribir horas de reloj como «00:12» o frases como «de la noche» / «de la madrugada». Indica qué salió bien, errores o oportunidades perdidas y recomendaciones concretas para mejorar. NO resumas en 1–2 frases: desarrolla cada segmento observado con detalle.]`;
         }
 
         if (cfg.languageMode === 'es_only' && !params.observationMeta) {
@@ -1016,7 +1016,7 @@ export function useAiChatStream({
         const systemPrompt = useSubtitleDeckMode
           ? 'Eres un generador preciso de mazos de japonés para SUMIKOTO. Devuelve únicamente el bloque JSON solicitado sin texto extra.'
           : params.observationMeta
-            ? `${baseSystemPrompt}\n\n[MODO ANÁLISIS EXTENSO DE PANTALLA]: El usuario grabó ${formatElapsedClock(params.observationMeta.durationSec)}. Ignora la regla de 1–2 frases cortas y entrega un análisis completo, profundo y estructurado cronológicamente (mm:ss).`
+            ? `${baseSystemPrompt}\n\n[MODO ANÁLISIS EXTENSO DE PANTALLA]: El usuario grabó ${formatElapsedDurationEs(params.observationMeta.durationSec)}. Ignora la regla de 1–2 frases cortas y entrega un análisis completo, profundo y estructurado cronológicamente diciendo «al segundo 12» o «en el minuto 1 con 5 segundos» (nunca «00:12» ni «de la noche»).`
             : researchContextBlock
               ? `${baseSystemPrompt}\n\n[MODO CON INFORMACIÓN WEB]: Ignora el límite de 1–2 frases cortas cuando sea necesario explicar bien los datos reales de internet aportados en el mensaje del usuario.`
               : lengthPlan.reason === 'implicit_medium'

@@ -193,12 +193,24 @@ describe('StudyModesRepository', () => {
     expect(kh.errorCounts['い']).toBe(1);
     expect((await repo.clearKanaHistory('p1')).sessions).toEqual([]);
 
-    await repo.recordKanjiWordSuccess('w1', ['水', '川'], 'p1');
-    await repo.recordKanjiWordSuccess('w1', ['水'], 'p1');
-    const kp = await repo.recordKanjiSessionCompleted('p1');
+    await repo.recordKanjiWordSuccess('w1', ['水', '川'], 'p1', 'single');
+    await repo.recordKanjiWordSuccess('w1', ['水'], 'p1', 'word');
+    const kp = await repo.recordKanjiSessionCompleted('p1', 'word', 4);
     expect(kp.masteredWordIds).toEqual(['w1']);
     expect(kp.drawnKanjiCounts).toEqual({ 水: 2, 川: 1 });
     expect(kp.sessionsCompleted).toBe(1);
+    expect(kp.byMode?.single).toEqual({
+      wordsCompleted: 1,
+      kanjisDrawn: 2,
+      sessionsCompleted: 0,
+      bestStreak: 0,
+    });
+    expect(kp.byMode?.word).toEqual({
+      wordsCompleted: 1,
+      kanjisDrawn: 1,
+      sessionsCompleted: 1,
+      bestStreak: 4,
+    });
 
     expect((await repo.toggleGrammarStudied('g1', 'p1')).studiedIds).toEqual(['g1']);
     expect((await repo.toggleGrammarStudied('g1', 'p1')).studiedIds).toEqual([]);
@@ -307,6 +319,143 @@ describe('BackupService and core/storage facade', () => {
     expect(await decks.loadSelection(imported.imported.id, 'builtin')).toEqual(['w1']);
 
     await expect(backup.importProfileBackup('{"format":"wrong"}')).rejects.toThrow(
+      'respaldo válido',
+    );
+  });
+
+  it('merges cross-PC backups into an existing profile without duplicating it', async () => {
+    const { port } = makeInMemoryStoragePort();
+    const profiles = createProfileRepository(() => port);
+    const decks = createDeckRepository(() => port);
+    const studyModes = createStudyModesRepository(() => port);
+    const backup = createBackupService({ getStorage: () => port, profiles, decks, studyModes });
+
+    const { created } = await profiles.create({ name: 'Kai' });
+    await profiles.recordCardOutcome(created.id, 'w1', true);
+    await decks.saveCustomDeck(created.id, {
+      id: 'd_shared',
+      name: 'Compartido',
+      sourceFormat: 'manual',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      cards: [
+        {
+          id: 'c1',
+          rank: 1,
+          sourceGroup: 'custom',
+          kanji: '水',
+          kana: 'みず',
+          commonKanji: true,
+          romajiHints: ['mizu'],
+          meaningEs: 'agua',
+          category: 'sustantivo',
+          script: 'hiragana',
+          wordKind: 'concrete',
+          usualKana: false,
+          contextBeforeJa: '',
+          contextAfterJa: '',
+          contextEs: '',
+        },
+      ],
+    });
+    await studyModes.recordKanjiWordSuccess('w1', ['水'], created.id, 'single');
+
+    const incomingRaw = JSON.stringify({
+      format: 'sumikoto-profile-backup',
+      version: 1,
+      exportedAt: '2026-12-31T00:00:00.000Z',
+      profile: {
+        ...created,
+        learnedWords: ['w1', 'w2'],
+        studyStep: 8,
+        srsMap: {
+          w2: {
+            wordId: 'w2',
+            status: 'learning',
+            box: 3,
+            correctCount: 5,
+            wrongCount: 0,
+            streak: 5,
+            discoveredInGame: true,
+            lastReviewedAt: '2026-12-31T00:00:00.000Z',
+            nextReviewAt: '2026-12-31T01:00:00.000Z',
+            dueAtStep: 12,
+          },
+        },
+      },
+      customDecks: [
+        {
+          id: 'd_shared',
+          name: 'Compartido',
+          sourceFormat: 'manual',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          cards: [
+            {
+              id: 'c2',
+              rank: 2,
+              sourceGroup: 'custom',
+              kanji: '火',
+              kana: 'ひ',
+              commonKanji: true,
+              romajiHints: ['hi'],
+              meaningEs: 'fuego',
+              category: 'sustantivo',
+              script: 'hiragana',
+              wordKind: 'concrete',
+              usualKana: false,
+              contextBeforeJa: '',
+              contextAfterJa: '',
+              contextEs: '',
+            },
+          ],
+        },
+        {
+          id: 'd_mac',
+          name: 'Desde Mac',
+          sourceFormat: 'manual',
+          createdAt: '2026-12-31T00:00:00.000Z',
+          cards: [],
+        },
+      ],
+      kanjiProgress: {
+        masteredWordIds: ['w1', 'w9'],
+        drawnKanjiCounts: { 水: 3, 火: 1 },
+        sessionsCompleted: 2,
+        byMode: {
+          sentence: {
+            wordsCompleted: 3,
+            kanjisDrawn: 7,
+            sessionsCompleted: 2,
+            bestStreak: 3,
+          },
+        },
+      },
+      grammarProgress: { studiedIds: ['g2'] },
+      builtinSelection: ['w1', 'w5'],
+    });
+
+    const result = await backup.mergeProfileBackup(created.id, incomingRaw);
+    expect(result.profiles).toHaveLength(1);
+    expect(result.summary).toEqual({
+      srsMerged: 1,
+      decksAdded: 1,
+      decksUpdated: 1,
+      kanjiMasteredAdded: 1,
+    });
+    expect(result.merged.studyStep).toBe(8);
+    expect(result.merged.learnedWords).toEqual(expect.arrayContaining(['w1', 'w2']));
+    const mergedDecks = await decks.loadCustomDecks(created.id);
+    expect(mergedDecks).toHaveLength(2);
+    expect(mergedDecks.find((d) => d.id === 'd_shared')?.cards).toHaveLength(2);
+    const mergedKanji = await studyModes.loadKanjiProgress(created.id);
+    expect(mergedKanji.masteredWordIds).toEqual(expect.arrayContaining(['w1', 'w9']));
+    expect(mergedKanji.drawnKanjiCounts).toEqual({ 水: 3, 火: 1 });
+    expect(mergedKanji.byMode?.sentence?.wordsCompleted).toBe(3);
+    expect((await studyModes.loadGrammarProgress(created.id)).studiedIds).toEqual(['g2']);
+    expect(await decks.loadSelection(created.id, 'builtin')).toEqual(
+      expect.arrayContaining(['w1', 'w5']),
+    );
+
+    await expect(backup.mergeProfileBackup(created.id, '{"format":"bad"}')).rejects.toThrow(
       'respaldo válido',
     );
   });

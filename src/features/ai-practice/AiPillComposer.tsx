@@ -66,13 +66,56 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
   displayModelId,
 }) => {
   const [modelQuery, setModelQuery] = React.useState('');
+  const [popoverLayout, setPopoverLayout] = React.useState<{
+    direction: 'up' | 'down';
+    maxHeight: number | null;
+  }>({ direction, maxHeight: null });
   const hoverOpenedAtRef = React.useRef(0);
 
   React.useEffect(() => {
     if (!modelMenuOpen) {
       setModelQuery('');
+      setPopoverLayout({ direction, maxHeight: null });
     }
-  }, [modelMenuOpen]);
+  }, [modelMenuOpen, direction]);
+
+  React.useLayoutEffect(() => {
+    if (!modelMenuOpen) return;
+    const measure = () => {
+      const wrapEl = modelWrapRef.current;
+      if (!wrapEl) {
+        setPopoverLayout({ direction, maxHeight: null });
+        return;
+      }
+      const wrapRect = wrapEl.getBoundingClientRect();
+      const containerEl = wrapEl.closest('.ai-main-stage, .viewport-shell');
+      const boundsRect = containerEl ? containerEl.getBoundingClientRect() : null;
+      const boundsTop = boundsRect && boundsRect.height > 0 ? boundsRect.top : 0;
+      const boundsBottom =
+        boundsRect && boundsRect.height > 0 ? boundsRect.bottom : window.innerHeight;
+      const boundsHeight = boundsBottom - boundsTop;
+
+      if (boundsHeight <= 0 || wrapRect.height <= 0) {
+        setPopoverLayout({ direction, maxHeight: null });
+        return;
+      }
+
+      const spaceBelow = Math.max(0, boundsBottom - wrapRect.bottom - 14);
+      const spaceAbove = Math.max(0, wrapRect.top - boundsTop - 14);
+      let effectiveDirection: 'up' | 'down' = direction;
+      if (direction === 'down' && spaceBelow < 320 && spaceAbove > spaceBelow) {
+        effectiveDirection = 'up';
+      } else if (direction === 'up' && spaceAbove < 320 && spaceBelow > spaceAbove) {
+        effectiveDirection = 'down';
+      }
+      const avail = effectiveDirection === 'down' ? spaceBelow : spaceAbove;
+      const maxHeight = avail > 0 ? Math.max(200, Math.floor(avail)) : null;
+      setPopoverLayout({ direction: effectiveDirection, maxHeight });
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [modelMenuOpen, direction, modelWrapRef]);
 
   const filteredChoices = React.useMemo(() => {
     const q = modelQuery.trim().toLowerCase();
@@ -114,7 +157,14 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
       </button>
 
       {modelMenuOpen ? (
-        <div className={`ai-model-popover ${direction === 'up' ? 'is-up' : 'is-down'}`}>
+        <div
+          className={`ai-model-popover ${popoverLayout.direction === 'up' ? 'is-up' : 'is-down'}`}
+          style={
+            popoverLayout.maxHeight !== null
+              ? { maxHeight: `${popoverLayout.maxHeight}px` }
+              : undefined
+          }
+        >
           <div className="ai-model-pop-head">
             <span>
               {AI_PROVIDER_PRESETS[aiConfig.provider].name}

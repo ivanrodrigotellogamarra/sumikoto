@@ -3,12 +3,32 @@ import { isAiConfigReady } from '../../core/aiProviders';
 import { soundEngine } from '../../core/audio';
 import {
   buildObservationStoryboards,
-  formatElapsedClock,
+  formatElapsedDurationEs,
   thinCapturedMoments,
   type CapturedScreenMoment,
 } from '../../core/screenObserver';
 import type { AiConfig, AiModelQuotaInfo } from '../../types/app';
 import { captureLiveTrackFrame, hasLumaChanged, type AiSubTab } from './aiPracticeUtils';
+
+const VIRTUAL_CAMERA_LABEL_RE =
+  /(obs\s*virtual|virtual\s*cam|iriun|snap\s*cam|manycam|camo\b|epoccam|droidcam|splitcam|\bndi\b|mmhmm|loom\b|xsplit|vcam|ecamm|dummy)/i;
+
+export function isVirtualCameraLabel(label: string): boolean {
+  return VIRTUAL_CAMERA_LABEL_RE.test(String(label || '').trim());
+}
+
+export function sortCameraDevicesRealFirst(devices: MediaDeviceInfo[]): MediaDeviceInfo[] {
+  const real: MediaDeviceInfo[] = [];
+  const virtual: MediaDeviceInfo[] = [];
+  for (const d of devices) {
+    if (d.label && isVirtualCameraLabel(d.label)) {
+      virtual.push(d);
+    } else {
+      real.push(d);
+    }
+  }
+  return [...real, ...virtual];
+}
 
 export interface ObservationAnalysisRequest {
   kind: 'call';
@@ -70,7 +90,9 @@ export function useScreenCameraCapture({
   const [callCameraExpanded, setCallCameraExpanded] = useState(false);
   const [callCameraDevices, setCallCameraDevices] = useState<MediaDeviceInfo[]>([]);
   const [callCameraDeviceId, setCallCameraDeviceId] = useState('');
+  const [callCameraLabel, setCallCameraLabel] = useState('');
   const [callCameraNotice, setCallCameraNotice] = useState('');
+  const [cameraStreamSeq, setCameraStreamSeq] = useState(0);
 
   const [callScreenOn, setCallScreenOn] = useState(false);
   const [callScreenExpanded, setCallScreenExpanded] = useState(false);
@@ -78,6 +100,7 @@ export function useScreenCameraCapture({
   const [callScreenSources, setCallScreenSources] = useState<{ id: string; name: string }[]>([]);
   const [callScreenSourceId, setCallScreenSourceId] = useState('');
   const [callScreenNotice, setCallScreenNotice] = useState('');
+  const [screenStreamSeq, setScreenStreamSeq] = useState(0);
 
   const [screenObsActive, setScreenObsActive] = useState(false);
   const [screenObsElapsedSec, setScreenObsElapsedSec] = useState(0);
@@ -152,65 +175,154 @@ export function useScreenCameraCapture({
     }
     callCameraOnRef.current = false;
     setCallCameraOn(false);
+    setCallCameraLabel('');
     setCallCameraExpanded(false);
     setCallCameraNotice('');
   }, []);
 
+  const openCameraStreamWithConstraints = useCallback(
+    async (targetDeviceId?: string): Promise<MediaStream> => {
+      const videoConstraints: MediaTrackConstraints = targetDeviceId
+        ? {
+            deviceId: { exact: targetDeviceId },
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+          }
+        : {
+            facingMode: 'user',
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+          };
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          video: videoConstraints,
+          audio: false,
+        });
+      } catch (err) {
+        const name = err instanceof Error ? err.name : '';
+        if (
+          targetDeviceId &&
+          (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError')
+        ) {
+          return navigator.mediaDevices.getUserMedia({
+            video: { deviceId: { exact: targetDeviceId } },
+            audio: false,
+          });
+        }
+        throw err;
+      }
+    },
+    [],
+  );
+
   const startCallCamera = useCallback(
-    async (preferredDeviceId?: string) => {
+    async (
+      preferredDeviceId?: string,
+      opts?: { allowAutoPhysicalFallback?: boolean; announceSwitch?: boolean },
+    ): Promise<boolean> => {
       if (!navigator.mediaDevices?.getUserMedia) {
         showCameraNotice('Tu dispositivo no permite acceso a la cámara.');
-        return;
+        return false;
       }
+      const allowAutoPhysicalFallback = opts?.allowAutoPhysicalFallback !== false;
       const seq = ++cameraAttemptSeqRef.current;
       if (cameraStreamRef.current) {
         cameraStreamRef.current.getTracks().forEach((t) => t.stop());
         cameraStreamRef.current = null;
       }
       try {
-        const videoConstraints: MediaTrackConstraints = preferredDeviceId
-          ? {
-              deviceId: { exact: preferredDeviceId },
-              width: { ideal: 640 },
-              height: { ideal: 480 },
+        let initialDeviceId = preferredDeviceId;
+        if (!initialDeviceId && navigator.mediaDevices.enumerateDevices) {
+          try {
+            const existing = await navigator.mediaDevices.enumerateDevices();
+            if (seq !== cameraAttemptSeqRef.current) return false;
+            const videoInputs = existing.filter((d) => d.kind === 'videoinput' && d.deviceId);
+            const hasLabels = videoInputs.some((d) => Boolean(d.label));
+            if (hasLabels) {
+              const sorted = sortCameraDevicesRealFirst(videoInputs);
+              setCallCameraDevices(sorted);
+              const firstPhysical = sorted.find((d) => d.label && !isVirtualCameraLabel(d.label));
+              if (firstPhysical?.deviceId) {
+                initialDeviceId = firstPhysical.deviceId;
+              }
             }
-          : {
-              facingMode: 'user',
-              width: { ideal: 640 },
-              height: { ideal: 480 },
-            };
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: videoConstraints,
-          audio: false,
-        });
+          } catch {
+            // Continuar con getUserMedia por defecto
+          }
+        }
+
+        const stream = await openCameraStreamWithConstraints(initialDeviceId);
         if (seq !== cameraAttemptSeqRef.current || !callActiveRef.current) {
           stream.getTracks().forEach((t) => t.stop());
-          return;
+          return false;
         }
-        cameraStreamRef.current = stream;
-        callCameraOnRef.current = true;
-        sessionPromptRef.current = null;
-        setCallCameraNotice('');
-        setCallCameraOn(true);
 
         const activeTrack = stream.getVideoTracks()[0];
-        const activeId = activeTrack?.getSettings?.().deviceId || preferredDeviceId || '';
-        if (activeId) setCallCameraDeviceId(activeId);
+        const activeId = activeTrack?.getSettings?.().deviceId || initialDeviceId || '';
+        let sortedDevices: MediaDeviceInfo[] = [];
 
         if (navigator.mediaDevices.enumerateDevices) {
           try {
             const list = await navigator.mediaDevices.enumerateDevices();
-            if (seq === cameraAttemptSeqRef.current) {
-              setCallCameraDevices(list.filter((d) => d.kind === 'videoinput'));
+            if (seq !== cameraAttemptSeqRef.current) {
+              stream.getTracks().forEach((t) => t.stop());
+              return false;
             }
+            sortedDevices = sortCameraDevicesRealFirst(
+              list.filter((d) => d.kind === 'videoinput'),
+            );
+            setCallCameraDevices(sortedDevices);
           } catch {
             // Ignorar si no se pueden listar cámaras
           }
         }
+
+        const matchedInfo = sortedDevices.find((d) => d.deviceId && d.deviceId === activeId);
+        const resolvedLabel = (activeTrack?.label || matchedInfo?.label || '').trim();
+
+        // Si el SO eligió una cámara virtual (OBS/Iriun) al abrir por defecto, cambiar a la cámara física real
+        if (
+          !preferredDeviceId &&
+          allowAutoPhysicalFallback &&
+          isVirtualCameraLabel(resolvedLabel)
+        ) {
+          const physical = sortedDevices.find(
+            (d) =>
+              d.deviceId &&
+              d.deviceId !== activeId &&
+              d.label &&
+              !isVirtualCameraLabel(d.label),
+          );
+          if (physical) {
+            stream.getTracks().forEach((t) => t.stop());
+            return startCallCamera(physical.deviceId, {
+              allowAutoPhysicalFallback: false,
+              announceSwitch: false,
+            });
+          }
+        }
+
+        cameraStreamRef.current = stream;
+        callCameraOnRef.current = true;
+        sessionPromptRef.current = null;
+        if (cameraVideoRef.current) {
+          cameraVideoRef.current.srcObject = stream;
+          void cameraVideoRef.current.play().catch(() => {});
+        }
+        setCallCameraNotice('');
+        setCallCameraOn(true);
+        setCallCameraLabel(resolvedLabel);
+        if (activeId) setCallCameraDeviceId(activeId);
+        setCameraStreamSeq((v) => v + 1);
+        if (opts?.announceSwitch && resolvedLabel) {
+          showCameraNotice(`Cámara: ${resolvedLabel}`);
+        }
+        return true;
       } catch (err) {
-        if (seq !== cameraAttemptSeqRef.current) return;
+        if (seq !== cameraAttemptSeqRef.current) return false;
         callCameraOnRef.current = false;
         setCallCameraOn(false);
+        setCallCameraLabel('');
         const name = err instanceof Error ? err.name : '';
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
           showCameraNotice('Permiso de cámara denegado · la llamada de voz sigue activa.');
@@ -221,9 +333,10 @@ export function useScreenCameraCapture({
         } else {
           showCameraNotice('No se pudo abrir la cámara · la llamada de voz sigue activa.');
         }
+        return false;
       }
     },
-    [callActiveRef, sessionPromptRef, showCameraNotice],
+    [callActiveRef, openCameraStreamWithConstraints, sessionPromptRef, showCameraNotice],
   );
 
   const toggleCallCamera = useCallback(() => {
@@ -236,14 +349,21 @@ export function useScreenCameraCapture({
     }
   }, [callCameraDeviceId, sessionPromptRef, startCallCamera, stopCameraResources]);
 
-  const cycleCallCamera = useCallback(() => {
+  const cycleCallCamera = useCallback(async () => {
     if (callCameraDevices.length < 2) return;
     soundEngine.playHover();
     const curIdx = callCameraDevices.findIndex((d) => d.deviceId === callCameraDeviceId);
-    const nextIdx = (curIdx + 1) % callCameraDevices.length;
-    const nextId = callCameraDevices[nextIdx]?.deviceId;
-    if (nextId) {
-      void startCallCamera(nextId);
+    const startIdx = curIdx >= 0 ? curIdx : 0;
+    for (let offset = 1; offset <= callCameraDevices.length; offset += 1) {
+      const nextIdx = (startIdx + offset) % callCameraDevices.length;
+      const nextId = callCameraDevices[nextIdx]?.deviceId;
+      if (!nextId) continue;
+      if (offset < callCameraDevices.length && nextId === callCameraDeviceId) continue;
+      const ok = await startCallCamera(nextId, {
+        allowAutoPhysicalFallback: false,
+        announceSwitch: true,
+      });
+      if (ok) return;
     }
   }, [callCameraDeviceId, callCameraDevices, startCallCamera]);
 
@@ -359,7 +479,7 @@ export function useScreenCameraCapture({
       }
       const promptText =
         stopUserText?.trim() ||
-        `Terminé la observación de ${formatElapsedClock(totalDurationSec)}. Analiza todo lo que hice paso a paso.`;
+        `Terminé la observación de ${formatElapsedDurationEs(totalDurationSec)}. Analiza todo lo que hice paso a paso.`;
       await onSendObservationTurn({
         kind: 'call',
         userText: promptText,
@@ -541,9 +661,14 @@ export function useScreenCameraCapture({
         screenStreamRef.current = stream;
         callScreenOnRef.current = true;
         sessionPromptRef.current = null;
+        if (screenVideoRef.current) {
+          screenVideoRef.current.srcObject = stream;
+          void screenVideoRef.current.play().catch(() => {});
+        }
         setCallScreenNotice('');
         setCallScreenOn(true);
         setCallScreenHasAudio(hasAudio);
+        setScreenStreamSeq((v) => v + 1);
 
         if (hasAudio && callScreenSubsOnRef.current) {
           startScreenAudioCapture(stream);
@@ -637,7 +762,7 @@ export function useScreenCameraCapture({
       video.srcObject = cameraStreamRef.current;
     }
     void video.play().catch(() => {});
-  }, [callCameraOn, subTab, hasAnyCallMessages, callPhase]);
+  }, [callCameraOn, subTab, hasAnyCallMessages, callPhase, cameraStreamSeq]);
 
   useEffect(() => {
     const video = screenVideoRef.current;
@@ -646,7 +771,7 @@ export function useScreenCameraCapture({
       video.srcObject = screenStreamRef.current;
     }
     void video.play().catch(() => {});
-  }, [callScreenOn, subTab, hasAnyCallMessages, callPhase]);
+  }, [callScreenOn, subTab, hasAnyCallMessages, callPhase, screenStreamSeq]);
 
   return {
     callCameraOn,
@@ -654,6 +779,7 @@ export function useScreenCameraCapture({
     callCameraExpanded,
     setCallCameraExpanded,
     callCameraDevices,
+    callCameraLabel,
     callCameraNotice,
     cameraVideoRef,
     showCameraNotice,

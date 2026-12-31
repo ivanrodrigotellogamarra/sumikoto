@@ -43,6 +43,7 @@ export interface AiLiveCallViewProps {
   callCameraOn: boolean;
   callCameraExpanded: boolean;
   callCameraDevices: MediaDeviceInfo[];
+  callCameraLabel?: string;
   callCameraNotice: string;
   callScreenSubsOn: boolean;
   callScreenAiContextOn: boolean;
@@ -147,6 +148,7 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
   callCameraOn,
   callCameraExpanded,
   callCameraDevices,
+  callCameraLabel = '',
   callCameraNotice,
   callScreenSubsOn,
   callScreenAiContextOn,
@@ -437,7 +439,11 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
       className={`ai-call-camera-card ${hasCallThread ? 'is-side-cam' : 'is-hero-cam'} ${callCameraExpanded ? 'is-expanded' : ''} ${busy || callPhase === 'thinking' ? 'is-analyzing' : ''}`}
     >
       <video ref={cameraVideoRef} className="ai-call-camera-video" autoPlay playsInline muted />
-      <span className="ai-call-camera-badge" aria-live="polite">
+      <span
+        className="ai-call-camera-badge"
+        aria-live="polite"
+        title={callCameraLabel ? `Cámara activa: ${callCameraLabel}` : undefined}
+      >
         <span className="ai-live-dot" aria-hidden="true" />
         {busy || callPhase === 'thinking' ? 'IA mirando…' : 'Cámara · IA te ve'}
       </span>
@@ -446,7 +452,7 @@ export const AiLiveCallView: React.FC<AiLiveCallViewProps> = ({
           <button
             type="button"
             className="ai-cam-mini-btn"
-            title="Cambiar cámara"
+            title={callCameraLabel ? `Cambiar cámara · actual: ${callCameraLabel}` : 'Cambiar cámara'}
             aria-label="Cambiar cámara"
             onClick={onCycleCamera}
           >

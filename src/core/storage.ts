@@ -96,3 +96,4 @@ export const saveSubtitleHistory = aiDataRepo.saveSubtitleHistory;
 
 export const exportProfileBackup = backupService.exportProfileBackup;
 export const importProfileBackup = backupService.importProfileBackup;
+export const mergeProfileBackup = backupService.mergeProfileBackup;

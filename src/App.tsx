@@ -70,6 +70,7 @@ export const App: React.FC = () => {
     saveDeck,
     deleteDeck,
     importBackup,
+    mergeBackup,
     discoverCards,
   } = useProfiles();
 
@@ -248,6 +249,11 @@ export const App: React.FC = () => {
     [importBackup, syncProfileStudyPrefs],
   );
 
+  const handleMergeProfileBackup = useCallback(
+    async (profileId: string, rawText: string) => mergeBackup(profileId, rawText),
+    [mergeBackup],
+  );
+
   const visibleModal: ActiveModal = mustCreateProfile ? 'profiles' : activeModal;
 
   const { shellClasses, menuBg, isPixel, hasWindowBar } = computeShellAppearance({
@@ -363,6 +369,7 @@ export const App: React.FC = () => {
                 onResetProgress={resetProgress}
                 onDeleteProfile={removeProfile}
                 onImportProfileBackup={handleImportProfileBackup}
+                onMergeProfileBackup={handleMergeProfileBackup}
                 onStartSrsReview={handleStartSrsReview}
               />
             ) : null}

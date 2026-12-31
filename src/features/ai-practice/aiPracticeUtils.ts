@@ -1,5 +1,5 @@
 import type React from 'react';
-import type { TtsLang } from '../../core/audio';
+import { normalizeElapsedTimestampsForTts, type TtsLang } from '../../core/audio';
 import { uint8ToBase64 } from '../../shared/audioEncoding';
 import type { AiProviderId, AiThinkingLevel, AiTurnMetrics } from '../../types/app';
 
@@ -254,13 +254,15 @@ export async function captureLiveTrackFrame(
 }
 
 export function sanitizeTextForSpeech(raw: string): string {
-  return String(raw || '')
-    .replace(/^\s*#{1,6}\s+/gm, '')
-    .replace(/^\s*(?:[-*_]\s*){3,}$/gm, ' ')
-    .replace(/^\s*[*•-]\s+/gm, '')
-    .replace(/\*+|_{2,}|`+/g, '')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim();
+  return normalizeElapsedTimestampsForTts(
+    String(raw || '')
+      .replace(/^\s*#{1,6}\s+/gm, '')
+      .replace(/^\s*(?:[-*_]\s*){3,}$/gm, ' ')
+      .replace(/^\s*[*•-]\s+/gm, '')
+      .replace(/\*+|_{2,}|`+/g, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim(),
+  );
 }
 
 export function formatAudioCountdown(totalSec: number): string {

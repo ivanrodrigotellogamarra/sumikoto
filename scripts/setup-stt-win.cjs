@@ -12,16 +12,9 @@ const ONNX_ASR_PIN = 'onnx-asr @ git+https://github.com/istupakov/onnx-asr.git@a
 
 function resolveBasePython() {
   const candidates = [
-    path.join(
-      localAppData,
-      'Aura',
-      'runtime',
-      'python',
-      'cpython-3.11-windows-x86_64-none',
-      'python.exe',
-    ),
     process.env.SUMIKOTO_BASE_PYTHON || '',
     'python',
+    'python3',
   ].filter(Boolean);
 
   for (const cand of candidates) {

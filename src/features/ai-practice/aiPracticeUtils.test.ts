@@ -52,6 +52,15 @@ describe('sanitizeTextForSpeech & formatAudioCountdown', () => {
     expect(sanitizeTextForSpeech(raw)).toBe('Título\nHola mundo agua');
   });
 
+  it('normalizes elapsed video timestamps misread as night clock times', () => {
+    expect(sanitizeTextForSpeech('Ocurrió a las 00:12 de la noche.')).toBe(
+      'Ocurrió al segundo 12.',
+    );
+    expect(sanitizeTextForSpeech('Mira el tramo 00:05–00:30.')).toBe(
+      'Mira el tramo del segundo 5 al segundo 30.',
+    );
+  });
+
   it('formats audio countdown durations cleanly', () => {
     expect(formatAudioCountdown(5)).toBe('0:05');
     expect(formatAudioCountdown(125)).toBe('2:05');

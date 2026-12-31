@@ -7,8 +7,16 @@ export interface KanjiPracticeSettings {
   practiceMode?: KanjiPracticeMode;
 }
 
+export interface KanjiModeStats {
+  wordsCompleted: number;
+  kanjisDrawn: number;
+  sessionsCompleted: number;
+  bestStreak: number;
+}
+
 export interface KanjiProgressState {
   masteredWordIds: string[];
   drawnKanjiCounts: Record<string, number>;
   sessionsCompleted: number;
+  byMode?: Partial<Record<KanjiPracticeMode, KanjiModeStats>>;
 }

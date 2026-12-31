@@ -2411,3 +2411,242 @@
   background: rgba(242, 238, 229, 0.14);
 }
 
+/* ============================================================
+   R-09: Contraste global en Tinta Negra / Noche Índigo
+   Resúmenes, hover de botones (override de .theme-sumie),
+   y pantallas secundarias (Kanji, Kana, Gramática, Progreso,
+   Perfiles/Importar, Creador manual y Libro de Opciones).
+   ============================================================ */
+
+/* Resumen de sesión fuera del pizarrón (KanjiSummaryView, etc.) */
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-summary-head h3,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-skipped-list h4,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .summary-stat-card strong,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .skipped-item strong {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-summary-head p,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .summary-stat-card span,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .skipped-item span {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .summary-stat-card,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .skipped-item {
+  background: var(--dk-surface);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .skipped-thumb {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-perfect-msg {
+  border-color: rgba(152, 219, 134, 0.52);
+  background: rgba(106, 179, 75, 0.16);
+  color: #c7f0b6;
+}
+
+/* Botones en reposo + hover (override explícito sobre .theme-sumie) */
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn,
+.viewport-shell.theme-dark .kana-screen .kotobako-ink-btn {
+  background: var(--dk-surface-2);
+  border-color: rgba(242, 238, 229, 0.34);
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn:hover:not(:disabled),
+.viewport-shell.theme-dark .kana-screen .kotobako-ink-btn:hover:not(:disabled),
+.viewport-shell.theme-dark .kana-mini-ink-btn:hover,
+.viewport-shell.theme-dark .srs-filter-btn:hover,
+.viewport-shell.theme-dark .grammar-cat-pill:hover,
+.viewport-shell.theme-dark .kana-script-pill:hover {
+  background: #272f3d;
+  border-color: rgba(242, 238, 229, 0.52);
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-primary-ink:hover:not(:disabled),
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-accent:hover:not(:disabled),
+.viewport-shell.theme-dark .is-kanji-screen .kotobako-ink-btn.is-primary-ink:hover:not(:disabled),
+.viewport-shell.theme-dark .is-grammar-screen .kotobako-ink-btn.is-primary-ink:hover:not(:disabled),
+.viewport-shell.theme-dark .kana-screen .kotobako-ink-btn.is-primary-ink:hover:not(:disabled),
+.viewport-shell.theme-dark .kana-screen .kotobako-ink-btn.is-accent:hover:not(:disabled) {
+  background: var(--dk-accent-hover);
+  border-color: #f08a7e;
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .kotobako-ink-tag.is-katakana-tag {
+  border-color: rgba(130, 211, 235, 0.52);
+  background: rgba(43, 123, 146, 0.2);
+  color: #8cdaf0;
+}
+
+/* Selector de palabras fuera del pizarrón (Kanji setup, etc.) */
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-word-kanji {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-word-kana,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-word-meaning,
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-selector-empty {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-word-learned {
+  color: #8ee07b;
+}
+
+/* Gramática */
+.viewport-shell.theme-dark .grammar-nav-empty {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .grammar-nav-check {
+  color: #8ee07b;
+}
+
+.viewport-shell.theme-dark .grammar-ruby rt {
+  color: rgba(236, 232, 223, 0.72);
+}
+
+.viewport-shell.theme-dark .grammar-quiz-blank {
+  color: var(--dk-text);
+  border-bottom-color: var(--dk-border-strong);
+}
+
+/* Progreso y esquina de perfil */
+.viewport-shell.theme-dark .srs-empty-list,
+.viewport-shell.theme-dark .srs-pie-center span,
+.viewport-shell.theme-dark .profile-corner-stats {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .srs-pie-center {
+  color: var(--dk-text);
+}
+
+/* Perfiles e importación */
+.viewport-shell.theme-dark .profiles-field,
+.viewport-shell.theme-dark .import-templates-row,
+.viewport-shell.theme-dark .import-name-field,
+.viewport-shell.theme-dark .import-file-pill,
+.viewport-shell.theme-dark .custom-word-cat {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .profiles-ok,
+.viewport-shell.theme-dark .profiles-srs-clear {
+  color: #8ee07b;
+}
+
+/* Creador manual de mazos (con especificidad >= .viewport-shell.theme-sumie) */
+.viewport-shell.theme-dark .manual-legend-strip,
+.viewport-shell.theme-dark .manual-card-item .manual-card-summary-text > span,
+.viewport-shell.theme-dark .manual-card-summary-text > span,
+.viewport-shell.theme-dark .manual-kanji-chips small,
+.viewport-shell.theme-dark .draw-studio-head span {
+  color: var(--dk-muted);
+}
+
+.viewport-shell.theme-dark .manual-pill,
+.viewport-shell.theme-dark .manual-card-mini-thumb,
+.viewport-shell.theme-dark .manual-thumb-preview,
+.viewport-shell.theme-dark .manual-add-bottom-btn,
+.viewport-shell.theme-dark .manual-grammar-intro,
+.viewport-shell.theme-dark .manual-grammar-empty > p,
+.viewport-shell.theme-dark .manual-ruby-preview,
+.viewport-shell.theme-dark .manual-ruby-inline-preview,
+.viewport-shell.theme-dark .draw-tool-btn {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .manual-pill,
+.viewport-shell.theme-dark .manual-card-mini-thumb,
+.viewport-shell.theme-dark .manual-thumb-preview,
+.viewport-shell.theme-dark .manual-add-bottom-btn,
+.viewport-shell.theme-dark .draw-tool-btn {
+  border-color: var(--dk-border-strong);
+  background: var(--dk-surface);
+}
+
+.viewport-shell.theme-dark .draw-tool-btn:hover:not(:disabled),
+.viewport-shell.theme-dark .manual-add-bottom-btn:hover:not(:disabled) {
+  background: var(--dk-surface-2);
+  border-color: rgba(242, 238, 229, 0.45);
+  color: #ffffff;
+}
+
+/* Libro de Opciones */
+.viewport-shell.theme-dark .book-paper-stage,
+.viewport-shell.theme-dark .book-ink-toggle,
+.viewport-shell.theme-dark .book-mini-btn,
+.viewport-shell.theme-dark .book-subtab-btn,
+.viewport-shell.theme-dark .book-tablet-bind-btn,
+.viewport-shell.theme-dark .book-secondary-btn,
+.viewport-shell.theme-dark .book-note-box {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .book-tablet-clear-btn {
+  color: #ff9c90;
+}
+
+.viewport-shell.theme-dark .book-mini-btn,
+.viewport-shell.theme-dark .book-subtab-btn,
+.viewport-shell.theme-dark .book-tablet-bind-btn,
+.viewport-shell.theme-dark .book-secondary-btn,
+.viewport-shell.theme-dark .book-note-box {
+  border-color: var(--dk-border-strong);
+  background: var(--dk-surface);
+}
+
+.viewport-shell.theme-dark .book-mini-btn:hover:not(:disabled),
+.viewport-shell.theme-dark .book-subtab-btn:hover:not(:disabled),
+.viewport-shell.theme-dark .book-tablet-bind-btn:hover:not(:disabled),
+.viewport-shell.theme-dark .book-secondary-btn:hover:not(:disabled) {
+  background: var(--dk-surface-2);
+  border-color: rgba(242, 238, 229, 0.45);
+  color: #ffffff;
+}
+
+/* P4: Contraste botón Eliminar (.is-danger-outline) en Tinta Negra / Noche Índigo y stats de Kanji */
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-danger-outline {
+  background: rgba(201, 61, 48, 0.14);
+  border-color: rgba(255, 138, 126, 0.52);
+  color: #ff9c90;
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-danger-outline:hover:not(:disabled) {
+  background: rgba(201, 61, 48, 0.28);
+  border-color: #ff9c90;
+  color: #ffffff;
+}
+
+.viewport-shell.theme-dark .kotobako-screen:not(.is-pizarron) .kotobako-ink-btn.is-danger-outline:disabled {
+  opacity: 0.68;
+  background: rgba(201, 61, 48, 0.08);
+  border-color: rgba(255, 138, 126, 0.34);
+  color: #f0a8a0;
+}
+
+.viewport-shell.theme-dark .srs-kanji-summary {
+  color: var(--dk-muted);
+  border-bottom-color: var(--dk-border);
+}
+
+.viewport-shell.theme-dark .srs-kanji-summary strong {
+  color: var(--dk-text);
+}
+
+.viewport-shell.theme-dark .srs-kanji-mode-chip {
+  background: var(--dk-surface-2);
+  border-color: var(--dk-border-strong);
+  color: var(--dk-text);
+}
+

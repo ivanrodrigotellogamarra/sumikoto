@@ -4,11 +4,12 @@ import { HankoSeal } from '../../components/HankoSeal';
 import { soundEngine } from '../../core/audio';
 import { hasSentenceContext } from '../../core/japaneseInput';
 import { computeMasteryStats, computeTimeSrsSummary, formatReviewDueLabel } from '../../core/srs';
-import { loadKanaHistory } from '../../core/storage';
+import { loadKanaHistory, loadKanjiProgress } from '../../core/storage';
 import type {
   AppOptions,
   CustomDeck,
   KanaHistoryState,
+  KanjiProgressState,
   PracticeCard,
   Profile,
   SrsProgressMap,
@@ -56,6 +57,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
     sessions: [],
     errorCounts: {},
   });
+  const [kanjiProgress, setKanjiProgress] = useState<KanjiProgressState | null>(null);
 
   useEffect(() => {
     if (!profileMenuOpen) return;
@@ -73,6 +75,11 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
     loadKanaHistory(activeProfile?.id)
       .then((h) => {
         if (!cancelled) setKanaHistory(h);
+      })
+      .catch(() => {});
+    loadKanjiProgress(activeProfile?.id)
+      .then((kp) => {
+        if (!cancelled) setKanjiProgress(kp);
       })
       .catch(() => {});
     return () => {
@@ -278,6 +285,7 @@ export const ProgressModal: React.FC<ProgressModalProps> = ({
             filter={filter}
             kanaSessionsCount={kanaHistory.sessions.length}
             kanaAvgAccuracy={kanaAvgAccuracy}
+            kanjiProgress={kanjiProgress}
             timeSrsSummary={timeSrsSummary}
             reviewQueue={reviewQueue}
             dailyReviewWords={options.dailyReviewWords}

@@ -9,6 +9,7 @@ import {
   SoundEngine,
   TtsOrchestrator,
   detectTtsLang,
+  normalizeElapsedTimestampsForTts,
   splitBilingualSegments,
   splitLongChunk,
 } from './index';
@@ -448,5 +449,26 @@ describe('SoundEngine facade', () => {
     for (const method of expectedMethods) {
       expect(typeof coreSoundEngine[method]).toBe('function');
     }
+  });
+});
+
+describe('normalizeElapsedTimestampsForTts', () => {
+  it('converts elapsed 00:SS timestamps and night clock hallucinations to Spanish seconds', () => {
+    expect(normalizeElapsedTimestampsForTts('a las 00:12 de la noche')).toBe('al segundo 12');
+    expect(normalizeElapsedTimestampsForTts('a las 0:00 de la madrugada')).toBe('al inicio');
+    expect(normalizeElapsedTimestampsForTts('en 0:30 se ve el fallo')).toBe(
+      'en el segundo 30 se ve el fallo',
+    );
+    expect(normalizeElapsedTimestampsForTts('[1:05] cambia de pantalla')).toBe(
+      'minuto 1 con 5 segundos cambia de pantalla',
+    );
+    expect(normalizeElapsedTimestampsForTts('Tramo 00:05-00:12 avanza')).toBe(
+      'Tramo del segundo 5 al segundo 12 avanza',
+    );
+    // Preserva horas reales del día
+    expect(normalizeElapsedTimestampsForTts('Nos vemos a las 8:30 de la mañana')).toBe(
+      'Nos vemos a las 8:30 de la mañana',
+    );
+    expect(normalizeElapsedTimestampsForTts('Reunión a las 14:30')).toBe('Reunión a las 14:30');
   });
 });

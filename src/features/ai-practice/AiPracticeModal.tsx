@@ -2033,6 +2033,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
             callCameraOn={media.callCameraOn}
             callCameraExpanded={media.callCameraExpanded}
             callCameraDevices={media.callCameraDevices}
+            callCameraLabel={media.callCameraLabel}
             callCameraNotice={media.callCameraNotice}
             callScreenSubsOn={subs.callScreenSubsOn}
             callScreenAiContextOn={subs.callScreenAiContextOn}

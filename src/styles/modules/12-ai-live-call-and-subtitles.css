@@ -445,6 +445,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: calc(100% - 112px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 3px 9px;
   border-radius: 999px;
   background: rgba(14, 17, 22, 0.68);

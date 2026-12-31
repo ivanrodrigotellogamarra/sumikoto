@@ -497,6 +497,40 @@
   color: #3f2818;
 }
 
+.srs-kanji-summary {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: calc(0.24 * var(--ku));
+  padding: calc(0.28 * var(--ku)) calc(0.55 * var(--ku));
+  border-bottom: 1px dashed rgba(77, 49, 27, 0.25);
+  font-size: calc(0.74 * var(--ku));
+  color: #3f2818;
+}
+
+.srs-kanji-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.srs-kanji-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.srs-kanji-mode-chip {
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid rgba(77, 49, 27, 0.26);
+  background: rgba(255, 250, 236, 0.55);
+  font-size: calc(0.64 * var(--ku));
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .srs-launch-btn {
   width: 100%;
   justify-content: center;

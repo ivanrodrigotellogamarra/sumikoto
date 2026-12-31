@@ -1,8 +1,14 @@
 import React from 'react';
 import { soundEngine } from '../../core/audio';
 import type { MasteryStats, TimeSrsSummary } from '../../core/srs';
-import type { DailyReviewCount } from '../../types/app';
+import type { DailyReviewCount, KanjiPracticeMode, KanjiProgressState } from '../../types/app';
 import { PIE_CX, PIE_CY, PIE_R, type FilterTab, type ProgressPieSegment } from './progressUtils';
+
+const KANJI_MODE_LABELS: Record<KanjiPracticeMode, string> = {
+  single: '1 kanji',
+  word: 'Palabra',
+  sentence: 'Oración',
+};
 
 export interface ProgressPiePanelProps {
   stats: MasteryStats;
@@ -10,6 +16,7 @@ export interface ProgressPiePanelProps {
   filter: FilterTab;
   kanaSessionsCount: number;
   kanaAvgAccuracy: number | null;
+  kanjiProgress?: KanjiProgressState | null;
   timeSrsSummary: TimeSrsSummary;
   reviewQueue: string[];
   dailyReviewWords: DailyReviewCount;
@@ -24,13 +31,22 @@ export const ProgressPiePanel: React.FC<ProgressPiePanelProps> = ({
   filter,
   kanaSessionsCount,
   kanaAvgAccuracy,
+  kanjiProgress = null,
   timeSrsSummary,
   reviewQueue,
   dailyReviewWords,
   onSelectFilter,
   onStartTimeSrsReview,
   onPracticeBlockPending,
-}) => (
+}) => {
+  const kanjiModes = (['single', 'word', 'sentence'] as KanjiPracticeMode[])
+    .map((mode) => ({ mode, data: kanjiProgress?.byMode?.[mode] }))
+    .filter(
+      (entry): entry is { mode: KanjiPracticeMode; data: NonNullable<typeof entry.data> } =>
+        Boolean(entry.data && (entry.data.wordsCompleted > 0 || entry.data.sessionsCompleted > 0)),
+    );
+
+  return (
   <aside className="srs-pie-card">
     <div className="srs-pie-wrap">
       <svg
@@ -137,6 +153,30 @@ export const ProgressPiePanel: React.FC<ProgressPiePanelProps> = ({
       </strong>
     </div>
 
+    {kanjiProgress ? (
+      <div className="srs-kanji-summary">
+        <div className="srs-kanji-summary-head">
+          <span>Kanji</span>
+          <strong>
+            {kanjiProgress.masteredWordIds.length} pal. · {kanjiProgress.sessionsCompleted} ses.
+          </strong>
+        </div>
+        {kanjiModes.length > 0 ? (
+          <div className="srs-kanji-mode-row">
+            {kanjiModes.map(({ mode, data }) => (
+              <span
+                key={mode}
+                className="srs-kanji-mode-chip"
+                title={`${KANJI_MODE_LABELS[mode]}: ${data.kanjisDrawn} kanji trazados · mejor racha ${data.bestStreak}`}
+              >
+                {KANJI_MODE_LABELS[mode]}: {data.wordsCompleted}
+              </span>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    ) : null}
+
     <button
       type="button"
       className="kotobako-ink-btn is-primary-ink srs-launch-btn"
@@ -166,4 +206,5 @@ export const ProgressPiePanel: React.FC<ProgressPiePanelProps> = ({
             : `0 en Repaso SRS (suben tras Nivel 5 ×3) · ${stats.learning + stats.trouble} en bloques (meta ${dailyReviewWords})`}
     </small>
   </aside>
-);
+  );
+};
