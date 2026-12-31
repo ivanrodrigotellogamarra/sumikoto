@@ -161,7 +161,10 @@ describe('useLiveVoiceCall chat dictation', () => {
     });
   });
 
-  function renderDictationHook() {
+  function renderDictationHook(overrides?: {
+    speechDrainingRef?: React.MutableRefObject<boolean>;
+    readAloudSessionRef?: React.MutableRefObject<unknown>;
+  }) {
     const aiConfigRef = {
       current: { ...DEFAULT_AI_CONFIG, noiseSuppression: false } as AiConfig,
     };
@@ -191,6 +194,8 @@ describe('useLiveVoiceCall chat dictation', () => {
         callScreenSubsOnRef: { current: false },
         screenStreamRef: { current: null },
         recentScreenSubEntriesRef: { current: [] },
+        speechDrainingRef: overrides?.speechDrainingRef,
+        readAloudSessionRef: overrides?.readAloudSessionRef,
         chatInputRef: { current: null },
         stopCameraResourcesRef: { current: vi.fn() },
         stopScreenShareResourcesRef: { current: vi.fn() },
@@ -331,5 +336,62 @@ describe('useLiveVoiceCall chat dictation', () => {
     expect(pushSttStreamChunk).not.toHaveBeenCalled();
     expect(resetSttStream).toHaveBeenCalled();
     expect(result.current.inputText).toBe('');
+  });
+
+  it('syncs callPhaseRef immediately and gates call mic while speechDrainingRef or readAloudSessionRef is active', async () => {
+    const origMediaRecorder = globalThis.MediaRecorder;
+    class FakeMediaRecorder {
+      state: RecordingState = 'inactive';
+      mimeType = 'audio/webm';
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+      }
+    }
+    globalThis.MediaRecorder = FakeMediaRecorder as unknown as typeof MediaRecorder;
+
+    try {
+      const speechDrainingRef = { current: false };
+      const readAloudSessionRef: React.MutableRefObject<unknown> = { current: null };
+      const { result } = renderDictationHook({ speechDrainingRef, readAloudSessionRef });
+
+      await act(async () => {
+        await result.current.call.startVoiceCall(false, false);
+      });
+      expect(result.current.call.callPhaseRef.current).toBe('listening');
+
+      // Synchronous ref update on setCallPhase
+      act(() => {
+        result.current.call.setCallPhase('ai_speaking');
+        expect(result.current.call.callPhaseRef.current).toBe('ai_speaking');
+      });
+
+      // Even if callPhase is 'listening' and busy is false, active audio refs must gate the mic
+      act(() => {
+        result.current.call.setCallPhase('listening');
+      });
+      vi.mocked(pushSttStreamChunk).mockClear();
+
+      speechDrainingRef.current = true;
+      await act(async () => {
+        pushAudioSamples(4096);
+      });
+      expect(pushSttStreamChunk).not.toHaveBeenCalled();
+
+      speechDrainingRef.current = false;
+      readAloudSessionRef.current = { msgId: 'm1' };
+      await act(async () => {
+        pushAudioSamples(4096);
+      });
+      expect(pushSttStreamChunk).not.toHaveBeenCalled();
+    } finally {
+      if (origMediaRecorder === undefined) {
+        delete (globalThis as { MediaRecorder?: typeof MediaRecorder }).MediaRecorder;
+      } else {
+        globalThis.MediaRecorder = origMediaRecorder;
+      }
+    }
   });
 });

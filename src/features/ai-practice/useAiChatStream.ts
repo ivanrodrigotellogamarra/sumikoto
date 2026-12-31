@@ -24,7 +24,7 @@ import {
   scanDeckWordsInText,
   type DeckLearningContext,
 } from '../../core/aiTutor';
-import { soundEngine, type TtsLang } from '../../core/audio';
+import { soundEngine, splitLongChunk, type TtsLang } from '../../core/audio';
 import { runSmartWebResearch, type ResearchProgressEvent } from '../../core/localAiBoost';
 import {
   buildLongFormContinuationTurn,
@@ -144,6 +144,17 @@ export interface UseAiChatStreamParams {
     ((stopUserText?: string) => Promise<void>) | null
   >;
   readAloudSessionRef: React.MutableRefObject<unknown>;
+  busyRef?: React.MutableRefObject<boolean>;
+  speechSessionSeqRef?: React.MutableRefObject<number>;
+  speechQueueRef?: React.MutableRefObject<
+    {
+      text: string;
+      lang: 'auto' | TtsLang;
+      defaultLang: TtsLang;
+      urlPromise: Promise<string | null>;
+    }[]
+  >;
+  speechDrainingRef?: React.MutableRefObject<boolean>;
   startLiveTtsRef: React.MutableRefObject<
     ((msgId: string, langMode: AiLanguageMode) => void) | null
   >;
@@ -210,6 +221,10 @@ export function useAiChatStream({
   screenObsElapsedSecRef,
   finishScreenObservationRef,
   readAloudSessionRef,
+  busyRef: externalBusyRef,
+  speechSessionSeqRef: externalSpeechSessionSeqRef,
+  speechQueueRef: externalSpeechQueueRef,
+  speechDrainingRef: externalSpeechDrainingRef,
   startLiveTtsRef,
   stopReadAloudRef,
   appendLiveReadAloudSentenceRef,
@@ -242,12 +257,13 @@ export function useAiChatStream({
     setResolvedAutoModelId(null);
   }, [aiConfig.provider, aiConfig.model, aiConfig.autoRouteEnabled]);
 
-  const busyRef = useRef(false);
+  const internalBusyRef = useRef(false);
+  const busyRef = externalBusyRef ?? internalBusyRef;
   const activeTurnSeqRef = useRef(0);
   const userStoppedLongGenRef = useRef(false);
   const skipResearchToAnswerRef = useRef(false);
   const activeStreamAbortRef = useRef<AbortController | null>(null);
-  const speechQueueRef = useRef<
+  const internalSpeechQueueRef = useRef<
     {
       text: string;
       lang: 'auto' | TtsLang;
@@ -255,12 +271,15 @@ export function useAiChatStream({
       urlPromise: Promise<string | null>;
     }[]
   >([]);
-  const speechDrainingRef = useRef(false);
-  const speechSessionSeqRef = useRef(0);
+  const speechQueueRef = externalSpeechQueueRef ?? internalSpeechQueueRef;
+  const internalSpeechDrainingRef = useRef(false);
+  const speechDrainingRef = externalSpeechDrainingRef ?? internalSpeechDrainingRef;
+  const internalSpeechSessionSeqRef = useRef(0);
+  const speechSessionSeqRef = externalSpeechSessionSeqRef ?? internalSpeechSessionSeqRef;
 
   useEffect(() => {
     busyRef.current = busy;
-  }, [busy]);
+  }, [busy, busyRef]);
 
   // Cronómetro en vivo (100 ms) únicamente mientras la IA está generando una respuesta
   const liveGenStartedAt = liveGenStats?.startedAt ?? null;
@@ -295,7 +314,7 @@ export function useAiChatStream({
     setWebSearchingQuery(null);
     setLiveGenStats(null);
     stopReadAloudRef.current();
-  }, [stopReadAloudRef]);
+  }, [busyRef, speechDrainingRef, speechQueueRef, speechSessionSeqRef, stopReadAloudRef]);
 
   const stopGenerationGracefully = useCallback(() => {
     soundEngine.playCancel();
@@ -310,12 +329,16 @@ export function useAiChatStream({
     speechDrainingRef.current = false;
     finishLiveReadAloudStreamRef.current();
     soundEngine.stopVoice();
-  }, [finishLiveReadAloudStreamRef]);
+  }, [finishLiveReadAloudStreamRef, speechDrainingRef, speechQueueRef, speechSessionSeqRef]);
 
   const drainSpeechQueue = useCallback(
     async (isCall: boolean, mySeq: number) => {
       if (speechDrainingRef.current) return;
       speechDrainingRef.current = true;
+      if (isCall && callActiveRef.current) {
+        setCallPhaseRef.current('ai_speaking');
+        bumpSttStreamGenRef.current();
+      }
       try {
         while (speechQueueRef.current.length > 0) {
           if (mySeq !== speechSessionSeqRef.current) return;
@@ -347,7 +370,8 @@ export function useAiChatStream({
           isCall &&
           mySeq === speechSessionSeqRef.current &&
           callActiveRef.current &&
-          !busyRef.current
+          !busyRef.current &&
+          !readAloudSessionRef.current
         ) {
           setCallPhaseRef.current(
             callMicLiveRef.current && !callMicMutedRef.current ? 'listening' : 'idle',
@@ -358,13 +382,18 @@ export function useAiChatStream({
     [
       aiConfigRef,
       bumpSttStreamGenRef,
+      busyRef,
       callActiveRef,
       callMicLiveRef,
       callMicMutedRef,
       echoCooldownUntilRef,
       muted,
+      readAloudSessionRef,
       screenSubAiCooldownUntilRef,
       setCallPhaseRef,
+      speechDrainingRef,
+      speechQueueRef,
+      speechSessionSeqRef,
       voiceVolume,
     ],
   );
@@ -391,17 +420,35 @@ export function useAiChatStream({
       const isMono =
         reqLang !== 'auto' ||
         !(/[\u3040-\u30ff\u4e00-\u9faf]/.test(clean) && /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/.test(clean));
-      const urlPromise = !isMono
-        ? Promise.resolve(null)
-        : cfg.voiceProvider !== 'native'
-          ? synthesizeAiSpeech(cfg, clean).then(
-              (u) => u ?? soundEngine.prefetchTts(clean, prefetchLang),
-            )
-          : soundEngine.prefetchTts(clean, prefetchLang);
-      speechQueueRef.current.push({ text: clean, lang: reqLang, defaultLang, urlPromise });
+      if (isMono) {
+        const chunks = splitLongChunk(clean, 170);
+        for (const chunk of chunks) {
+          const chunkClean = chunk.trim();
+          if (!chunkClean) continue;
+          const urlPromise =
+            cfg.voiceProvider !== 'native'
+              ? synthesizeAiSpeech(cfg, chunkClean).then(
+                  (u) => u ?? soundEngine.prefetchTts(chunkClean, prefetchLang),
+                )
+              : soundEngine.prefetchTts(chunkClean, prefetchLang);
+          speechQueueRef.current.push({
+            text: chunkClean,
+            lang: reqLang,
+            defaultLang,
+            urlPromise,
+          });
+        }
+      } else {
+        speechQueueRef.current.push({
+          text: clean,
+          lang: reqLang,
+          defaultLang,
+          urlPromise: Promise.resolve(null),
+        });
+      }
       void drainSpeechQueue(isCall, mySeq);
     },
-    [aiConfigRef, drainSpeechQueue, muted, voiceVolume],
+    [aiConfigRef, drainSpeechQueue, muted, speechQueueRef, speechSessionSeqRef, voiceVolume],
   );
 
   const speakTutorText = useCallback(
@@ -463,6 +510,7 @@ export function useAiChatStream({
     [
       aiConfigRef,
       bumpSttStreamGenRef,
+      busyRef,
       callActiveRef,
       callMicLiveRef,
       callMicMutedRef,
@@ -471,6 +519,7 @@ export function useAiChatStream({
       resetStreamingAndVoice,
       screenSubAiCooldownUntilRef,
       setCallPhaseRef,
+      speechSessionSeqRef,
       voiceVolume,
     ],
   );
@@ -1858,6 +1907,7 @@ export function useAiChatStream({
       allVocabCardsForSub,
       appendLiveReadAloudSentenceRef,
       applyStructuredAssistantReply,
+      busyRef,
       callActiveRef,
       callCameraOnRef,
       callMicLiveRef,
@@ -1893,6 +1943,9 @@ export function useAiChatStream({
       showScreenNoticeRef,
       sourceCards,
       speakTutorText,
+      speechDrainingRef,
+      speechQueueRef,
+      speechSessionSeqRef,
       startLiveTtsRef,
       startScreenObservationRef,
       sttDeckWordsJa,

@@ -42,6 +42,8 @@ export interface UseLiveVoiceCallParams {
   callScreenSubsOnRef: React.MutableRefObject<boolean>;
   screenStreamRef: React.MutableRefObject<MediaStream | null>;
   recentScreenSubEntriesRef: React.MutableRefObject<Array<{ text: string; at: number }>>;
+  speechDrainingRef?: React.MutableRefObject<boolean>;
+  readAloudSessionRef?: React.MutableRefObject<unknown>;
   chatInputRef: React.RefObject<HTMLInputElement | null>;
   stopCameraResourcesRef: React.MutableRefObject<() => void>;
   stopScreenShareResourcesRef: React.MutableRefObject<() => void>;
@@ -67,6 +69,8 @@ export function useLiveVoiceCall({
   callScreenSubsOnRef,
   screenStreamRef,
   recentScreenSubEntriesRef,
+  speechDrainingRef,
+  readAloudSessionRef,
   chatInputRef,
   stopCameraResourcesRef,
   stopScreenShareResourcesRef,
@@ -169,6 +173,30 @@ export function useLiveVoiceCall({
   useEffect(() => {
     chatRecordingRef.current = chatRecording;
   }, [chatRecording]);
+
+  const setCallPhaseSync = useCallback<React.Dispatch<React.SetStateAction<CallPhase>>>(
+    (next) => {
+      if (typeof next === 'function') {
+        setCallPhase((prev) => {
+          const resolved = next(prev);
+          callPhaseRef.current = resolved;
+          return resolved;
+        });
+      } else {
+        callPhaseRef.current = next;
+        setCallPhase(next);
+      }
+    },
+    [],
+  );
+
+  const isAiAudioPlaying = useCallback(
+    () =>
+      callPhaseRef.current === 'ai_speaking' ||
+      Boolean(speechDrainingRef?.current) ||
+      Boolean(readAloudSessionRef?.current),
+    [readAloudSessionRef, speechDrainingRef],
+  );
 
   const bumpSttStreamGen = useCallback(() => {
     sttStreamGenRef.current += 1;
@@ -435,7 +463,7 @@ export function useLiveVoiceCall({
     setCallMicMuted(false);
     setCallMicNotice('');
     setLiveHeardPreview('');
-    setCallPhase('idle');
+    setCallPhaseSync('idle');
     setMicLevel(0);
     vadSpeakingRef.current = false;
     vadSilenceStartRef.current = null;
@@ -488,6 +516,7 @@ export function useLiveVoiceCall({
   }, [
     bumpSttStreamGen,
     recentScreenSubEntriesRef,
+    setCallPhaseSync,
     stopCameraResourcesRef,
     stopScreenShareResourcesRef,
     stopSystemEchoRefCapture,
@@ -515,11 +544,11 @@ export function useLiveVoiceCall({
       };
       recorderRef.current = rec;
       rec.start();
-      setCallPhase('speaking');
+      setCallPhaseSync('speaking');
     } catch {
       setErrorMsg('No se pudo iniciar la grabación de audio para la llamada.');
     }
-  }, [sendTurnRef, setErrorMsg]);
+  }, [sendTurnRef, setCallPhaseSync, setErrorMsg]);
 
   const stopCallTurnRecording = useCallback(() => {
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
@@ -534,9 +563,9 @@ export function useLiveVoiceCall({
     bumpSttStreamGen();
     echoCooldownUntilRef.current = performance.now() + 250;
     if (callActiveRef.current) {
-      setCallPhase(callMicLiveRef.current && !callMicMutedRef.current ? 'listening' : 'idle');
+      setCallPhaseSync(callMicLiveRef.current && !callMicMutedRef.current ? 'listening' : 'idle');
     }
-  }, [bumpSttStreamGen, resetStreamingAndVoiceRef]);
+  }, [bumpSttStreamGen, resetStreamingAndVoiceRef, setCallPhaseSync]);
 
   const startFallbackRmsLoop = useCallback(() => {
     if (fallbackLoopActiveRef.current || !analyserRef.current || !audioCtxRef.current) return;
@@ -548,7 +577,7 @@ export function useLiveVoiceCall({
       const now = performance.now();
       if (
         callMicMutedRef.current ||
-        callPhaseRef.current === 'ai_speaking' ||
+        isAiAudioPlaying() ||
         now < echoCooldownUntilRef.current
       ) {
         setMicLevel(0);
@@ -596,7 +625,14 @@ export function useLiveVoiceCall({
       rafRef.current = requestAnimationFrame(loop);
     };
     rafRef.current = requestAnimationFrame(loop);
-  }, [aiConfigRef, busyRef, editingMsgIdRef, startCallTurnRecording, stopCallTurnRecording]);
+  }, [
+    aiConfigRef,
+    busyRef,
+    editingMsgIdRef,
+    isAiAudioPlaying,
+    startCallTurnRecording,
+    stopCallTurnRecording,
+  ]);
 
   const drainPcmStreamQueue = useCallback(async () => {
     if (pcmSendingRef.current) return;
@@ -610,7 +646,7 @@ export function useLiveVoiceCall({
           sttModelSwitchingRef.current ||
           editingMsgIdRef.current !== null ||
           busyRef.current ||
-          callPhaseRef.current === 'ai_speaking' ||
+          isAiAudioPlaying() ||
           (callMicMutedRef.current && !muteFlushPendingRef.current) ||
           (!muteFlushPendingRef.current && performance.now() < echoCooldownUntilRef.current)
         ) {
@@ -639,7 +675,7 @@ export function useLiveVoiceCall({
           editingMsgIdRef.current !== null ||
           !callActiveRef.current ||
           busyRef.current ||
-          (callPhaseRef.current as string) === 'ai_speaking'
+          isAiAudioPlaying()
         ) {
           break;
         }
@@ -658,11 +694,11 @@ export function useLiveVoiceCall({
           if (
             callMicMutedRef.current &&
             !busyRef.current &&
-            (callPhaseRef.current as string) !== 'ai_speaking'
+            !isAiAudioPlaying()
           ) {
             setLiveHeardPreview('');
             setMicLevel(0);
-            setCallPhase('idle');
+            setCallPhaseSync('idle');
           } else {
             startFallbackRmsLoop();
           }
@@ -677,7 +713,7 @@ export function useLiveVoiceCall({
             setLiveHeardPreview('');
             setMicLevel(0);
             if (callPhaseRef.current === 'speaking') {
-              setCallPhase('listening');
+              setCallPhaseSync('listening');
             }
             flashCallNotice('Audio de video ignorado · escuchando solo tu voz');
             continue;
@@ -694,8 +730,8 @@ export function useLiveVoiceCall({
         if (callMicMutedRef.current && !muteFlushPendingRef.current) {
           setLiveHeardPreview('');
           setMicLevel(0);
-          if (!busyRef.current && (callPhaseRef.current as string) !== 'ai_speaking') {
-            setCallPhase('idle');
+          if (!busyRef.current && !isAiAudioPlaying()) {
+            setCallPhaseSync('idle');
           }
           break;
         }
@@ -708,11 +744,11 @@ export function useLiveVoiceCall({
             setLiveHeardPreview('');
             setMicLevel(0);
             if (callPhaseRef.current === 'speaking') {
-              setCallPhase('listening');
+              setCallPhaseSync('listening');
             }
             continue;
           }
-          setCallPhase('speaking');
+          setCallPhaseSync('speaking');
           setLiveHeardPreview(res.partial_text || '');
           setMicLevel(0.65);
         } else if (
@@ -723,13 +759,13 @@ export function useLiveVoiceCall({
           setLiveHeardPreview('');
           setMicLevel(0);
           if (callPhaseRef.current === 'speaking') {
-            setCallPhase('listening');
+            setCallPhaseSync('listening');
           }
         } else {
           setLiveHeardPreview('');
           setMicLevel(0);
           if (callPhaseRef.current === 'speaking') {
-            setCallPhase('listening');
+            setCallPhaseSync('listening');
           }
         }
       }
@@ -741,8 +777,10 @@ export function useLiveVoiceCall({
     busyRef,
     editingMsgIdRef,
     flashCallNotice,
+    isAiAudioPlaying,
     recentScreenSubEntriesRef,
     sendTurnRef,
+    setCallPhaseSync,
     startFallbackRmsLoop,
   ]);
   drainPcmStreamQueueRef.current = drainPcmStreamQueue;
@@ -813,7 +851,7 @@ export function useLiveVoiceCall({
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
         callMicLiveRef.current = false;
         setCallMicLive(false);
-        setCallPhase('idle');
+        setCallPhaseSync('idle');
         setCallMicNotice(
           'Micrófono no disponible · puedes escribir abajo y la IA te responderá con voz.',
         );
@@ -853,8 +891,8 @@ export function useLiveVoiceCall({
               pcmProcessorRef.current = null;
             }
             fallbackLoopActiveRef.current = false;
-            if (!busyRef.current && callPhaseRef.current !== 'ai_speaking') {
-              setCallPhase('idle');
+            if (!busyRef.current && !isAiAudioPlaying()) {
+              setCallPhaseSync('idle');
             }
             setCallMicNotice(
               'Se desconectó el micrófono · pulsa el icono de micrófono para reconectar o escribe abajo.',
@@ -880,8 +918,8 @@ export function useLiveVoiceCall({
 
         callMicLiveRef.current = true;
         setCallMicLive(true);
-        if (!busyRef.current && callPhaseRef.current !== 'ai_speaking') {
-          setCallPhase(keepMuted ? 'idle' : 'listening');
+        if (!busyRef.current && !isAiAudioPlaying()) {
+          setCallPhaseSync(keepMuted ? 'idle' : 'listening');
         }
 
         if (localSttFallbackRef.current || typeof audioCtx.createScriptProcessor !== 'function') {
@@ -907,7 +945,7 @@ export function useLiveVoiceCall({
           if (!callActiveRef.current || callMicMutedRef.current) return;
           if (
             busyRef.current ||
-            callPhaseRef.current === 'ai_speaking' ||
+            isAiAudioPlaying() ||
             performance.now() < echoCooldownUntilRef.current
           ) {
             pcmAccumRef.current = [];
@@ -930,7 +968,7 @@ export function useLiveVoiceCall({
         if (attemptSeq !== callAttemptSeqRef.current || !callActiveRef.current) return;
         callMicLiveRef.current = false;
         setCallMicLive(false);
-        setCallPhase('idle');
+        setCallPhaseSync('idle');
         setMicLevel(0);
         setCallMicNotice(
           'Micrófono no disponible · puedes escribir abajo y la IA te responderá con voz.',
@@ -943,7 +981,9 @@ export function useLiveVoiceCall({
       busyRef,
       callScreenOnRef,
       callScreenSubsOnRef,
+      isAiAudioPlaying,
       screenStreamRef,
+      setCallPhaseSync,
       setErrorMsg,
       startFallbackRmsLoop,
       startSystemEchoRefCapture,
@@ -981,7 +1021,7 @@ export function useLiveVoiceCall({
       } else if (
         !localSttFallbackRef.current &&
         !busyRef.current &&
-        callPhaseRef.current !== 'ai_speaking' &&
+        !isAiAudioPlaying() &&
         editingMsgIdRef.current === null
       ) {
         if (pcmAccumRef.current.length > 0) {
@@ -990,18 +1030,26 @@ export function useLiveVoiceCall({
         }
         muteFlushPendingRef.current = true;
         void drainPcmStreamQueueRef.current?.();
-      } else if (!busyRef.current && callPhaseRef.current !== 'ai_speaking') {
+      } else if (!busyRef.current && !isAiAudioPlaying()) {
         setLiveHeardPreview('');
-        setCallPhase('idle');
+        setCallPhaseSync('idle');
       }
-    } else if (!busyRef.current && callPhaseRef.current !== 'ai_speaking') {
+    } else if (!busyRef.current && !isAiAudioPlaying()) {
       muteFlushPendingRef.current = false;
       bumpSttStreamGen();
-      setCallPhase('listening');
+      setCallPhaseSync('listening');
     } else {
       muteFlushPendingRef.current = false;
     }
-  }, [bumpSttStreamGen, busyRef, editingMsgIdRef, startVoiceCall, stopCallTurnRecording]);
+  }, [
+    bumpSttStreamGen,
+    busyRef,
+    editingMsgIdRef,
+    isAiAudioPlaying,
+    setCallPhaseSync,
+    startVoiceCall,
+    stopCallTurnRecording,
+  ]);
 
   const handleHangUp = useCallback(() => {
     soundEngine.playCancel();
@@ -1026,7 +1074,7 @@ export function useLiveVoiceCall({
       e.preventDefault();
       const text = callInputText.trim();
       if (!text) return;
-      if (busyRef.current && callPhaseRef.current !== 'ai_speaking') return;
+      if (busyRef.current && !isAiAudioPlaying()) return;
       resetStreamingAndVoiceRef.current();
       setLiveHeardPreview('');
       bumpSttStreamGen();
@@ -1042,6 +1090,7 @@ export function useLiveVoiceCall({
       bumpSttStreamGen,
       busyRef,
       callInputText,
+      isAiAudioPlaying,
       resetStreamingAndVoiceRef,
       sendTurnRef,
       stopCallTurnRecording,
@@ -1463,7 +1512,7 @@ export function useLiveVoiceCall({
     callInputText,
     setCallInputText,
     callPhase,
-    setCallPhase,
+    setCallPhase: setCallPhaseSync,
     callPhaseRef,
     micLevel,
     chatRecording,

@@ -37,6 +37,10 @@ export interface UseReadAloudParams {
     }[]
   >;
   speechDrainingRef: React.MutableRefObject<boolean>;
+  readAloudSessionRef?: React.MutableRefObject<ReadAloudSessionState | null>;
+  echoCooldownUntilRef?: React.MutableRefObject<number>;
+  screenSubAiCooldownUntilRef?: React.MutableRefObject<number>;
+  onBumpSttStreamGen?: () => void;
   onCallPhaseChange: (
     phase: 'idle' | 'listening' | 'speaking' | 'thinking' | 'ai_speaking',
   ) => void;
@@ -53,6 +57,10 @@ export function useReadAloud({
   speechSessionSeqRef,
   speechQueueRef,
   speechDrainingRef,
+  readAloudSessionRef: externalReadAloudSessionRef,
+  echoCooldownUntilRef,
+  screenSubAiCooldownUntilRef,
+  onBumpSttStreamGen,
   onCallPhaseChange,
 }: UseReadAloudParams) {
   const [readAloudRate, setReadAloudRate] = useState<number>(1.0);
@@ -62,7 +70,8 @@ export function useReadAloud({
   const readAloudSeqRef = useRef(0);
   const readAloudPausedRef = useRef(false);
   const readAloudResumeResolverRef = useRef<(() => void) | null>(null);
-  const readAloudSessionRef = useRef<ReadAloudSessionState | null>(null);
+  const internalReadAloudSessionRef = useRef<ReadAloudSessionState | null>(null);
+  const readAloudSessionRef = externalReadAloudSessionRef ?? internalReadAloudSessionRef;
   const readAloudSeekTargetRef = useRef<{ idx: number; localFrac: number } | null>(null);
   const readAloudRateRef = useRef(1.0);
   const ttsDraggingRef = useRef(false);
@@ -102,9 +111,10 @@ export function useReadAloud({
       totalChunks: sess.segments.length,
       remainingSec,
     };
-  }, []);
+  }, [readAloudSessionRef]);
 
   const stopReadAloud = useCallback(() => {
+    const hadSession = Boolean(readAloudSessionRef.current);
     readAloudSeqRef.current += 1;
     readAloudPausedRef.current = false;
     liveTtsGeneratingRef.current = false;
@@ -124,7 +134,33 @@ export function useReadAloud({
     soundEngine.stopVoice();
     setTtsScrubHover(null);
     setReadAloudProgress(null);
-  }, []);
+    if (
+      hadSession &&
+      callActiveRef.current &&
+      !busyRef.current &&
+      !speechDrainingRef.current
+    ) {
+      if (echoCooldownUntilRef) {
+        echoCooldownUntilRef.current = performance.now() + 350;
+      }
+      if (screenSubAiCooldownUntilRef) {
+        screenSubAiCooldownUntilRef.current = Date.now() + 400;
+      }
+      onCallPhaseChange(
+        callMicLiveRef.current && !callMicMutedRef.current ? 'listening' : 'idle',
+      );
+    }
+  }, [
+    busyRef,
+    callActiveRef,
+    callMicLiveRef,
+    callMicMutedRef,
+    echoCooldownUntilRef,
+    onCallPhaseChange,
+    readAloudSessionRef,
+    screenSubAiCooldownUntilRef,
+    speechDrainingRef,
+  ]);
 
   const seekReadAloudTo = useCallback((targetIdx: number, localFrac = 0) => {
     const sess = readAloudSessionRef.current;
@@ -188,7 +224,7 @@ export function useReadAloud({
     if (!readAloudPausedRef.current) {
       soundEngine.stopVoice();
     }
-  }, []);
+  }, [readAloudSessionRef]);
 
   const stepReadAloudChunk = useCallback(
     (delta: -1 | 1) => {
@@ -197,7 +233,7 @@ export function useReadAloud({
       soundEngine.playHover();
       seekReadAloudTo(sess.currentIdx + delta, 0);
     },
-    [seekReadAloudTo],
+    [readAloudSessionRef, seekReadAloudTo],
   );
 
   const togglePauseReadAloud = useCallback(() => {
@@ -231,7 +267,7 @@ export function useReadAloud({
       const remSec = estimateSessionRemainingSec(sess, sess.currentIdx, sess.lastSegFrac, nextRate);
       setReadAloudProgress((prev) => (prev ? { ...prev, remainingSec: remSec } : prev));
     }
-  }, []);
+  }, [readAloudSessionRef]);
 
   const startMessageReadAloud = useCallback(
     async (msg: AiChatMessageRecord) => {
@@ -286,6 +322,10 @@ export function useReadAloud({
       };
       readAloudSessionRef.current = sessionObj;
       readAloudSeekTargetRef.current = null;
+      if (callActiveRef.current) {
+        onBumpSttStreamGen?.();
+        onCallPhaseChange('ai_speaking');
+      }
       let doneChars = 0;
 
       const snippetFor = (idx: number) => {
@@ -418,10 +458,36 @@ export function useReadAloud({
           readAloudSeekTargetRef.current = null;
           setTtsScrubHover(null);
           setReadAloudProgress(null);
+          if (echoCooldownUntilRef) {
+            echoCooldownUntilRef.current = performance.now() + 650;
+          }
+          if (screenSubAiCooldownUntilRef) {
+            screenSubAiCooldownUntilRef.current = Date.now() + 700;
+          }
+          if (callActiveRef.current && !busyRef.current && !speechDrainingRef.current) {
+            onCallPhaseChange(
+              callMicLiveRef.current && !callMicMutedRef.current ? 'listening' : 'idle',
+            );
+          }
         }
       }
     },
-    [aiConfigRef, speechDrainingRef, speechQueueRef, speechSessionSeqRef, stopReadAloud],
+    [
+      aiConfigRef,
+      busyRef,
+      callActiveRef,
+      callMicLiveRef,
+      callMicMutedRef,
+      echoCooldownUntilRef,
+      onBumpSttStreamGen,
+      onCallPhaseChange,
+      readAloudSessionRef,
+      screenSubAiCooldownUntilRef,
+      speechDrainingRef,
+      speechQueueRef,
+      speechSessionSeqRef,
+      stopReadAloud,
+    ],
   );
 
   const startLiveStreamingReadAloud = useCallback(
@@ -568,6 +634,10 @@ export function useReadAloud({
             pendingLocalFrac = 0;
 
             updateLiveProg(i, startFrac, 'loading');
+            if (callActiveRef.current) {
+              onBumpSttStreamGen?.();
+              onCallPhaseChange('ai_speaking');
+            }
             const urlP = getOrPrefetch(i);
             if (i + 1 < sessionObj.segments.length) void getOrPrefetch(i + 1);
             if (i + 2 < sessionObj.segments.length) void getOrPrefetch(i + 2);
@@ -577,7 +647,10 @@ export function useReadAloud({
             if (mySeq !== readAloudSeqRef.current) return;
             if (readAloudSeekTargetRef.current !== null) continue;
 
-            if (callActiveRef.current) onCallPhaseChange('speaking');
+            if (callActiveRef.current) {
+              onBumpSttStreamGen?.();
+              onCallPhaseChange('ai_speaking');
+            }
             updateLiveProg(i, startFrac, 'playing');
             const playbackRate = Math.max(0.5, Math.min(2.0, readAloudRateRef.current || 1.0));
 
@@ -614,7 +687,13 @@ export function useReadAloud({
             liveTtsGeneratingRef.current = false;
             setTtsScrubHover(null);
             setReadAloudProgress(null);
-            if (callActiveRef.current && !busyRef.current) {
+            if (echoCooldownUntilRef) {
+              echoCooldownUntilRef.current = performance.now() + 650;
+            }
+            if (screenSubAiCooldownUntilRef) {
+              screenSubAiCooldownUntilRef.current = Date.now() + 700;
+            }
+            if (callActiveRef.current && !busyRef.current && !speechDrainingRef.current) {
               onCallPhaseChange(
                 callMicLiveRef.current && !callMicMutedRef.current ? 'listening' : 'idle',
               );
@@ -630,8 +709,12 @@ export function useReadAloud({
       callActiveRef,
       callMicLiveRef,
       callMicMutedRef,
+      echoCooldownUntilRef,
       muted,
+      onBumpSttStreamGen,
       onCallPhaseChange,
+      readAloudSessionRef,
+      screenSubAiCooldownUntilRef,
       speechDrainingRef,
       speechQueueRef,
       speechSessionSeqRef,
@@ -666,7 +749,7 @@ export function useReadAloud({
       liveTtsNotifyResolverRef.current = null;
       r();
     }
-  }, []);
+  }, [readAloudSessionRef]);
 
   const finishLiveReadAloudStream = useCallback(() => {
     liveTtsGeneratingRef.current = false;
@@ -696,7 +779,7 @@ export function useReadAloud({
       liveTtsNotifyResolverRef.current = null;
       r();
     }
-  }, []);
+  }, [readAloudSessionRef]);
 
   return {
     readAloudRate,

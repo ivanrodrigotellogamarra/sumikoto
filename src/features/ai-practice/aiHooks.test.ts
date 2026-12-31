@@ -104,6 +104,93 @@ describe('useReadAloud', () => {
     expect(result.current.readAloudProgress).toBeNull();
     expect(soundEngine.stopVoice).toHaveBeenCalled();
   });
+
+  it('keeps live call read-aloud running across generation end and uses ai_speaking instead of speaking', async () => {
+    const resolvers: Array<() => void> = [];
+    vi.spyOn(soundEngine, 'prefetchTts').mockImplementation(
+      async (text) => `blob:${text}`,
+    );
+    vi.spyOn(soundEngine, 'playUrlAsyncWithProgress').mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolvers.push(() => resolve(true));
+        }),
+    );
+
+    const onCallPhaseChange = vi.fn();
+    const onBumpSttStreamGen = vi.fn();
+    const busyRef = makeRef(true);
+    const echoCooldownUntilRef = makeRef(0);
+    const screenSubAiCooldownUntilRef = makeRef(0);
+    const readAloudSessionRef = makeRef<import('./aiPracticeUtils').ReadAloudSessionState | null>(
+      null,
+    );
+
+    const { result } = renderHook(() =>
+      useReadAloud({
+        aiConfigRef: makeRef<AiConfig>({
+          ...DEFAULT_AI_CONFIG,
+          voiceProvider: 'native',
+        }),
+        muted: false,
+        voiceVolume: 0.9,
+        callActiveRef: makeRef(true),
+        callMicLiveRef: makeRef(true),
+        callMicMutedRef: makeRef(false),
+        busyRef,
+        speechSessionSeqRef: makeRef(0),
+        speechQueueRef: makeRef([]),
+        speechDrainingRef: makeRef(false),
+        readAloudSessionRef,
+        echoCooldownUntilRef,
+        screenSubAiCooldownUntilRef,
+        onBumpSttStreamGen,
+        onCallPhaseChange,
+      }),
+    );
+
+    act(() => {
+      result.current.startLiveStreamingReadAloud('m_live', 'es_only');
+      result.current.appendLiveReadAloudSentence('Primera frase.', 'es_only');
+      result.current.appendLiveReadAloudSentence('Segunda frase.', 'es_only');
+    });
+
+    await waitFor(() => {
+      expect(resolvers.length).toBe(1);
+    });
+    expect(onCallPhaseChange).toHaveBeenCalledWith('ai_speaking');
+    expect(onCallPhaseChange).not.toHaveBeenCalledWith('speaking');
+    expect(onBumpSttStreamGen).toHaveBeenCalled();
+
+    // Generation finishes while segment 1 is still playing -> must NOT stop speech
+    act(() => {
+      result.current.finishLiveReadAloudStream();
+      busyRef.current = false;
+    });
+    expect(readAloudSessionRef.current).not.toBeNull();
+    expect(onCallPhaseChange).not.toHaveBeenCalledWith('listening');
+
+    // Finish segment 1 -> segment 2 must play next
+    await act(async () => {
+      resolvers[0]();
+    });
+    await waitFor(() => {
+      expect(resolvers.length).toBe(2);
+    });
+    expect(onCallPhaseChange).not.toHaveBeenCalledWith('listening');
+
+    // Finish segment 2 -> only now advance echo cooldown and return to listening
+    const beforeDone = performance.now();
+    await act(async () => {
+      resolvers[1]();
+    });
+    await waitFor(() => {
+      expect(onCallPhaseChange).toHaveBeenLastCalledWith('listening');
+    });
+    expect(readAloudSessionRef.current).toBeNull();
+    expect(echoCooldownUntilRef.current).toBeGreaterThan(beforeDone);
+    expect(onCallPhaseChange).not.toHaveBeenCalledWith('speaking');
+  });
 });
 
 describe('useLiveSubtitles', () => {

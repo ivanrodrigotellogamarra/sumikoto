@@ -68,6 +68,7 @@ import { AiModelSelector, AiPillComposer } from './AiPillComposer';
 import {
   shortModelLabel,
   type AiSubTab,
+  type ReadAloudSessionState,
 } from './aiPracticeUtils';
 import { AiSetupWizard } from './AiSetupWizard';
 import { AiSidebar } from './AiSidebar';
@@ -241,7 +242,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     }[]
   >([]);
   const speechDrainingRef = useRef(false);
-  const readAloudSessionRef = useRef<unknown>(null);
+  const readAloudSessionRef = useRef<ReadAloudSessionState | null>(null);
   const startLiveTtsRef = useRef<((msgId: string, langMode: AiLanguageMode) => void) | null>(null);
   const stopReadAloudRef = useRef<() => void>(() => {});
   const appendLiveReadAloudSentenceRef = useRef<(text: string, langMode: AiLanguageMode) => void>(
@@ -402,6 +403,8 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     callScreenSubsOnRef,
     screenStreamRef,
     recentScreenSubEntriesRef,
+    speechDrainingRef,
+    readAloudSessionRef,
     chatInputRef,
     stopCameraResourcesRef,
     stopScreenShareResourcesRef,
@@ -543,6 +546,10 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     screenObsElapsedSecRef,
     finishScreenObservationRef: media.finishScreenObservationRef,
     readAloudSessionRef,
+    busyRef,
+    speechSessionSeqRef,
+    speechQueueRef,
+    speechDrainingRef,
     startLiveTtsRef,
     stopReadAloudRef,
     appendLiveReadAloudSentenceRef,
@@ -562,10 +569,6 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     setChatUnpinned,
     closePopovers,
   });
-  busyRef.current = chatStream.busyRef.current;
-  speechSessionSeqRef.current = chatStream.speechSessionSeqRef.current;
-  speechQueueRef.current = chatStream.speechQueueRef.current;
-  speechDrainingRef.current = chatStream.speechDrainingRef.current;
   resetStreamingAndVoiceRef.current = chatStream.resetStreamingAndVoice;
   sendFullTurnRef.current = chatStream.sendTurn;
   sendTurnRef.current = (payload) => chatStream.sendTurn(payload);
@@ -586,13 +589,16 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
     callActiveRef: liveCall.callActiveRef,
     callMicLiveRef: liveCall.callMicLiveRef,
     callMicMutedRef: liveCall.callMicMutedRef,
-    busyRef: chatStream.busyRef,
-    speechSessionSeqRef: chatStream.speechSessionSeqRef,
-    speechQueueRef: chatStream.speechQueueRef,
-    speechDrainingRef: chatStream.speechDrainingRef,
+    busyRef,
+    speechSessionSeqRef,
+    speechQueueRef,
+    speechDrainingRef,
+    readAloudSessionRef,
+    echoCooldownUntilRef: liveCall.echoCooldownUntilRef,
+    screenSubAiCooldownUntilRef: subs.screenSubAiCooldownUntilRef,
+    onBumpSttStreamGen: liveCall.bumpSttStreamGen,
     onCallPhaseChange: liveCall.setCallPhase,
   });
-  readAloudSessionRef.current = readAloud.readAloudSessionRef.current;
   startLiveTtsRef.current = readAloud.startLiveStreamingReadAloud;
   stopReadAloudRef.current = readAloud.stopReadAloud;
   appendLiveReadAloudSentenceRef.current = readAloud.appendLiveReadAloudSentence;

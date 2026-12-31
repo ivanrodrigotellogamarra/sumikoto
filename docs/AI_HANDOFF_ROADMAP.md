@@ -8,14 +8,14 @@ Este documento sirve como **memoria técnica viva** dentro del repositorio para 
 
 ## 1. Estado actual verificado
 
-- **Rama principal**: `main` (último commit verificado en remoto: **`957b63e`**, modelo activo en píldoras `Auto · <modelo>` + ranking `gemma-4-26b-a4b-it` sobre `gemma-4-31b-it` en chat normal listos para push).
+- **Rama principal**: `main` (último commit verificado en remoto: **`0d4860a`**, fix de corte prematuro de voz/lectura en modo llamada listo para push).
 - **Rama histórica**: `refactor/solid-tests-storybook` se conserva en `5d56bc4` (todo su contenido ya fue fusionado por fast-forward a `main`).
-- **Suites de verificación (estado local sobre `957b63e`)**:
+- **Suites de verificación (estado local sobre `0d4860a`)**:
   - `npm run test:py` (Python 3.11 en `%APPDATA%\sumikoto\stt_venv`): **55/55 OK**
   - `node --check` sobre `electron/main.cjs`, `preload.cjs`, `subtitle_preload.cjs`, módulos de `electron/main/` y scripts `.cjs`: **OK** (17 archivos)
   - `npm run typecheck`: **0 errores**
   - `npm run lint`: **0 errores, 0 warnings**
-  - `npm test` (Vitest): **63/63 archivos, 352/352 tests OK** *(incluye modelo `Auto` resuelto en `AiModelSelector`, tooltip de modelo en `AiMessageBubble.test.tsx`, y prioridad `gemma-4-26b-a4b-it` sobre `gemma-4-31b-it` en `modelCatalog.test.ts`)*
+  - `npm test` (Vitest): **63/63 archivos, 354/354 tests OK** *(incluye regresión de lectura continua en llamada `useReadAloud` y bloqueo síncrono de mic en `useLiveVoiceCall`)*
   - `npm run build-storybook`: **OK** (24 stories, incluyendo `AiSetupWizard.stories.tsx` y `SubtitleHistoryModal.stories.tsx`)
   - `npm run build` (Vite 6): **OK**, sin warnings de chunk
     - Bundle inicial `dist/assets/index-*.js`: **373.98 kB** (`116.32 kB` gzip) — muy debajo del límite de 500 kB.
@@ -203,7 +203,10 @@ Probados en vivo en `%APPDATA%\sumikoto\stt_venv` (entorno aislado) con WAV ES d
 ---
 
 ## 6. Historial reciente resumido (de más nuevo a más antiguo)
-- `(local)` — **Modelo `Auto` activo en píldora inferior y superior + ranking `gemma-4-26b-a4b-it` sobre `gemma-4-31b-it` en chat normal**:
+- `(local)` — **Fix corte prematuro de voz/lectura al terminar respuesta en modo llamada**:
+  - **`useReadAloud.ts`**: `startLiveStreamingReadAloud` ponía `callPhase = 'speaking'` (usuario hablando) en lugar de `'ai_speaking'`, abriendo el micrófono apenas `busyRef` pasaba a `false` y cortando su propia voz. Ahora marca `ai_speaking` + `onBumpSttStreamGen()` antes de pedir y reproducir cada tramo, acepta `readAloudSessionRef`/`echoCooldownUntilRef`/`screenSubAiCooldownUntilRef` compartidos, y aplica cooldown anti-eco al finalizar o detener.
+  - **`useLiveVoiceCall.ts` / `useAiChatStream.ts` / `AiPracticeModal.tsx`**: `setCallPhaseSync` actualiza `callPhaseRef.current` de forma síncrona; las guardas del micrófono comprueban `isAiAudioPlaying()` (`ai_speaking || speechDrainingRef || readAloudSessionRef`); `AiPracticeModal` comparte los refs reales entre los tres hooks sin copias desfasadas por render; `drainSpeechQueue` marca `ai_speaking` de inmediato y no vuelve a `listening` si `readAloudSessionRef` sigue activo; `enqueueSpeechSentence` trocea frases mono `> 170` chars con `splitLongChunk` para evitar recorte silencioso en `prefetchTts`. Tests: Vitest **63/63 (354/354)**, Python **55/55**, `node --check` **17/17**, bundle **373.98 kB**.
+- `0d4860a` — **Modelo `Auto` activo en píldora inferior y superior + ranking `gemma-4-26b-a4b-it` sobre `gemma-4-31b-it` en chat normal**:
   - **Visibilidad en píldoras (`useAiChatStream.ts`, `AiPracticeModal.tsx`, `AiPillComposer.tsx`, `AiMessageBubble.tsx`, CSS `13`/`16`)**: `resolvedAutoModelId` (actualizado en `onModelResolved` y restaurado al abrir sesión con `Auto` activo; limpiado al elegir modelo manualmente, apagar `Auto` o crear/borrar sesión) ahora se muestra directamente en el botón `Auto · <modelo> ▾` del compositor y en la píldora superior derecha (`shortModelLabel(effectiveModelId)` + tooltip con modelo preferido). Eliminado el chip redundante `.ai-msg-model-tag` debajo de la burbuja finalizada (el modelo sigue visible en el tooltip de `.ai-msg-metrics` y durante streaming).
   - **Ranking `IA en Automático` (`modelCatalog.ts`)**: `gemma-4-31b` (31B denso, propenso a colas de 30–60 s en tier gratuito) movido a `HEAVY_MODEL_RE` y `gemma-4-26b` (MoE ~3.8B activos, ~1–2 s) priorizado en `BALANCED_CHAT_RE`; `gemma-4-31b-it` sigue reservado para `analysis` y `code`. Tests: Vitest **63/63 (352/352)**, Python **55/55**, `node --check` **17/17**, bundle **373.98 kB**.
 - `957b63e` — **Modelo real visible por burbuja (en streaming y al finalizar) + toggle rápido `IA en Automático` en el selector de modelos**:
