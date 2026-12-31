@@ -104,6 +104,7 @@ describe('AiPillComposer & AiModelSelector', () => {
         onCloseThinkingSubmenu={vi.fn()}
         onToggleThinkingSubmenu={vi.fn()}
         onSelectThinkingLevel={onSelectThinkingLevel}
+        onToggleAutoRoute={vi.fn()}
         onOpenConnectModal={vi.fn()}
       />,
     );
@@ -145,6 +146,7 @@ describe('AiPillComposer & AiModelSelector', () => {
         onCloseThinkingSubmenu={vi.fn()}
         onToggleThinkingSubmenu={vi.fn()}
         onSelectThinkingLevel={vi.fn()}
+        onToggleAutoRoute={vi.fn()}
         onOpenConnectModal={vi.fn()}
       />,
     );
@@ -160,5 +162,73 @@ describe('AiPillComposer & AiModelSelector', () => {
     expect(screen.getByRole('option', { name: /qwen4-35b-a3b/ })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /Nivel de pensamiento/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Conectar IA y voz/ })).toBeInTheDocument();
+  });
+
+  it('toggles IA en Automático directly below Nivel de pensamiento inside AiModelSelector', async () => {
+    const user = userEvent.setup();
+    const onToggleAutoRoute = vi.fn();
+    const { rerender } = render(
+      <AiModelSelector
+        direction="down"
+        aiConfig={{
+          ...DEFAULT_AI_CONFIG,
+          provider: 'gemini',
+          model: 'gemma-4-31b-it',
+          autoRouteEnabled: false,
+        }}
+        aiReady
+        modelChoices={[{ id: 'gemma-4-31b-it', label: 'gemma-4-31b-it', desc: 'Capa gratis' }]}
+        modelMenuOpen
+        thinkingSubmenuOpen={false}
+        thinkingFlipLeft={false}
+        modelWrapRef={createRef<HTMLDivElement>()}
+        thinkingAnchorRef={createRef<HTMLDivElement>()}
+        onToggleModelMenu={vi.fn()}
+        onSelectModel={vi.fn()}
+        onOpenThinkingSubmenu={vi.fn()}
+        onCloseThinkingSubmenu={vi.fn()}
+        onToggleThinkingSubmenu={vi.fn()}
+        onSelectThinkingLevel={vi.fn()}
+        onToggleAutoRoute={onToggleAutoRoute}
+        onOpenConnectModal={vi.fn()}
+      />,
+    );
+
+    const autoBtn = screen.getByRole('menuitemcheckbox', { name: /IA en Automático/ });
+    expect(autoBtn).toHaveAttribute('aria-checked', 'false');
+    expect(autoBtn).toHaveTextContent('Apagado');
+    await user.click(autoBtn);
+    expect(onToggleAutoRoute).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <AiModelSelector
+        direction="down"
+        aiConfig={{
+          ...DEFAULT_AI_CONFIG,
+          provider: 'gemini',
+          model: 'gemma-4-31b-it',
+          autoRouteEnabled: true,
+        }}
+        aiReady
+        modelChoices={[{ id: 'gemma-4-31b-it', label: 'gemma-4-31b-it', desc: 'Capa gratis' }]}
+        modelMenuOpen
+        thinkingSubmenuOpen={false}
+        thinkingFlipLeft={false}
+        modelWrapRef={createRef<HTMLDivElement>()}
+        thinkingAnchorRef={createRef<HTMLDivElement>()}
+        onToggleModelMenu={vi.fn()}
+        onSelectModel={vi.fn()}
+        onOpenThinkingSubmenu={vi.fn()}
+        onCloseThinkingSubmenu={vi.fn()}
+        onToggleThinkingSubmenu={vi.fn()}
+        onSelectThinkingLevel={vi.fn()}
+        onToggleAutoRoute={onToggleAutoRoute}
+        onOpenConnectModal={vi.fn()}
+      />,
+    );
+
+    const autoOnBtn = screen.getByRole('menuitemcheckbox', { name: /IA en Automático/ });
+    expect(autoOnBtn).toHaveAttribute('aria-checked', 'true');
+    expect(autoOnBtn).toHaveTextContent('Activo');
   });
 });

@@ -26,6 +26,12 @@ import {
   type TtsScrubHoverState,
 } from './aiPracticeUtils';
 
+const displayModelName = (raw?: string): string => {
+  const clean = (raw || '').trim();
+  if (!clean) return '';
+  return clean.split('/').pop() || clean;
+};
+
 export interface AiMessageBubbleProps {
   message: AiChatMessageRecord;
   idx: number;
@@ -209,6 +215,7 @@ export const AiMessageBubble: React.FC<AiMessageBubbleProps> = ({
                 </span>
               ) : (
                 <span>
+                  {liveGenStats.modelId ? `${displayModelName(liveGenStats.modelId)} · ` : ''}
                   {liveGenStats.estOutputTokens > 0
                     ? `${formatDurationSec(liveGenStats.elapsedMs)} · ~${liveGenStats.estOutputTokens} tok${
                         liveGenStats.elapsedMs >= 300
@@ -263,6 +270,14 @@ export const AiMessageBubble: React.FC<AiMessageBubbleProps> = ({
           >
             {isCopied ? <IconCheck /> : <IconCopy />}
           </button>
+          {m.metrics?.modelId ? (
+            <span
+              className="ai-msg-model-tag"
+              title={`Modelo que respondió: ${m.metrics.modelId}`}
+            >
+              {displayModelName(m.metrics.modelId)}
+            </span>
+          ) : null}
           {m.wordCount ? (
             <span className="ai-msg-metrics">
               {m.wordCount.toLocaleString('es-ES')}
@@ -272,7 +287,7 @@ export const AiMessageBubble: React.FC<AiMessageBubbleProps> = ({
           {m.metrics ? (
             <span
               className="ai-msg-metrics"
-              title={`Tiempo: ${formatDurationSec(m.metrics.durationMs)} · Entrada: ${m.metrics.inputTokens} tok · Salida: ${m.metrics.outputTokens} tok · Total: ${m.metrics.totalTokens} tok${
+              title={`${m.metrics.modelId ? `Modelo: ${m.metrics.modelId} · ` : ''}Tiempo: ${formatDurationSec(m.metrics.durationMs)} · Entrada: ${m.metrics.inputTokens} tok · Salida: ${m.metrics.outputTokens} tok · Total: ${m.metrics.totalTokens} tok${
                 m.metrics.durationMs > 0
                   ? ` · Velocidad: ${(m.metrics.outputTokens / (m.metrics.durationMs / 1000)).toFixed(1)} tok/s`
                   : ''

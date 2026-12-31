@@ -89,6 +89,7 @@ export interface LiveGenStatsState {
   estInputTokens: number;
   estOutputTokens: number;
   firstTokenAt: number | null;
+  modelId?: string;
 }
 
 export interface GenProgressState {
@@ -1096,6 +1097,7 @@ export function useAiChatStream({
           estInputTokens: estInputWithMedia,
           estOutputTokens: 0,
           firstTokenAt: null,
+          modelId: cfg.autoRouteEnabled ? undefined : cfg.model,
         });
         setGenProgress({
           msgId: streamId,
@@ -1241,6 +1243,9 @@ export function useAiChatStream({
                     onModelResolved: (info) => {
                       resolvedModelId = info.model;
                       resolvedProvider = info.provider;
+                      setLiveGenStats((prev) =>
+                        prev && prev.msgId === streamId ? { ...prev, modelId: info.model } : prev,
+                      );
                     },
                     onUsage: (u) => {
                       chunkUsage = u;
@@ -1527,6 +1532,9 @@ export function useAiChatStream({
               onModelResolved: (info) => {
                 resolvedModelId = info.model;
                 resolvedProvider = info.provider;
+                setLiveGenStats((prev) =>
+                  prev && prev.msgId === streamId ? { ...prev, modelId: info.model } : prev,
+                );
               },
               onUsage: (u) => {
                 reportedUsage = u;

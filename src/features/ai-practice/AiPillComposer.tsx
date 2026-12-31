@@ -8,7 +8,14 @@ import {
 } from '../../core/aiProviders';
 import { soundEngine } from '../../core/audio';
 import type { AiConfig, AiLanguageMode, AiSttQuality, AiThinkingLevel } from '../../types/app';
-import { IconCallWaves, IconGear, IconMic, IconStop, IconThinking } from './AiIcons';
+import {
+  IconAutoRoute,
+  IconCallWaves,
+  IconGear,
+  IconMic,
+  IconStop,
+  IconThinking,
+} from './AiIcons';
 import { THINKING_LEVEL_LABELS, THINKING_LEVEL_OPTIONS, shortModelLabel } from './aiPracticeUtils';
 
 export interface AiModelChoice {
@@ -33,6 +40,7 @@ export interface AiModelSelectorProps {
   onCloseThinkingSubmenu: () => void;
   onToggleThinkingSubmenu: () => void;
   onSelectThinkingLevel: (level: AiThinkingLevel) => void;
+  onToggleAutoRoute: () => void;
   onOpenConnectModal: () => void;
 }
 
@@ -52,6 +60,7 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
   onCloseThinkingSubmenu,
   onToggleThinkingSubmenu,
   onSelectThinkingLevel,
+  onToggleAutoRoute,
   onOpenConnectModal,
 }) => {
   const [modelQuery, setModelQuery] = React.useState('');
@@ -215,6 +224,27 @@ export const AiModelSelector: React.FC<AiModelSelectorProps> = ({
                 </div>
               ) : null}
             </div>
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={Boolean(aiConfig.autoRouteEnabled)}
+              className={`ai-popover-item ai-auto-toggle-item ${aiConfig.autoRouteEnabled ? 'is-on' : ''}`}
+              title="Activar o desactivar selección automática de modelo según cada petición"
+              onClick={() => {
+                soundEngine.playHover();
+                onToggleAutoRoute();
+              }}
+            >
+              <span className="ai-pop-ico" aria-hidden="true">
+                <IconAutoRoute />
+              </span>
+              <span>IA en Automático</span>
+              <span
+                className={`ai-thinking-current-tag ai-auto-state-tag ${aiConfig.autoRouteEnabled ? 'is-on' : ''}`}
+              >
+                {aiConfig.autoRouteEnabled ? 'Activo' : 'Apagado'}
+              </span>
+            </button>
             <button type="button" className="ai-popover-item" onClick={onOpenConnectModal}>
               <span className="ai-pop-ico" aria-hidden="true">
                 <IconGear />

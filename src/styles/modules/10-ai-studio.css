@@ -1378,6 +1378,11 @@
   flex-shrink: 0;
 }
 
+.ai-auto-state-tag.is-on {
+  background: rgba(158, 42, 32, 0.14);
+  color: #9e2a20;
+}
+
 .ai-thinking-trigger .ai-sub-chevron {
   margin-left: 2px;
 }

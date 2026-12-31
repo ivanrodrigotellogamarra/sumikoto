@@ -432,3 +432,20 @@ export const IconEye: React.FC<{ off?: boolean }> = ({ off }) => (
     )}
   </svg>
 );
+
+export const IconAutoRoute: React.FC = () => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <polyline points="17 2 21 6 17 10" />
+    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+    <polyline points="7 22 3 18 7 14" />
+    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+  </svg>
+);

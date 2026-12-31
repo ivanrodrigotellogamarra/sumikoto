@@ -14,6 +14,7 @@ export interface LiveGenStats {
   estInputTokens: number;
   estOutputTokens: number;
   firstTokenAt: number | null;
+  modelId?: string;
 }
 
 export interface GenProgressState {

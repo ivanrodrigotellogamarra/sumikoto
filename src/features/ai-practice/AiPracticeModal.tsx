@@ -1639,6 +1639,9 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
         setModelMenuOpen(false);
         void updateAiPrefs({ thinkingLevel: level });
       }}
+      onToggleAutoRoute={() => {
+        void updateAiPrefs({ autoRouteEnabled: !aiConfig.autoRouteEnabled });
+      }}
       onOpenConnectModal={openConnectModal}
     />
   );

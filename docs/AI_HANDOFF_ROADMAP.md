@@ -8,18 +8,18 @@ Este documento sirve como **memoria técnica viva** dentro del repositorio para 
 
 ## 1. Estado actual verificado
 
-- **Rama principal**: `main` (último commit verificado en remoto: **`4b4a12a`**, fix `400 BadRequest` thinkingConfig + caché de estilo y cooldown de salud en `IA en Automático` listo para push).
+- **Rama principal**: `main` (último commit verificado en remoto: **`0753eda`**, etiqueta del modelo real en burbujas + toggle rápido `IA en Automático` bajo `Nivel de pensamiento` listos para push).
 - **Rama histórica**: `refactor/solid-tests-storybook` se conserva en `5d56bc4` (todo su contenido ya fue fusionado por fast-forward a `main`).
-- **Suites de verificación (estado local sobre `4b4a12a`)**:
+- **Suites de verificación (estado local sobre `0753eda`)**:
   - `npm run test:py` (Python 3.11 en `%APPDATA%\sumikoto\stt_venv`): **55/55 OK**
   - `node --check` sobre `electron/main.cjs`, `preload.cjs`, `subtitle_preload.cjs`, módulos de `electron/main/` y scripts `.cjs`: **OK** (17 archivos)
   - `npm run typecheck`: **0 errores**
   - `npm run lint`: **0 errores, 0 warnings**
-  - `npm test` (Vitest): **63/63 archivos, 349/349 tests OK** *(incluye caché/fallback `thinkingLevel → thinkingBudget` en `geminiAdapter` y cooldown `404`/`503`/`401` en `IA en Automático`)*
+  - `npm test` (Vitest): **63/63 archivos, 350/350 tests OK** *(incluye badge de modelo en `AiMessageBubble.test.tsx`, toggle `IA en Automático` en `AiPillComposer.test.tsx`, caché `thinkingConfig` y cooldown de salud)*
   - `npm run build-storybook`: **OK** (24 stories, incluyendo `AiSetupWizard.stories.tsx` y `SubtitleHistoryModal.stories.tsx`)
   - `npm run build` (Vite 6): **OK**, sin warnings de chunk
     - Bundle inicial `dist/assets/index-*.js`: **373.98 kB** (`116.32 kB` gzip) — muy debajo del límite de 500 kB.
-    - Modales pesados cargados bajo demanda: `AiPracticeModal` (~337.0 kB), `kotobakoWords` (~154.8 kB), `PracticeModal` (~151.5 kB), `ImportDeckModal` (~52.7 kB), `OptionsModal` (~33.1 kB), `KanjiModal` (~29.6 kB), `KanaModal` (~28.0 kB), `SumiCombobox` (~4.5 kB).
+    - Modales pesados cargados bajo demanda: `AiPracticeModal` (~338.5 kB), `kotobakoWords` (~154.8 kB), `PracticeModal` (~151.5 kB), `ImportDeckModal` (~52.7 kB), `OptionsModal` (~33.1 kB), `KanjiModal` (~29.6 kB), `KanaModal` (~28.0 kB), `SumiCombobox` (~4.5 kB).
   - Empaquetado offline Windows (`npm run build:exe`): **OK** (`release/SUMIKOTO 1.0.0.exe` = **358.2 MB**).
   - Runtime real Electron **35.7.5** en Windows (`win32`): **PASS** (`safeStorageAvailable: true`, `dpapiRoundTripOk: true`, `encryptedDiffers: true`, `setShapeAvailable: true`, `setShapeCallsOk: true`, `screenSourceCount: 1`).
   - CI en GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)): ejecuta Node 22 + Python 3.11 (`npm ci`, `typecheck`, `lint`, `test`, `unittest`, `build`).
@@ -203,7 +203,10 @@ Probados en vivo en `%APPDATA%\sumikoto\stt_venv` (entorno aislado) con WAV ES d
 ---
 
 ## 6. Historial reciente resumido (de más nuevo a más antiguo)
-- `(local)` — **Fix latencia `8.1 s` en Gemini/Gemma 4 (`400 BadRequest` → `thinkingConfig: null` → 267 tokens ocultos) + cooldown de salud en `IA en Automático`**:
+- `(local)` — **Modelo real visible por burbuja (en streaming y al finalizar) + toggle rápido `IA en Automático` en el selector de modelos**:
+  - **Visibilidad del modelo (`aiPracticeUtils.ts`, `useAiChatStream.ts`, `AiMessageBubble.tsx`, CSS `13`/`16`)**: propagado `modelId` en `LiveGenStats`/`onModelResolved` para mostrar qué modelo respondió tanto en streaming como en la etiqueta compacta `.ai-msg-model-tag` (y tooltip) de cada respuesta, con soporte oscuro y `0px` en Pixel Art.
+  - **Toggle rápido `IA en Automático` (`AiIcons.tsx`, `AiPillComposer.tsx`, `AiPracticeModal.tsx`, CSS `10`/`11`)**: añadido botón `menuitemcheckbox` (`IconAutoRoute` + estado `Activo`/`Apagado`) directamente debajo de **`Nivel de pensamiento`** en `.ai-model-pop-footer` para encender/apagar el modo automático sin abrir configuración. Tests: Vitest **63/63 (350/350)**, Python **55/55**, `node --check` **17/17**, bundle **373.98 kB**, `SUMIKOTO 1.0.0.exe` (**358.2 MB**).
+- `0753eda` — **Fix latencia `8.1 s` en Gemini/Gemma 4 (`400 BadRequest` → `thinkingConfig: null` → 267 tokens ocultos) + cooldown de salud en `IA en Automático`**:
   - **Diagnóstico real (Google AI Studio + métricas de sesión)**: la respuesta `"hola"` de `37` chars gastó `276` tokens de salida (~`267` ocultos) en `8,121 ms`, con `1 × 400 BadRequest`, `1 × 404 NotFound` y `1 × 503 ServiceUnavailable` en el tier gratuito (RTT real a `generativelanguage.googleapis.com`: `971 ms` frío / `174 ms` caliente).
   - **Fix (`thinking.ts`, `geminiAdapter.ts`)**: `gemma-4` envía solo `thinkingLevel: 'minimal' | 'high'`, `gemini-3`/`gemini-4`/`*-latest` envían `thinkingLevel` (`minimal`/`low`/`high`) y `gemini-2.5` mantiene `thinkingBudget`. En `geminiAdapter.ts`, `buildGeminiThinkingCandidates` prueba `thinkingLevel → thinkingBudget → low → null` (nunca `thinkingBudget` ni `low` en `gemma-4`) y cachea en memoria el estilo ganador por modelo (`resetGeminiThinkingCache()`) para evitar el `400` y el fallback a pensamiento ilimitado en los siguientes turnos.
   - **Cooldown y métricas reales (`registry.ts`, `useAiSetupHandlers.ts`, `useAiChatStream.ts`)**: `modelCooldownUntil`/`providerCooldownUntil` (`5 min` en auth/red, `10 min` en `404`, `60 s` en `503`/`429`/`500`) priorizan candidatos sanos desde el siguiente turno (limpiado al guardar config en `handleSaveConfig`) y `turnMetrics` registra ahora `resolvedModelId`/`resolvedProvider` vía `onModelResolved`. Tests: Vitest **63/63 (349/349)**, Python **55/55**, `node --check` **17/17**, bundle **373.98 kB**, `SUMIKOTO 1.0.0.exe` (**358.2 MB**).

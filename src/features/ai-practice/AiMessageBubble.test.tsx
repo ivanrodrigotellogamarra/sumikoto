@@ -24,6 +24,7 @@ const ASSISTANT_MSG: AiChatMessageRecord = {
     costUsd: 0.001,
     isLocal: false,
     isEstimated: false,
+    modelId: 'gemma-4-26b-a4b-it',
   },
   researchTrace: {
     rounds: 2,
@@ -123,6 +124,7 @@ describe('AiMessageBubble', () => {
     render(<AiMessageBubble {...makeProps({ onToggleReadAloud, onOpenExternalUrl })} />);
 
     expect(screen.getByText('¡Hola!')).toBeInTheDocument();
+    expect(screen.getByText('gemma-4-26b-a4b-it')).toBeInTheDocument();
     expect(screen.getByText(/120→80 tok/)).toBeInTheDocument();
     expect(screen.getByText(/Investigación Ultra/)).toBeInTheDocument();
     expect(screen.getByText(/Fuentes web · 1 fuente/)).toBeInTheDocument();
@@ -159,11 +161,13 @@ describe('AiMessageBubble', () => {
             estInputTokens: 50,
             estOutputTokens: 20,
             firstTokenAt: 200,
+            modelId: 'google/gemini-2.5-flash',
           },
           onStopGeneration,
         })}
       />,
     );
+    expect(screen.getByText(/gemini-2.5-flash ·/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Detener' }));
     expect(onStopGeneration).toHaveBeenCalledTimes(1);
   });

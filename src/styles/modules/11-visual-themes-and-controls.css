@@ -1702,6 +1702,11 @@
   color: var(--dk-muted);
 }
 
+.viewport-shell.theme-dark .ai-auto-state-tag.is-on {
+  background: rgba(201, 61, 48, 0.22);
+  color: #f08a7e;
+}
+
 .viewport-shell.theme-dark .ai-model-search-input {
   background: var(--dk-surface);
   border-color: var(--dk-border);
