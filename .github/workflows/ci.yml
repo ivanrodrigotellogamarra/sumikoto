@@ -48,3 +48,6 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Electron E2E smoke tests
+        run: xvfb-run -a npm run test:e2e

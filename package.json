@@ -1,6 +1,6 @@
 {
   "name": "sumikoto",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "license": "GPL-3.0-or-later",
   "description": "SUMIKOTO - Herramienta de práctica de japonés (Sumi-e)",
@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:py": "python3 -m unittest discover -s tests/python -v",
+    "test:e2e": "node tests/e2e/run-electron-e2e.cjs",
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.{ts,tsx}\" vitest.config.ts eslint.config.mjs",
     "format:check": "prettier --check \"src/**/*.{ts,tsx}\" vitest.config.ts eslint.config.mjs",

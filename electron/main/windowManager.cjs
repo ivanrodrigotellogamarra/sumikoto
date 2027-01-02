@@ -237,7 +237,7 @@ function createWindowManager({
     mainWindow = win;
     loadWindowContent(win);
     win.once('ready-to-show', () => {
-      if (!win.isDestroyed()) {
+      if (!win.isDestroyed() && process.env.SUMIKOTO_E2E_HIDE_WINDOW !== '1') {
         win.show();
         if (process.platform === 'darwin' && spec.mode === 'fullscreen') {
           win.setFullScreen(true);

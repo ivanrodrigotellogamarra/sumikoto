@@ -1,7 +1,6 @@
 import React from 'react';
 import { AudioSpeakerIcon } from '../../components/AudioIcon';
-import { KotobakoMiniScene } from '../../components/KotobakoMiniScene';
-import { KotobakoRpgArt } from '../../components/KotobakoRpgArt';
+import { KotobakoSceneArtwork } from '../../components/KotobakoSceneArtwork';
 import { soundEngine } from '../../core/audio';
 import type { FullSentenceTarget } from '../../core/japaneseInput';
 import type { KotobakoWord } from '../../data/kotobakoWords';
@@ -185,11 +184,7 @@ export const PracticeStageCard: React.FC<PracticeStageCardProps> = ({
                   draggable={false}
                 />
               ) : currentCard.sceneMotif ? (
-                isPixel ? (
-                  <KotobakoRpgArt word={currentCard as KotobakoWord} />
-                ) : (
-                  <KotobakoMiniScene word={currentCard as KotobakoWord} />
-                )
+                <KotobakoSceneArtwork word={currentCard as KotobakoWord} isPixel={isPixel} />
               ) : (
                 <div className="custom-word-emblem">
                   <span className="custom-word-seal" lang="ja">

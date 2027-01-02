@@ -20,6 +20,10 @@ const { createSttWorkerManager } = require('./main/sttWorker.cjs');
 const { createSubtitleOverlayManager } = require('./main/subtitleOverlay.cjs');
 const { createWindowManager } = require('./main/windowManager.cjs');
 
+if (process.env.SUMIKOTO_USER_DATA_DIR) {
+  app.setPath('userData', process.env.SUMIKOTO_USER_DATA_DIR);
+}
+
 let preferredScreenSourceId = null;
 
 function getSavesDir() {

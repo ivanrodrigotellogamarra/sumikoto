@@ -8,21 +8,20 @@ Este documento sirve como **memoria técnica viva** dentro del repositorio para 
 
 ## 1. Estado actual verificado
 
-- **Rama principal**: `main` (último commit verificado en remoto: **`9d8e087`**, CI GitHub Actions `52978042654` **success**; previos `52972170332` sobre `dc41c91` y `52967518472` sobre `6dc3cda` también **success**).
+- **Rama principal**: `main` (preparando release **`v1.0.1`** sobre `dbdaeb1`).
 - **Rama histórica**: `refactor/solid-tests-storybook` se conserva en `5d56bc4` (todo su contenido ya fue fusionado por fast-forward a `main`).
-- **Suites de verificación (estado verificado sobre `9d8e087`)**:
-  - `npm run test:py` (Python 3.11 en `%APPDATA%\sumikoto\stt_venv`): **55/55 OK**
-  - `node --check` sobre `electron/main.cjs`, `preload.cjs`, `subtitle_preload.cjs`, módulos de `electron/main/` y scripts `.cjs`: **OK** (17 archivos)
+- **Suites de verificación (estado verificado local para `1.0.1`)**:
+  - `npm run test:py` (Python): **57/57 OK**
+  - `node --check` sobre `electron/main.cjs`, `preload.cjs`, `electron/main/*.cjs` y `tests/e2e/*.cjs`: **OK**
   - `npm run typecheck`: **0 errores**
   - `npm run lint`: **0 errores, 0 warnings**
-  - `npm test` (Vitest): **63/63 archivos, 361/361 tests OK** *(incluye `recognizeJapaneseSequenceAsync`, elegibilidad/slots `single`/`word`/`sentence`, `KanjiModal.test.tsx` y guardias **`R-01`**, **`R-07`** y **`R-08`**)*
+  - `npm test` (Vitest): **66/66 archivos, 379/379 tests OK** *(incluye `KotobakoSceneArtwork.test.tsx` y guardias **`R-01`**, **`R-07`**, **`R-08`**, **`R-09`**, **`R-10`**)*
+  - `npm run test:e2e` (Electron 35.7.5 real aislado): **5/5 checks PASS** (puente `window.sumikotoAPI`, onboarding + persistencia `profiles.json`, 5 temas + 0 `<select>`/`<datalist>`, apertura/cierre de modales lazy `OPCIONES`/`IMPORTAR MAZO`/`KANJI`/`PRÁCTICA IA` + `AiSetupWizard`, flujo `COMENZAR` → selector → etapa + arte lazy → resumen → menú)
   - `npm run build-storybook`: **OK** (24 stories, incluyendo `AiSetupWizard.stories.tsx` y `SubtitleHistoryModal.stories.tsx`)
-  - `npm run build` (Vite 6): **OK**, sin warnings de chunk
-    - Bundle inicial `dist/assets/index-*.js`: **374.10 kB** (`116.35 kB` gzip) — muy debajo del límite de 500 kB.
-    - Modales pesados cargados bajo demanda: `AiPracticeModal` (~340.4 kB), `kotobakoWords` (~154.8 kB), `PracticeModal` (~151.5 kB), `ImportDeckModal` (~52.7 kB), `OptionsModal` (~33.1 kB), `KanjiModal` (~39.5 kB), `KanaModal` (~28.0 kB), `SumiCombobox` (~4.5 kB).
-  - Empaquetado offline Windows (`npm run build:exe`): **OK** (`release/SUMIKOTO 1.0.0.exe` = **358.2 MB**, `31/12/2026`).
-  - Runtime real Electron **35.7.5** en Windows (`win32`): **PASS** (`safeStorageAvailable: true`, `dpapiRoundTripOk: true`, `encryptedDiffers: true`, `setShapeAvailable: true`, `setShapeCallsOk: true`, `screenSourceCount: 1`).
-  - CI en GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)): ejecuta Node 22 + Python 3.11 (`npm ci`, `typecheck`, `lint`, `test`, `unittest`, `build`).
+  - `npm run build` (Vite 6): **OK** (`1.38s`), sin warnings de chunk
+    - Bundle inicial `dist/assets/index-*.js`: **381.44 kB** (`118.51 kB` gzip) — muy debajo del límite de 500 kB.
+    - Modales/subvistas cargados bajo demanda: `AiPracticeModal` **288.05 kB** (`93.73 kB` gzip, bajó desde `344.97 kB`), `kotobakoWords` **154.79 kB**, `PracticeModal` **71.92 kB** (`24.63 kB` gzip, bajó desde `151.51 kB`), `ImportDeckModal` **52.72 kB**, `KotobakoMiniScene` **42.11 kB**, `KanjiModal` **39.55 kB**, `AiSetupWizard` **33.79 kB**, `OptionsModal` **33.10 kB**, `KanaModal` **27.97 kB**, `KotobakoRpgArt` **21.80 kB**, `AiLiveCallView` **17.40 kB**, `PracticeCardSelector` **12.96 kB**, `SubtitleHistoryModal` **7.57 kB**, `PracticeSummaryView` **3.94 kB**.
+  - CI en GitHub Actions ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)): ejecuta Node 22 + Python 3.11 (`npm ci`, `typecheck`, `lint`, `test`, `unittest`, `build` y `xvfb-run -a npm run test:e2e`).
 
 ---
 
@@ -219,7 +218,11 @@ Probados en vivo en `%APPDATA%\sumikoto\stt_venv` (entorno aislado) con WAV ES d
 ---
 
 ## 6. Historial reciente resumido (de más nuevo a más antiguo)
-- `(local)` — **Fix alineación Flexbox en `IMPORTAR MAZO` y `PERFILES`**: añadido `align-items: stretch` en `.kotobako-scroll-body.is-import` y `.kotobako-scroll-body.is-profiles`, más `width: 100%` en `.import-dropzone-panel` ([`05-profiles-and-import.css`](../src/styles/modules/05-profiles-and-import.css)), corrigiendo el cuadro de importación y listas pegados a la izquierda por herencia de `align-items: flex-start`. Añadido test guardia en `themeModules.test.ts`; verificado visualmente en `Tinta Clara` y `Tinta Negra` (`Importar` centrado con `0.016 px` de diferencia entre márgenes, `Crear mazo`/`Mis mazos`/`PERFILES` al `98.4%–98.9%` del ancho, `0` errores de consola).
+- `v1.0.1` — **Code-splitting de modales pesados, suite E2E real en Electron y release `v1.0.1`**:
+  - **Lazy splitting**: nuevo wrapper `KotobakoSceneArtwork` (`KotobakoMiniScene` `42.11 kB` y `KotobakoRpgArt` `21.80 kB` bajo demanda) con `KotobakoSceneArtwork.test.tsx`; `PracticeCardSelector` (`12.96 kB`) y `PracticeSummaryView` (`3.94 kB`) lazy en `PracticeModal` (**`151.51 kB` → `71.92 kB`**, `−52.5%`); `AiSetupWizard` (`33.79 kB`), `AiLiveCallView` (`17.40 kB`) y `SubtitleHistoryModal` (`7.57 kB`) lazy en `AiPracticeModal` (**`344.97 kB` → `288.05 kB`**, `−16.5%`).
+  - **Suite E2E Electron (`npm run test:e2e`)**: hooks `SUMIKOTO_USER_DATA_DIR` (`electron/main.cjs`) y `SUMIKOTO_E2E_HIDE_WINDOW` (`windowManager.cjs`), `tests/e2e/smoke-main.cjs` y `tests/e2e/run-electron-e2e.cjs` con directorio temporal aislado y verificación de puente `window.sumikotoAPI`, onboarding, 5 temas, 0 `<select>`/`<datalist>`, modales lazy y flujo de práctica completo. Integrado en `.github/workflows/ci.yml` vía `xvfb-run -a npm run test:e2e`.
+  - **Versión**: bump a `1.0.1` en `package.json` y `package-lock.json` para release pública `v1.0.1` (incluyendo los fixes de `3d214af`, `9a97974`, `5e7c629` y `dbdaeb1`).
+- `dbdaeb1` — **Fix alineación Flexbox en `IMPORTAR MAZO` y `PERFILES`**: añadido `align-items: stretch` en `.kotobako-scroll-body.is-import` y `.kotobako-scroll-body.is-profiles`, más `width: 100%` en `.import-dropzone-panel` ([`05-profiles-and-import.css`](../src/styles/modules/05-profiles-and-import.css)), corrigiendo el cuadro de importación y listas pegados a la izquierda por herencia de `align-items: flex-start`. Añadido test guardia en `themeModules.test.ts`; verificado visualmente en `Tinta Clara` y `Tinta Negra` (`Importar` centrado con `0.016 px` de diferencia entre márgenes, `Crear mazo`/`Mis mazos`/`PERFILES` al `98.4%–98.9%` del ancho, `0` errores de consola).
 - `5e7c629` *(CI `53012829339` **success**)* — **Fixes E2E `kanawanai` OP + `google/gemma-4-e2b` (`Auto → Cohere 2 Nano` intro `111 → 0`, `Subs ES` recorte `65%`, prompt/parser y fallback `reasoning_effort: 'none'`)**:
   - **STT (`electron/stt_worker.py`)**: en `StreamSession.push_chunk` el *peek* ahora respeta `music_vad_hold_ms > 0` y relación de voz sostenida (`sustained_vocal_in_music`); en `transcribe_es_ja`, durante música activa los decoders sin logprobs reales (`onnx-asr` / `mlx-audio:*`) descartan stubs vocales (`MUSIC_VOWEL_STUB_PEEK_RE`) y artefactos de 1 carácter; y `music_detected` devuelve solo `acoustic_music` para romper el bucle de auto-enclavamiento de `music_vad_hold_ms`. En `kanawanai` OP (`0..40 s`): **`Auto → Cohere 2 Nano`** pasó de `111` ticks + `final "うん"` a **`0` alucinaciones** (`music_pct = 71.5%`, `peek med 0.6 ms`, **5/5 líneas cantadas** `176–353 ms`); **`Whisper Small`** mantuvo **`0` alucinaciones** (`music_pct = 65.3%`, `peek med 0.5 ms`).
   - **Visión/Subtítulos (`useLiveSubtitles.ts`, `subtitleVision.ts`)**: `cropBottomFraction: 0.38 → 0.65` (`maxSide: 640`, cubre subtítulos centrados de OP/AMV además de los inferiores), `timeoutMsOverride: 4500 → 6000`, `parseSubtitleRefinerOutput` limpia prefijos eco (`SOLO ...`, `CORRECCIÓN:`, `CORREGIDO:`, `RESPUESTA:`), y prompts `FAST_SUBTITLE_VERIFY_SYSTEM_PROMPT` / `ES_SUBTITLE_VERIFY_SYSTEM_PROMPT` ajustados (sin romaji ni reescrituras innecesarias). Verificado en vivo con LM Studio `google/gemma-4-e2b` (`reasoning_effort: 'none'`): **`Contexto IA` `220–239 ms`**, **`Subs ES 65%` `1,316–1,560 ms`**, `0` timeouts / `0` fugas `"SOLO"` / `0` romaji, y **`Observar` 2×2 `9.8 s`** (`reasoning_tokens: 0`).

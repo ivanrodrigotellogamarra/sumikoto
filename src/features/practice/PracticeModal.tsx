@@ -1,5 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PracticeCardSelector } from '../../components/PracticeCardSelector';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   getBlockContextForCard,
   pickNextAdaptiveCard,
@@ -24,7 +23,6 @@ import type {
 import { PracticeAnswerBox } from './PracticeAnswerBox';
 import { PracticeHeader } from './PracticeHeader';
 import { PracticeStageCard } from './PracticeStageCard';
-import { PracticeSummaryView } from './PracticeSummaryView';
 import {
   buildDeck,
   buildEligiblePool,
@@ -39,6 +37,15 @@ import {
 } from './practiceUtils';
 import { usePracticeAudio } from './usePracticeAudio';
 import { usePracticeIme } from './usePracticeIme';
+
+const PracticeCardSelector = lazy(() =>
+  import('../../components/PracticeCardSelector').then((m) => ({
+    default: m.PracticeCardSelector,
+  })),
+);
+const PracticeSummaryView = lazy(() =>
+  import('./PracticeSummaryView').then((m) => ({ default: m.PracticeSummaryView })),
+);
 
 export interface PracticeModalProps {
   activeProfile: Profile | null;
@@ -1112,125 +1119,128 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
         />
 
         <div className={`kotobako-scroll-body ${view === 'selector' ? 'is-selector' : ''}`}>
-          {view === 'selector' ? (
-            <PracticeCardSelector
-              cards={sourceCards}
-              customDecks={customDecks}
-              activeDeckId={activeDeckId}
-              selectedIds={selectedIds}
-              learnedWordIds={activeProfile?.learnedWords ?? []}
-              srsMap={activeProfile?.srsMap}
-              options={options}
-              defaultDeckCount={defaultDeckCount}
-              onChangeDeckId={(nextDeckId) => {
-                onChangeDeckId(nextDeckId);
-              }}
-              onChangePracticeMode={(mode) => {
-                onUpdateOptions({ ...options, practiceMode: mode });
-              }}
-              onChangeOrderMode={(orderMode) => {
-                onUpdateOptions({ ...options, orderMode });
-              }}
-              onChangeSelectedIds={handleSelectedIdsChange}
-              onStartPractice={handleStartFromSelector}
-            />
-          ) : deck.length === 0 ? (
-            <PracticeSummaryView
-              variant="empty"
-              isClozeMode={isClozeMode}
-              isSentenceMode={isSentenceMode}
-              isPixel={isPixel}
-              activeDeckName={activeDeckName}
-              isAdaptiveMode={isAdaptiveMode}
-              correctCount={correctCount}
-              sessionStepsDone={sessionStepsDone}
-              deckLength={deck.length}
-              bestStreak={bestStreak}
-              skippedCards={skippedCards}
-              onSwitchToWordMode={() => handleQuickModeChange('word')}
-              onOpenSelector={() => setView('selector')}
-              onPracticeSequential={() => {
-                onUpdateOptions({ ...options, orderMode: 'sequential' });
-                resetRoundState(
-                  buildDeck(
-                    sourceCards,
-                    { ...options, orderMode: 'sequential' },
-                    activeDeckId,
-                    false,
-                    selectedIdsRef.current,
-                  ),
-                );
-              }}
-              onClose={onClose}
-              onPracticeAgain={() => {}}
-            />
-          ) : isAdaptiveMode && adaptivePool.length > 0 && !adaptivePick ? (
-            <PracticeSummaryView
-              variant="adaptive_complete"
-              isClozeMode={isClozeMode}
-              isSentenceMode={isSentenceMode}
-              isPixel={isPixel}
-              activeDeckName={activeDeckName}
-              isAdaptiveMode={isAdaptiveMode}
-              correctCount={correctCount}
-              sessionStepsDone={sessionStepsDone}
-              deckLength={deck.length}
-              bestStreak={bestStreak}
-              skippedCards={skippedCards}
-              onSwitchToWordMode={() => handleQuickModeChange('word')}
-              onOpenSelector={() => setView('selector')}
-              onPracticeSequential={() => {
-                onUpdateOptions({ ...options, orderMode: 'sequential' });
-                resetRoundState(
-                  buildDeck(
-                    sourceCards,
-                    { ...options, orderMode: 'sequential' },
-                    activeDeckId,
-                    false,
-                    selectedIdsRef.current,
-                  ),
-                );
-              }}
-              onClose={onClose}
-              onPracticeAgain={() => {}}
-            />
-          ) : roundDone ? (
-            <PracticeSummaryView
-              variant="round_done"
-              isClozeMode={isClozeMode}
-              isSentenceMode={isSentenceMode}
-              isPixel={isPixel}
-              activeDeckName={activeDeckName}
-              isAdaptiveMode={isAdaptiveMode}
-              correctCount={correctCount}
-              sessionStepsDone={sessionStepsDone}
-              deckLength={deck.length}
-              bestStreak={bestStreak}
-              skippedCards={skippedCards}
-              onSwitchToWordMode={() => handleQuickModeChange('word')}
-              onOpenSelector={() => setView('selector')}
-              onPracticeSequential={() => {
-                onUpdateOptions({ ...options, orderMode: 'sequential' });
-                resetRoundState(
-                  buildDeck(
-                    sourceCards,
-                    { ...options, orderMode: 'sequential' },
-                    activeDeckId,
-                    false,
-                    selectedIdsRef.current,
-                  ),
-                );
-              }}
-              onClose={onClose}
-              onPracticeAgain={() => {
-                if (isAdaptiveMode) {
-                  startAdaptiveRound(options, selectedIds);
-                } else {
-                  resetRoundState(buildDeck(sourceCards, options, activeDeckId, true, selectedIds));
-                }
-              }}
-            />
-          ) : currentCard ? (
+          <Suspense fallback={null}>
+            {view === 'selector' ? (
+              <PracticeCardSelector
+                cards={sourceCards}
+                customDecks={customDecks}
+                activeDeckId={activeDeckId}
+                selectedIds={selectedIds}
+                learnedWordIds={activeProfile?.learnedWords ?? []}
+                srsMap={activeProfile?.srsMap}
+                options={options}
+                defaultDeckCount={defaultDeckCount}
+                onChangeDeckId={(nextDeckId) => {
+                  onChangeDeckId(nextDeckId);
+                }}
+                onChangePracticeMode={(mode) => {
+                  onUpdateOptions({ ...options, practiceMode: mode });
+                }}
+                onChangeOrderMode={(orderMode) => {
+                  onUpdateOptions({ ...options, orderMode });
+                }}
+                onChangeSelectedIds={handleSelectedIdsChange}
+                onStartPractice={handleStartFromSelector}
+              />
+            ) : deck.length === 0 ? (
+              <PracticeSummaryView
+                variant="empty"
+                isClozeMode={isClozeMode}
+                isSentenceMode={isSentenceMode}
+                isPixel={isPixel}
+                activeDeckName={activeDeckName}
+                isAdaptiveMode={isAdaptiveMode}
+                correctCount={correctCount}
+                sessionStepsDone={sessionStepsDone}
+                deckLength={deck.length}
+                bestStreak={bestStreak}
+                skippedCards={skippedCards}
+                onSwitchToWordMode={() => handleQuickModeChange('word')}
+                onOpenSelector={() => setView('selector')}
+                onPracticeSequential={() => {
+                  onUpdateOptions({ ...options, orderMode: 'sequential' });
+                  resetRoundState(
+                    buildDeck(
+                      sourceCards,
+                      { ...options, orderMode: 'sequential' },
+                      activeDeckId,
+                      false,
+                      selectedIdsRef.current,
+                    ),
+                  );
+                }}
+                onClose={onClose}
+                onPracticeAgain={() => {}}
+              />
+            ) : isAdaptiveMode && adaptivePool.length > 0 && !adaptivePick ? (
+              <PracticeSummaryView
+                variant="adaptive_complete"
+                isClozeMode={isClozeMode}
+                isSentenceMode={isSentenceMode}
+                isPixel={isPixel}
+                activeDeckName={activeDeckName}
+                isAdaptiveMode={isAdaptiveMode}
+                correctCount={correctCount}
+                sessionStepsDone={sessionStepsDone}
+                deckLength={deck.length}
+                bestStreak={bestStreak}
+                skippedCards={skippedCards}
+                onSwitchToWordMode={() => handleQuickModeChange('word')}
+                onOpenSelector={() => setView('selector')}
+                onPracticeSequential={() => {
+                  onUpdateOptions({ ...options, orderMode: 'sequential' });
+                  resetRoundState(
+                    buildDeck(
+                      sourceCards,
+                      { ...options, orderMode: 'sequential' },
+                      activeDeckId,
+                      false,
+                      selectedIdsRef.current,
+                    ),
+                  );
+                }}
+                onClose={onClose}
+                onPracticeAgain={() => {}}
+              />
+            ) : roundDone ? (
+              <PracticeSummaryView
+                variant="round_done"
+                isClozeMode={isClozeMode}
+                isSentenceMode={isSentenceMode}
+                isPixel={isPixel}
+                activeDeckName={activeDeckName}
+                isAdaptiveMode={isAdaptiveMode}
+                correctCount={correctCount}
+                sessionStepsDone={sessionStepsDone}
+                deckLength={deck.length}
+                bestStreak={bestStreak}
+                skippedCards={skippedCards}
+                onSwitchToWordMode={() => handleQuickModeChange('word')}
+                onOpenSelector={() => setView('selector')}
+                onPracticeSequential={() => {
+                  onUpdateOptions({ ...options, orderMode: 'sequential' });
+                  resetRoundState(
+                    buildDeck(
+                      sourceCards,
+                      { ...options, orderMode: 'sequential' },
+                      activeDeckId,
+                      false,
+                      selectedIdsRef.current,
+                    ),
+                  );
+                }}
+                onClose={onClose}
+                onPracticeAgain={() => {
+                  if (isAdaptiveMode) {
+                    startAdaptiveRound(options, selectedIds);
+                  } else {
+                    resetRoundState(
+                      buildDeck(sourceCards, options, activeDeckId, true, selectedIds),
+                    );
+                  }
+                }}
+              />
+            ) : currentCard ? (
             <section
               key={`${currentCard.id}-${options.practiceMode}`}
               className={`kotobako-board ${
@@ -1320,6 +1330,7 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
               />
             </section>
           ) : null}
+          </Suspense>
         </div>
       </div>
     </div>

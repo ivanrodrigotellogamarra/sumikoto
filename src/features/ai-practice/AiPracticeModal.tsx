@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AI_PROVIDER_PRESETS,
   configureLocalStt,
@@ -44,7 +44,6 @@ import {
   parseGeneratedDeckFromAiText,
   type ParsedSubtitleDeckResult,
 } from '../../core/subtitleDeckGenerator';
-import { SubtitleHistoryModal } from '../../components/modals/SubtitleHistoryModal';
 import { HankoSeal } from '../../components/HankoSeal';
 import { GRAMMAR_POINTS } from '../../data/grammarGuide';
 import type {
@@ -62,7 +61,6 @@ import type {
 } from '../../types/app';
 import { AiChatHero } from './AiChatHero';
 import { IconStop, IconWifi } from './AiIcons';
-import { AiLiveCallView } from './AiLiveCallView';
 import { AiMessageBubble } from './AiMessageBubble';
 import { AiModelSelector, AiPillComposer } from './AiPillComposer';
 import {
@@ -70,7 +68,6 @@ import {
   type AiSubTab,
   type ReadAloudSessionState,
 } from './aiPracticeUtils';
-import { AiSetupWizard } from './AiSetupWizard';
 import { AiSidebar } from './AiSidebar';
 import { useAiChatStream } from './useAiChatStream';
 import { useAiSetupHandlers } from './useAiSetupHandlers';
@@ -78,6 +75,18 @@ import { useLiveSubtitles } from './useLiveSubtitles';
 import { useLiveVoiceCall, type CallPhase, type SendTurnPayload } from './useLiveVoiceCall';
 import { useReadAloud } from './useReadAloud';
 import { useScreenCameraCapture } from './useScreenCameraCapture';
+
+const AiSetupWizard = lazy(() =>
+  import('./AiSetupWizard').then((m) => ({ default: m.AiSetupWizard })),
+);
+const AiLiveCallView = lazy(() =>
+  import('./AiLiveCallView').then((m) => ({ default: m.AiLiveCallView })),
+);
+const SubtitleHistoryModal = lazy(() =>
+  import('../../components/modals/SubtitleHistoryModal').then((m) => ({
+    default: m.SubtitleHistoryModal,
+  })),
+);
 
 export interface AiPracticeModalProps {
   activeProfile: Profile | null;
@@ -2010,7 +2019,8 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
         ) : null}
 
         {subTab === 'call' ? (
-          <AiLiveCallView
+          <Suspense fallback={null}>
+            <AiLiveCallView
             messages={messages}
             renderMessage={renderConversationMessage}
             callPhase={liveCall.callPhase}
@@ -2110,11 +2120,13 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
             onToggleMicMute={liveCall.toggleCallMicMute}
             onHangUp={liveCall.handleHangUp}
           />
+          </Suspense>
         ) : null}
       </div>
 
       {configOpen ? (
-        <AiSetupWizard
+        <Suspense fallback={null}>
+          <AiSetupWizard
           setupTrack={setupTrack}
           draftConfig={draftConfig}
           showApiKey={showApiKey}
@@ -2151,10 +2163,12 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
           onRemoveCustomProvider={handleRemoveCustomProvider}
           onSelectCustomProviderModel={handleSelectCustomProviderModel}
         />
+        </Suspense>
       ) : null}
 
       {subHistoryOpen ? (
-        <SubtitleHistoryModal
+        <Suspense fallback={null}>
+          <SubtitleHistoryModal
           sessions={subs.subtitleSessions}
           aiConfig={aiConfig}
           allCards={allVocabCardsForSub}
@@ -2173,6 +2187,7 @@ export const AiPracticeModal: React.FC<AiPracticeModalProps> = ({
           }}
           onClose={() => setSubHistoryOpen(false)}
         />
+        </Suspense>
       ) : null}
 
       {hoveredWordTip ? (

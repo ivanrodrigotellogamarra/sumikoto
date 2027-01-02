@@ -1,6 +1,5 @@
 import React from 'react';
-import { KotobakoMiniScene } from '../../components/KotobakoMiniScene';
-import { KotobakoRpgArt } from '../../components/KotobakoRpgArt';
+import { KotobakoSceneArtwork } from '../../components/KotobakoSceneArtwork';
 import { soundEngine } from '../../core/audio';
 import type { KotobakoWord } from '../../data/kotobakoWords';
 import type { PracticeCard } from '../../types/app';
@@ -129,11 +128,7 @@ export const PracticeSummaryView: React.FC<PracticeSummaryViewProps> = ({
                       draggable={false}
                     />
                   ) : w.sceneMotif ? (
-                    isPixel ? (
-                      <KotobakoRpgArt word={w as KotobakoWord} compact />
-                    ) : (
-                      <KotobakoMiniScene word={w as KotobakoWord} compact />
-                    )
+                    <KotobakoSceneArtwork word={w as KotobakoWord} isPixel={isPixel} compact />
                   ) : (
                     <span className="skipped-glyph" lang="ja">
                       {Array.from(w.kanji)[0]}
