@@ -52,7 +52,7 @@ jobs:
         run: npm run prepare:whisper:win
 
       - name: Build Windows portable EXE
-        run: npm run build:exe
+        run: npx vite build && npx electron-builder --win portable --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 

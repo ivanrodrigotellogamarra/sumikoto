@@ -39,7 +39,7 @@ jobs:
           fi
 
       - name: Build macOS DMG and ZIP (Apple Silicon + Intel)
-        run: npm run build:mac
+        run: npx vite build && npx electron-builder --mac dmg zip --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
